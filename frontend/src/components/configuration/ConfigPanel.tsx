@@ -34,6 +34,7 @@ import {
   IconFileUpload,
   IconHistory,
   IconLink,
+  IconNetwork,
   IconPencil,
   IconRefresh,
   IconRoute,
@@ -67,6 +68,7 @@ import { LogPanel } from '../log/LogPanel'
 import { MassConfirmDialog } from '../log/multi-routers/MassConfirmDialog'
 import { BackupsModal } from '../modals/Backups'
 import { ConfigHistoryView } from '../modals/ConfigHistory'
+import { NetworkDiagnosticsModal } from '../modals/NetworkDiagnostics'
 import { ProvidersModal } from '../modals/Providers'
 import { XkeenCommandsModal } from '../modals/XkeenCommands'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '../ui/context-menu'
@@ -501,6 +503,7 @@ export function ConfigPanel({
   const closeConnsOnApply = useSettings((s) => s.closeConnectionsOnApply)
   const hiddenConfigFiles = useSettings((s) => s.hiddenConfigFiles)
   const [configHistoryFile, setConfigHistoryFile] = useState<string | null>(null)
+  const [networkDiagnosticsOpen, setNetworkDiagnosticsOpen] = useState(false)
   const applyTargets = useRoutersStore((s) => s.applyTargets)
   const getMassTargets = () => {
     if (!multiRouter) return [LOCAL_ROUTER_ID]
@@ -1621,6 +1624,9 @@ export function ConfigPanel({
                           <DropdownMenuItem onClick={onOpenRouteTest}>
                             <IconRoute /> Проверка маршрута
                           </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => setNetworkDiagnosticsOpen(true)}>
+                            <IconNetwork /> Диагностика сети
+                          </DropdownMenuItem>
                           <DropdownMenuItem onClick={() => setXkeenCommandsOpen(true)}>
                             <IconTerminal2 /> Команды XKeen
                           </DropdownMenuItem>
@@ -1670,6 +1676,7 @@ export function ConfigPanel({
           />
         )}
         <BackupsModalContainer onRefreshConfigs={refreshConfigsAndEditor} />
+        <NetworkDiagnosticsModal open={networkDiagnosticsOpen} onOpenChange={setNetworkDiagnosticsOpen} />
         <XkeenCommandsModal open={xkeenCommandsOpen} onOpenChange={setXkeenCommandsOpen} />
         {massConfirm && (
           <MassConfirmDialog

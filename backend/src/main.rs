@@ -10,6 +10,7 @@ mod frontend_embedder;
 mod geo;
 mod healthchecker;
 mod logger;
+mod network_diagnostics;
 mod provider_inspector;
 mod resolver;
 mod route_test;
@@ -527,6 +528,12 @@ async fn main() {
         .route(
             "/api/route-test",
             get(route_test::get_route_test_meta).post(route_test::post_route_test),
+        )
+        .route("/api/network-diagnostics/curl", post(network_diagnostics::post_curl))
+        .route("/api/network-diagnostics/ping", post(network_diagnostics::post_ping))
+        .route(
+            "/api/network-diagnostics/ipinfo",
+            post(network_diagnostics::post_ipinfo),
         )
         .route(
             "/api/healthcheck",

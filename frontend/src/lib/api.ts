@@ -27,12 +27,15 @@ export async function apiCall<T = unknown>(
   method: string,
   endpoint: string,
   body?: unknown,
-  options?: { baseUrl?: string | null; timeoutMs?: number; headers?: Record<string, string> }
+  options?: { baseUrl?: string | null; timeoutMs?: number; headers?: Record<string, string>; signal?: AbortSignal }
 ): Promise<T> {
   const isGet = method === 'GET'
   const timeoutMs = options?.timeoutMs ?? (options?.baseUrl ? REMOTE_FETCH_TIMEOUT_MS : undefined)
-  const controller = timeoutMs ? new AbortController() : null
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null
+  const controller = timeoutMs || options?.signal ? new AbortController() : null
+  const abortFromCaller = () => controller?.abort()
+  if (options?.signal?.aborted) controller?.abort()
+  else options?.signal?.addEventListener('abort', abortFromCaller, { once: true })
+  const timer = controller && timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : null
 
   try {
     const headers: Record<string, string> = { ...(options?.headers ?? {}) }
@@ -46,6 +49,7 @@ export async function apiCall<T = unknown>(
     return (await res.json()) as T
   } finally {
     if (timer) clearTimeout(timer)
+    options?.signal?.removeEventListener('abort', abortFromCaller)
   }
 }
 
