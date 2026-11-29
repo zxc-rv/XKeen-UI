@@ -120,6 +120,17 @@ pub async fn post_ping(Json(request): Json<TargetRequest>) -> Response {
     run_and_respond(ping, args, Duration::from_secs(12)).await
 }
 
+pub async fn post_dns(Json(request): Json<TargetRequest>) -> Response {
+    let target = request.target.trim().trim_end_matches('.');
+    if !valid_host_or_ip(target) {
+        return response(StatusCode::BAD_REQUEST, DiagnosticResponse::failure("Введите домен или IP-адрес"));
+    }
+    let Some(nslookup) = find_binary(&["/opt/bin/nslookup", "/usr/bin/nslookup", "/bin/nslookup"]) else {
+        return response(StatusCode::NOT_FOUND, DiagnosticResponse::failure("Не найдена утилита nslookup"));
+    };
+    run_and_respond(nslookup, vec![target.to_owned()], Duration::from_secs(12)).await
+}
+
 pub async fn post_ipinfo(Json(request): Json<TargetRequest>) -> Response {
     let target = request.target.trim();
     if !valid_host_or_ip(target) {

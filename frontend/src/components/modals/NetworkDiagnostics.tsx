@@ -11,7 +11,7 @@ import { useHighlightedCode } from '@/hooks/use-highlighted-code'
 import { apiCall } from '../../lib/api'
 import { copyText } from '../../lib/utils'
 
-type Mode = 'curl' | 'ping' | 'ipinfo'
+type Mode = 'curl' | 'ping' | 'ipinfo' | 'dns'
 
 interface NetworkDiagnosticResult {
   success: boolean
@@ -28,6 +28,7 @@ interface Props {
 }
 
 const MODE_COPY: Record<Mode, { placeholder: string }> = {
+  dns: { placeholder: 'example.com' },
   curl: {
     placeholder: 'example.com',
   },
@@ -182,12 +183,19 @@ export function NetworkDiagnosticsModal({ open, onOpenChange }: Props) {
             >
               <IconNetwork size={16} /> IPinfo
             </TabsTrigger>
+            <TabsTrigger
+              value="dns"
+              disabled={running}
+              className="bg-input-background! data-active:bg-primary! hover:bg-muted! data-active:hover:bg-primary! dark:data-active:text-foreground! h-full min-w-0 flex-1 rounded-none border-none! py-2 data-active:text-white!"
+            >
+              DNS
+            </TabsTrigger>
           </TabsList>
-          {(['curl', 'ping', 'ipinfo'] as const).map((value) => (
+          {(['curl', 'ping', 'ipinfo', 'dns'] as const).map((value) => (
             <TabsContent key={value} value={value} className="mt-0 min-w-0">
               <div className="flex flex-col gap-2">
                 <Field className="min-w-0 gap-2">
-                  <FieldLabel htmlFor="network-diagnostic-target">{value === 'ipinfo' ? 'Домен или IP для поиска' : value === 'ping' ? 'Хост или IP-адрес' : 'URL'}</FieldLabel>
+                  <FieldLabel htmlFor="network-diagnostic-target">{value === 'curl' ? 'URL' : value === 'ping' ? 'Хост или IP-адрес' : 'Домен или IP для поиска'}</FieldLabel>
                   <div className="flex min-w-0 items-center gap-2">
                     <InputGroup className="flex-1">
                       {value === 'curl' && (

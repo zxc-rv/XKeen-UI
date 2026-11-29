@@ -531,6 +531,7 @@ async fn main() {
         )
         .route("/api/network-diagnostics/curl", post(network_diagnostics::post_curl))
         .route("/api/network-diagnostics/ping", post(network_diagnostics::post_ping))
+        .route("/api/network-diagnostics/dns", post(network_diagnostics::post_dns))
         .route(
             "/api/network-diagnostics/ipinfo",
             post(network_diagnostics::post_ipinfo),
