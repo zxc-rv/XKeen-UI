@@ -23,7 +23,16 @@ LIGHTTPD_CONF="$LIGHTTPD_DIR/conf.d/90-xkeenui.conf"
 
 BETA=false
 LOCAL=false
-[ "$1" = "beta" ] && BETA=true
+ALLOW_PRERELEASE=false
+ACTION=""
+
+for argument in "$@"; do
+  case "$argument" in
+    beta) BETA=true ;;
+    --allow-prerelease) BETA=true; ALLOW_PRERELEASE=true ;;
+    install|update|uninstall) ACTION=$argument ;;
+  esac
+done
 
 spinner() {
   local pid=$1 msg=$2
@@ -56,9 +65,11 @@ download_files() {
 
   if [ "$BETA" = true ]; then
     local beta_tag="/tmp/xkeen_beta"
+    local release_filter='.[0] | select(.prerelease == true) | .tag_name'
+    [ "$ALLOW_PRERELEASE" = true ] && release_filter='.[0].tag_name'
     trap "rm -f $beta_tag" EXIT
     (curl -s https://api.github.com/repos/zxc-rv/XKeen-UI/releases | \
-  jq -re '.[0] | select(.prerelease == true) | .tag_name' > $beta_tag) &
+  jq -re "$release_filter" > $beta_tag) &
     if ! spinner $! "Поиск бета-релиза..."; then
       printf "${RED_BOLD}\n Нет актуального бета-релиза${NCN}"
       $XKEENUI_INIT start &>/dev/null || :
@@ -72,12 +83,14 @@ download_files() {
     ( set -e; mv "/opt/tmp/$bin_name" $XKEENUI_BIN && chmod +x $XKEENUI_BIN ) &
     if ! spinner $! "Локальная установка бинарника..."; then
       printf "${RED_BOLD}\n Не удалось переместить бинарник.${NCN}"
+      $XKEENUI_INIT start &>/dev/null || :
       exit 1
     fi
   else
     ( set -e; curl -Lsfo $XKEENUI_BIN $download_url/$bin_name && chmod +x $XKEENUI_BIN ) &
     if ! spinner $! "Загрузка бинарника..."; then
       printf "${RED_BOLD}\n Не удалось загрузить бинарник.${NCN}"
+      $XKEENUI_INIT start &>/dev/null || :
       exit 1
     fi
   fi
@@ -223,10 +236,12 @@ get_status() {
   printf "Статус панели: $status ${NC}[$version]"
 }
 
-clear
 get_arch
-printf "${CYAN}"
-cat <<'EOF'
+
+if [ -z "$ACTION" ]; then
+  clear
+  printf "${CYAN}"
+  cat <<'EOF'
    _  __  __ __                       __  __ ____
   | |/ / / //_/___   ___   ____      / / / //  _/
   |   / / ,<  / _ \ / _ \ / __ \    / / / / / /
@@ -234,20 +249,21 @@ cat <<'EOF'
 /_/|_|/_/ |_|\___/ \___//_/ /_/    \____//___/
 EOF
 
-printf "${NC}\n$(get_status)\n"
-printf "Архитектура: ${GREEN_BOLD}$ARCH\n"
-printf "\nДобро пожаловать! Выберите действие:${NCN}"
-printf "  1. Установить/переустановить\n"
-printf "  2. Обновить\n"
-printf "  3. Удалить\n"
-printf "\n  0. Выйти\n\n"
+  printf "${NC}\n$(get_status)\n"
+  printf "Архитектура: ${GREEN_BOLD}$ARCH\n"
+  printf "\nДобро пожаловать! Выберите действие:${NCN}"
+  printf "  1. Установить/переустановить\n"
+  printf "  2. Обновить\n"
+  printf "  3. Удалить\n"
+  printf "\n  0. Выйти\n\n"
 
-read -p "${GREEN_BOLD}>: ${NC}" response < /dev/tty
+  read -p "${GREEN_BOLD}>: ${NC}" ACTION < /dev/tty
+fi
 
-case $response in
-  1) install_xkeenui;;
-  2) update_xkeenui;;
-  3) uninstall_xkeenui;;
+case $ACTION in
+  1|install) install_xkeenui;;
+  2|update) update_xkeenui;;
+  3|uninstall) uninstall_xkeenui;;
   0) echo; exit;;
   *) printf "${ERROR} Неверный выбор.${NCN}"; exit 1;;
 esac
