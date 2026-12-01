@@ -7,6 +7,7 @@ import { ImportModal } from './components/modals/AddOutbound'
 import { CommentsWarningModal } from './components/modals/CommentsWarning'
 import { CoreManageModal } from './components/modals/CoreManagement'
 import { GeoScanModal } from './components/modals/GeoScan'
+import { GeoBrowseModal } from './components/modals/GeoBrowse'
 import { ImportAmneziaModal } from './components/modals/ImportAmnezia'
 import { RouteTesterModal } from './components/modals/RouteTester'
 import { SettingsModal } from './components/modals/Settings'
@@ -92,6 +93,7 @@ const ModalManager = memo(function ModalManager({
   const mountTemplate = useLazyMount(modals.showTemplateModal)
   const mountSettings = useLazyMount(modals.showSettingsModal)
   const mountGeoScan = useLazyMount(modals.showGeoScanModal)
+  const mountGeoBrowse = useLazyMount(modals.showGeoBrowseModal)
   const mountRouteTest = useLazyMount(modals.showRouteTestModal)
 
   return (
@@ -112,6 +114,7 @@ const ModalManager = memo(function ModalManager({
       {mountTemplate && <TemplateModal onImport={onImportTemplate} />}
       {mountSettings && <SettingsModal />}
       {mountGeoScan && <GeoScanModal />}
+      {mountGeoBrowse && <GeoBrowseModal />}
       {mountRouteTest && <RouteTesterModal />}
     </>
   )
@@ -571,6 +574,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
             onOpenImportAmnezia={() => openModal('showImportAmneziaModal')}
             onOpenTemplate={() => openModal('showTemplateModal')}
             onOpenGeoScan={() => openModal('showGeoScanModal')}
+            onOpenGeoBrowse={() => openModal('showGeoBrowseModal')}
             onOpenRouteTest={() => openModal('showRouteTestModal')}
             onOpenBackups={() => openModal('showBackupsModal')}
             onRefreshConfigs={() => loadConfigs(undefined, false, true)}

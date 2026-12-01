@@ -82,6 +82,7 @@ const initialState: AppState = {
   showSettingsModal: false,
   showCommentsWarningModal: false,
   showGeoScanModal: false,
+  showGeoBrowseModal: false,
   showRouteTestModal: false,
   showBackupsModal: false,
   updateModalCore: '',
@@ -173,6 +174,7 @@ type CoreState = Omit<
   | 'showRouteTestModal'
   | 'showBackupsModal'
   | 'showImportAmneziaModal'
+  | 'showGeoBrowseModal'
   | 'updateModalCore'
   | 'pendingSaveAction'
   | 'connections'
@@ -194,6 +196,7 @@ type ModalState = Pick<
   | 'showGeoScanModal'
   | 'showRouteTestModal'
   | 'showBackupsModal'
+  | 'showGeoBrowseModal'
   | 'updateModalCore'
   | 'pendingSaveAction'
 >
@@ -295,6 +298,7 @@ export function useModalContext() {
       showSettingsModal: s.showSettingsModal,
       showCommentsWarningModal: s.showCommentsWarningModal,
       showGeoScanModal: s.showGeoScanModal,
+      showGeoBrowseModal: s.showGeoBrowseModal,
       showRouteTestModal: s.showRouteTestModal,
       showBackupsModal: s.showBackupsModal,
       updateModalCore: s.updateModalCore,
