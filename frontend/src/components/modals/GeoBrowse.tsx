@@ -29,8 +29,14 @@ type TagInfo = {
   matched?: number
   first_hit?: string
 }
+type Entry = {
+  v: string
+  t?: number
+}
 
 const PAGE = 200
+
+const TYPE_LABELS: Record<number, string> = { 0: 'keyword', 1: 'regex', 2: 'domain', 3: 'full' }
 
 function formatMtime(seconds: number) {
   const d = new Date(seconds * 1000)
@@ -67,7 +73,7 @@ export function GeoBrowseModal() {
   const [tag, setTag] = useState<string | null>(null)
   const [tags, setTags] = useState<TagInfo[]>([])
   const [tagsLoading, setTagsLoading] = useState(false)
-  const [entries, setEntries] = useState<string[]>([])
+  const [entries, setEntries] = useState<Entry[]>([])
   const [total, setTotal] = useState(0)
   const [offset, setOffset] = useState(0)
   const [truncated, setTruncated] = useState(false)
@@ -125,7 +131,7 @@ export function GeoBrowseModal() {
           setTotal(0)
         }
       } else {
-        const page: string[] = data.entries || []
+        const page: Entry[] = data.entries || []
         setEntries((prev) => (append ? [...prev, ...page] : page))
         setTotal(data.total ?? 0)
         setOffset(data.offset ?? from)
@@ -152,7 +158,7 @@ export function GeoBrowseModal() {
     if (tag) loadEntries(0)
     else loadTags()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file, q])
+  }, [file, tag, q])
 
   function switchType(t: GeoType) {
     setGeoType(t)
@@ -177,9 +183,10 @@ export function GeoBrowseModal() {
 
   function selectTag(code: string) {
     setTag(code)
+    setQuery('')
+    setQ('')
     setEntries([])
     setOffset(0)
-    loadEntries(0)
   }
 
   function backToFiles() {
@@ -375,13 +382,21 @@ export function GeoBrowseModal() {
       <div>
         <div className="text-muted-foreground px-3 pt-2 pb-1 text-[11px] tracking-wide">{counter}</div>
         <div className="divide-border/50 divide-y">
-          {entries.map((v, i) => (
+          {entries.map((e, i) => (
             <div
               key={i}
               className="group hover:bg-muted/50 flex cursor-pointer items-center gap-2 px-3 py-1.5 transition-colors"
-              onClick={() => copyEntry(v)}
+              onClick={() => copyEntry(e.v)}
             >
-              <span className="truncate font-mono text-xs">{v}</span>
+              {e.t !== undefined && (
+                <Badge
+                  variant="outline"
+                  className="text-muted-foreground border-border h-5 shrink-0 rounded-sm px-1.5 py-0 text-[11px] font-normal"
+                >
+                  {TYPE_LABELS[e.t] ?? 'domain'}
+                </Badge>
+              )}
+              <span className="truncate font-mono text-xs">{e.v}</span>
               <IconCopy size={12} className="text-muted-foreground ml-auto shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
             </div>
           ))}
@@ -477,7 +492,13 @@ export function GeoBrowseModal() {
               Файлы
             </button>
             <IconChevronRight size={12} className="text-muted-foreground" />
-            <span className="truncate font-mono">{file.name}</span>
+            {tag ? (
+              <button type="button" onClick={() => setTag(null)} className="text-muted-foreground hover:text-foreground truncate font-mono">
+                {file.name}
+              </button>
+            ) : (
+              <span className="truncate font-mono">{file.name}</span>
+            )}
             {tag && (
               <>
                 <IconChevronRight size={12} className="text-muted-foreground" />

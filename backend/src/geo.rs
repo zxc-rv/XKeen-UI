@@ -64,6 +64,16 @@ pub struct GeoTagInfo {
     first_hit: Option<String>,
 }
 
+/// Значение тега в списке содержимого: человекочитаемая строка и тип записи GeoSite.
+#[derive(Serialize, Clone, PartialEq, Eq)]
+pub struct GeoEntry {
+    /// Домен (geosite) или «адрес/prefix» (geoip).
+    v: String,
+    /// Тип домена (geosite): 0 — keyword, 1 — regex, 2 — domain, 3 — full. Для geoip — `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    t: Option<u8>,
+}
+
 /// Ответ `GET /api/geo/contents/search`. Без `tag` — список тегов (`tags`), с `tag` —
 /// страница значений тега (`entries` + `total`/`offset`/`limit`/`truncated`).
 #[derive(Serialize, Clone)]
@@ -76,7 +86,7 @@ pub struct GeoContentsResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     tags: Option<Vec<GeoTagInfo>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    entries: Option<Vec<String>>,
+    entries: Option<Vec<GeoEntry>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     total: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -309,10 +319,12 @@ fn for_each_entry<'a>(data: &'a [u8], mut f: impl FnMut(&'a str, &'a [u8])) {
     }
 }
 
-/// Человекочитаемое представление значения для отображения: GeoSite — домен (поле 2 LD),
-/// GeoIP — «адрес/prefix». `None` при ошибке декодирования.
-fn value_display(is_site: bool, payload: &[u8]) -> Option<String> {
+/// Человекочитаемое представление значения для отображения: GeoSite — домен (поле 2 LD)
+/// и тип записи (поле 1 varint: 0 — keyword, 1 — regex, 2 — domain, 3 — full),
+/// GeoIP — «адрес/prefix» (типа нет). `None` при ошибке декодирования.
+fn value_display(is_site: bool, payload: &[u8]) -> Option<(String, Option<u8>)> {
     if is_site {
+        let mut typ: Option<u8> = None;
         let mut buf = payload;
         while buf.has_remaining() {
             let Ok((tag, wt)) = decode_key(&mut buf) else {
@@ -320,9 +332,16 @@ fn value_display(is_site: bool, payload: &[u8]) -> Option<String> {
             };
             if tag == 2 && wt == WireType::LengthDelimited {
                 let s = read_len_delim(&mut buf)?;
-                return std::str::from_utf8(s).ok().map(str::to_string);
+                let v = std::str::from_utf8(s).ok()?.to_string();
+                return Some((v, typ.filter(|t| *t <= 3)));
             }
-            let _ = skip_field(wt, tag, &mut buf, DecodeContext::default());
+            if tag == 1 && wt == WireType::Varint && typ.is_none() {
+                if let Ok(v) = decode_varint(&mut buf) {
+                    typ = Some(v as u8);
+                }
+            } else {
+                let _ = skip_field(wt, tag, &mut buf, DecodeContext::default());
+            }
         }
         return None;
     }
@@ -364,11 +383,11 @@ fn value_display(is_site: bool, payload: &[u8]) -> Option<String> {
         IpAddr::V4(_) => prefix <= 32,
         IpAddr::V6(_) => prefix <= 128,
     };
-    valid.then(|| format!("{ip}/{prefix}"))
+    valid.then(|| (format!("{ip}/{prefix}"), None))
 }
 
-/// Проход по значениям записи (поле 2 LD). Колбэк получает человекочитаемую форму каждого.
-fn for_each_value(entry: &[u8], is_site: bool, mut f: impl FnMut(Option<String>)) {
+/// Проход по значениям записи (поле 2 LD). Колбэк получает (форму, тип) каждого.
+fn for_each_value(entry: &[u8], is_site: bool, mut f: impl FnMut(Option<(String, Option<u8>)>)) {
     let mut buf = entry;
     while buf.has_remaining() {
         let Ok((tag, wt)) = decode_key(&mut buf) else {
@@ -403,7 +422,7 @@ fn geo_tag_list(data: &[u8], is_site: bool, q: Option<&str>) -> Vec<GeoTagInfo> 
         let mut matched = 0u32;
         let mut first_hit: Option<String> = None;
         for_each_value(entry, is_site, |val| {
-            let Some(val) = val else { return };
+            let Some((val, _)) = val else { return };
             total += 1;
             if q_low
                 .as_deref()
@@ -431,25 +450,25 @@ fn geo_tag_list(data: &[u8], is_site: bool, q: Option<&str>) -> Vec<GeoTagInfo> 
 /// Возвращает (страница, всего после фильтра). Тег не найден — пустая страница и 0.
 fn geo_tag_entries(
     data: &[u8], is_site: bool, tag: &str, q: Option<&str>, offset: u32, limit: u32,
-) -> (Vec<String>, u32) {
+) -> (Vec<GeoEntry>, u32) {
     let tag_low = tag.to_lowercase();
     let q_low: Option<String> = q.map(str::to_lowercase);
-    let mut all: Vec<String> = Vec::new();
+    let mut all: Vec<GeoEntry> = Vec::new();
     for_each_entry(data, |code, entry| {
         if code.to_lowercase() != tag_low {
             return;
         }
         for_each_value(entry, is_site, |val| {
-            if let Some(v) = val
+            if let Some((v, t)) = val
                 && q_low.as_deref().is_none_or(|q| v.to_lowercase().contains(q))
             {
-                all.push(v);
+                all.push(GeoEntry { v, t });
             }
         });
     });
     let total = all.len() as u32;
     let offset = offset as usize;
-    let page: Vec<String> = if offset < all.len() {
+    let page: Vec<GeoEntry> = if offset < all.len() {
         all.drain(offset..).take(limit as usize).collect()
     } else {
         Vec::new()
@@ -968,20 +987,26 @@ mod tests {
     #[test]
     fn value_display_domain() {
         let d = encode_domain(2, "example.com", &[]);
-        assert_eq!(value_display(true, &d), Some("example.com".into()));
+        assert_eq!(value_display(true, &d), Some(("example.com".into(), Some(2))));
+        let r = encode_domain(1, r"^example\.com$", &[]);
+        assert_eq!(value_display(true, &r), Some((r"^example\.com$".into(), Some(1))));
+        let k = encode_domain(0, "gstatic", &[]);
+        assert_eq!(value_display(true, &k), Some(("gstatic".into(), Some(0))));
+        let f = encode_domain(3, "full.com", &[]);
+        assert_eq!(value_display(true, &f), Some(("full.com".into(), Some(3))));
     }
 
     #[test]
     fn value_display_cidr_v4() {
         let c = encode_cidr(&[1, 2, 3, 0], 24);
-        assert_eq!(value_display(false, &c), Some("1.2.3.0/24".into()));
+        assert_eq!(value_display(false, &c), Some(("1.2.3.0/24".into(), None)));
     }
 
     #[test]
     fn value_display_cidr_v6() {
         let ip = [0x20u8, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         let c = encode_cidr(&ip, 32);
-        assert_eq!(value_display(false, &c), Some("2001:db8::/32".into()));
+        assert_eq!(value_display(false, &c), Some(("2001:db8::/32".into(), None)));
     }
 
     #[test]
@@ -989,7 +1014,7 @@ mod tests {
         assert_eq!(value_display(false, &encode_cidr(&[1, 2, 3, 0], 33)), None);
         assert_eq!(
             value_display(false, &encode_cidr(&[1, 2, 3, 0], 0)),
-            Some("1.2.3.0/0".into())
+            Some(("1.2.3.0/0".into(), None))
         );
         let v6 = [0u8; 16];
         assert_eq!(value_display(false, &encode_cidr(&v6, 129)), None);
@@ -1053,7 +1078,7 @@ mod tests {
         let (page, total) = geo_tag_entries(&data, true, "test", None, 0, 4);
         assert_eq!(total, 10);
         assert_eq!(
-            page,
+            page.iter().map(|e| e.v.clone()).collect::<Vec<_>>(),
             vec![
                 "host0.example.com",
                 "host1.example.com",
@@ -1061,11 +1086,12 @@ mod tests {
                 "host3.example.com"
             ]
         );
+        assert_eq!(page[0].t, Some(2));
 
         let (page, total) = geo_tag_entries(&data, true, "TEST", None, 7, 4);
         assert_eq!(total, 10);
         assert_eq!(page.len(), 3);
-        assert_eq!(page[0], "host7.example.com");
+        assert_eq!(page[0].v, "host7.example.com");
 
         let (page, total) = geo_tag_entries(&data, true, "TEST", None, 10, 4);
         assert!(page.is_empty());
@@ -1088,7 +1114,9 @@ mod tests {
         )]);
         let (page, total) = geo_tag_entries(&data, true, "ai", Some("openai"), 0, 200);
         assert_eq!(total, 1);
-        assert_eq!(page, vec!["openai.com"]);
+        assert_eq!(page.len(), 1);
+        assert_eq!(page[0].v, "openai.com");
+        assert_eq!(page[0].t, Some(2));
     }
 
     #[test]
@@ -1099,6 +1127,8 @@ mod tests {
         )]);
         let (page, total) = geo_tag_entries(&data, false, "ru", None, 0, 200);
         assert_eq!(total, 2);
-        assert_eq!(page, vec!["77.88.0.0/16", "192.168.1.0/24"]);
+        assert_eq!(page[0].v, "77.88.0.0/16");
+        assert_eq!(page[0].t, None);
+        assert_eq!(page[1].v, "192.168.1.0/24");
     }
 }
