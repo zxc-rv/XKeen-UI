@@ -32,6 +32,7 @@ import {
   IconFilePlus,
   IconFileText,
   IconFileUpload,
+  IconGlobe,
   IconHistory,
   IconLink,
   IconPencil,
@@ -125,6 +126,7 @@ interface Props {
   onOpenImportAmnezia: () => void
   onOpenTemplate: () => void
   onOpenGeoScan: () => void
+  onOpenGeoBrowse: () => void
   onOpenRouteTest: () => void
   onOpenBackups: () => void
   onRefreshConfigs: () => Promise<Config[]>
@@ -473,6 +475,7 @@ export function ConfigPanel({
   onOpenImportAmnezia,
   onOpenTemplate,
   onOpenGeoScan,
+  onOpenGeoBrowse,
   onOpenRouteTest,
   onOpenBackups,
   onRefreshConfigs,
@@ -1617,6 +1620,9 @@ export function ConfigPanel({
                           </DropdownMenuItem>
                           <DropdownMenuItem onClick={onOpenGeoScan}>
                             <IconSearch /> Скан геофайлов
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={onOpenGeoBrowse}>
+                            <IconGlobe /> Геофайлы
                           </DropdownMenuItem>
                           <DropdownMenuItem onClick={onOpenRouteTest}>
                             <IconRoute /> Проверка маршрута
