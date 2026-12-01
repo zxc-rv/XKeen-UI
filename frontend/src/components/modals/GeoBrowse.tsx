@@ -1,12 +1,12 @@
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ClearIcon } from '@/components/ui/clear-icon'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { IconChevronRight, IconCopy, IconFile, IconFolder, IconGlobe, IconServer, IconWorld } from '@tabler/icons-react'
+import { IconChevronRight, IconCopy, IconFile, IconFolder, IconGlobe, IconSearch, IconServer, IconWorld } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { useAppContext, useCurrentCore, useModalContext } from '../../lib/store'
 import { cn, copyText } from '../../lib/utils'
@@ -78,7 +78,13 @@ export function GeoBrowseModal() {
   const [offset, setOffset] = useState(0)
   const [truncated, setTruncated] = useState(false)
   const [entriesLoading, setEntriesLoading] = useState(false)
+  const [valueSearch, setValueSearch] = useState<{ q: string; tags: TagInfo[] } | null>(null)
+  const [vsLoading, setVsLoading] = useState(false)
   const reqRef = useRef(0)
+  // Список тегов запрашиваем у бэкенда один раз на файл и храним до закрытия модалки:
+  // повторный полный проход по файлу на каждый ввод фильтра на слабых роутерах недопустим.
+  const tagsCacheRef = useRef(new Map<string, TagInfo[]>())
+  const vsCacheRef = useRef(new Map<string, TagInfo[]>())
 
   const close = () => dispatch({ type: 'SHOW_MODAL', modal: 'showGeoBrowseModal', show: false })
 
@@ -95,17 +101,29 @@ export function GeoBrowseModal() {
     setFilesLoading(false)
   }
 
+  function tagKey() {
+    return file ? `${file.source}:${file.kind}:${file.name}` : ''
+  }
+
   async function loadTags() {
     if (!file) return
+    const key = tagKey()
+    const cached = tagsCacheRef.current.get(key)
+    if (cached) {
+      setTags(cached)
+      return
+    }
     const id = ++reqRef.current
     setTagsLoading(true)
     try {
       const params = new URLSearchParams({ file: file.name, source: file.source })
-      if (q) params.set('q', q)
       const data = await (await fetch(`/api/geo/contents/search?${params.toString()}`)).json()
       if (id !== reqRef.current) return
-      if (data.success) setTags(data.tags || [])
-      else {
+      if (data.success) {
+        const list: TagInfo[] = data.tags || []
+        tagsCacheRef.current.set(key, list)
+        setTags(list)
+      } else {
         showToast(data.error || 'Ошибка', 'error')
         setTags([])
       }
@@ -114,6 +132,46 @@ export function GeoBrowseModal() {
     }
     setTagsLoading(false)
   }
+
+  // Полный поиск по значениям (двойной: тег и содержимое) — явное действие (Enter / кнопка),
+  // а не на каждый ввод. Результат тоже кешируется до закрытия модалки.
+  async function submitValueSearch() {
+    if (!file) return
+    const searchQ = query.trim()
+    if (!searchQ) {
+      setValueSearch(null)
+      return
+    }
+    setQuery(searchQ)
+    setQ(searchQ)
+    const key = `${tagKey()}:${searchQ}`
+    const cached = vsCacheRef.current.get(key)
+    if (cached) {
+      setValueSearch({ q: searchQ, tags: cached })
+      return
+    }
+    const id = ++reqRef.current
+    setVsLoading(true)
+    try {
+      const params = new URLSearchParams({ file: file.name, source: file.source, q: searchQ })
+      const data = await (await fetch(`/api/geo/contents/search?${params.toString()}`)).json()
+      if (id !== reqRef.current) return
+      if (data.success) {
+        const list: TagInfo[] = data.tags || []
+        vsCacheRef.current.set(key, list)
+        setValueSearch({ q: searchQ, tags: list })
+      } else {
+        showToast(data.error || 'Ошибка', 'error')
+      }
+    } catch {
+      if (id === reqRef.current) showToast('Ошибка сети', 'error')
+    }
+    setVsLoading(false)
+  }
+
+  // Актуальная submitValueSearch для debounce-эффекта (без stale-замыкания).
+  const submitVsRef = useRef(submitValueSearch)
+  submitVsRef.current = submitValueSearch
 
   async function loadEntries(from: number, append = false) {
     if (!file || !tag) return
@@ -153,11 +211,26 @@ export function GeoBrowseModal() {
     return () => clearTimeout(t)
   }, [query])
 
+  // Список тегов — один раз на файл (с кешированием), фильтр по вводу — на фронте.
   useEffect(() => {
-    if (!file) return
-    if (tag) loadEntries(0)
-    else loadTags()
+    if (!file || tag) return
+    loadTags()
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file, tag])
+
+  useEffect(() => {
+    if (!file || !tag) return
+    loadEntries(0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file, tag, q])
+
+  // Поиск по значениям во время ввода (как в макете): во время печати работает
+  // мгновенный локальный фильтр по имени тега, а после паузы — ОДИН запрос
+  // по значениям (с кэшем). Enter/кнопка — без ожидания паузы.
+  useEffect(() => {
+    if (!file || tag || !q) return
+    const t = setTimeout(() => submitVsRef.current(), 450)
+    return () => clearTimeout(t)
   }, [file, tag, q])
 
   function switchType(t: GeoType) {
@@ -165,6 +238,7 @@ export function GeoBrowseModal() {
     setFile(null)
     setTag(null)
     setEntries([])
+    setValueSearch(null)
   }
 
   function switchCore(c: Core) {
@@ -173,12 +247,14 @@ export function GeoBrowseModal() {
     setFile(null)
     setTag(null)
     setEntries([])
+    setValueSearch(null)
   }
 
   function selectFile(f: FileEntry) {
     setFile(f)
     setTag(null)
     setEntries([])
+    setValueSearch(null)
   }
 
   function selectTag(code: string) {
@@ -187,12 +263,14 @@ export function GeoBrowseModal() {
     setQ('')
     setEntries([])
     setOffset(0)
+    setValueSearch(null)
   }
 
   function backToFiles() {
     setFile(null)
     setTag(null)
     setEntries([])
+    setValueSearch(null)
   }
 
   function onEscapeKeyDown(e: KeyboardEvent) {
@@ -220,9 +298,13 @@ export function GeoBrowseModal() {
     .filter((f) => !q || f.name.toLowerCase().includes(q.toLowerCase()))
 
   const qLower = q.toLowerCase()
+  // Показан либо результат явного поиска по значениям (если он соответствует текущему фильтру),
+  // либо базовый список тегов с локальным фильтром по имени.
+  const valueSearchActive = valueSearch !== null && !tag && valueSearch.q === q
+  const sourceTags = valueSearchActive ? valueSearch!.tags : tags
   const visibleTags = !q
-    ? tags
-    : tags
+    ? sourceTags
+    : sourceTags
         .filter((t) => t.code.toLowerCase().includes(qLower) || (t.matched ?? 0) > 0)
         .sort((a, b) => {
           const aName = a.code.toLowerCase().includes(qLower) ? 0 : 1
@@ -264,16 +346,16 @@ export function GeoBrowseModal() {
           ].filter((g) => g.entries.length > 0)
         : [{ dir: '', entries: visibleFiles }]
     return (
-      <div className="space-y-2 p-1.5">
+      <div className="space-y-2">
         {groups.map((g) => (
           <div key={g.dir}>
             {g.dir && (
-              <div className="text-muted-foreground flex items-center gap-1.5 px-1.5 pt-1 pb-1 text-[11px]">
+              <div className="text-muted-foreground flex items-center gap-1.5 pt-1 pb-1 text-[11px]">
                 <IconFolder size={13} className="opacity-70" />
                 <span className="font-mono tracking-normal">{g.dir}</span>
               </div>
             )}
-            <div className="divide-border/50 border-border divide-y rounded-lg border">
+            <div className="divide-border/50 border-border bg-input-background divide-y overflow-hidden rounded-lg border">
               {g.entries.map((f) => (
                 <div
                   key={`${f.source}-${f.name}`}
@@ -284,15 +366,9 @@ export function GeoBrowseModal() {
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-mono text-xs tracking-wide">{f.name}</div>
                     {f.source === 'mihomo' && f.geox_url && (
-                      <a
-                        href={f.geox_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="text-muted-foreground hover:text-foreground block truncate text-[11px]"
-                      >
+                      <span title={f.geox_url} className="text-muted-foreground block truncate text-[11px]">
                         источник: {f.geox_url}
-                      </a>
+                      </span>
                     )}
                   </div>
                   <span className="text-muted-foreground shrink-0 text-[11px] tracking-wide">
@@ -328,39 +404,50 @@ export function GeoBrowseModal() {
       )
     }
     const unit = (n: number) => (geoType === 'site' ? plural(n, 'домен', 'домена', 'доменов') : 'CIDR')
+    const vs = valueSearchActive ? valueSearch! : null
+    const vsTagCount = vs ? vs.tags.filter((t) => (t.matched ?? 0) > 0).length : 0
+    const vsValCount = vs ? vs.tags.reduce((s, t) => s + (t.matched ?? 0), 0) : 0
     return (
-      <div className="divide-border/50 divide-y">
-        {visibleTags.map((t) => (
-          <div
-            key={t.code}
-            className="hover:bg-muted/50 flex cursor-pointer items-center gap-2.5 px-3 py-1.5 transition-colors"
-            onClick={() => selectTag(t.code)}
-          >
-            <span className="min-w-0 truncate font-mono text-xs tracking-wide">{t.code}</span>
-            {q && (t.matched ?? 0) > 0 && (
-              <>
-                <Badge
-                  variant="outline"
-                  className="text-muted-foreground border-border h-5 shrink-0 rounded-sm px-1.5 py-0 text-[11px] font-normal"
-                >
-                  знач. {t.matched}
-                </Badge>
-                {t.first_hit && (
-                  <span className="text-muted-foreground hidden truncate font-mono text-[11px] md:inline">{t.first_hit}</span>
-                )}
-              </>
-            )}
-            <span className="text-muted-foreground ml-auto shrink-0 text-[11px] tracking-wide">
-              {t.total} {unit(t.total)}
-            </span>
-            <IconChevronRight size={14} className="text-muted-foreground shrink-0" />
-          </div>
-        ))}
-      </div>
+      <>
+        {vs && (
+          <p className="text-muted-foreground mb-1.5 text-[11px] tracking-wide">
+            Совпало тегов: {vsTagCount} · значений: {vsValCount}
+          </p>
+        )}
+        <div className="border-border divide-border/50 bg-input-background divide-y overflow-hidden rounded-lg border">
+          {visibleTags.map((t) => (
+            <div
+              key={t.code}
+              className="hover:bg-muted/50 flex cursor-pointer items-center gap-2.5 px-3 py-1.5 transition-colors"
+              onClick={() => selectTag(t.code)}
+            >
+              <span className="min-w-0 truncate font-mono text-xs tracking-wide">{t.code}</span>
+              {q && (t.matched ?? 0) > 0 && (
+                <>
+                  <Badge
+                    variant="outline"
+                    className="text-muted-foreground border-border h-5 shrink-0 rounded-sm px-1.5 py-0 text-[11px] font-normal"
+                  >
+                    знач. {t.matched}
+                  </Badge>
+                  {t.first_hit && (
+                    <span className="text-muted-foreground hidden truncate font-mono text-[11px] md:inline">{t.first_hit}</span>
+                  )}
+                </>
+              )}
+              <span className="text-muted-foreground ml-auto shrink-0 text-[11px] tracking-wide">
+                {t.total} {unit(t.total)}
+              </span>
+              <IconChevronRight size={14} className="text-muted-foreground shrink-0" />
+            </div>
+          ))}
+        </div>
+      </>
     )
   }
 
   function renderEntries() {
+    const counter = q ? `совпало ${total} · показано ${entries.length}` : `показано ${entries.length} из ${total}`
     if (entriesLoading && entries.length === 0) {
       return (
         <div className="space-y-1 p-1.5">
@@ -370,39 +457,52 @@ export function GeoBrowseModal() {
         </div>
       )
     }
-    if (entries.length === 0) {
-      return (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <p className="text-muted-foreground text-xs tracking-wide">{q ? 'Совпадений не найдено' : 'Записей нет'}</p>
-        </div>
-      )
-    }
-    const counter = q ? `совпало ${total} · показано ${entries.length}` : `показано ${entries.length} из ${total}`
     return (
       <div>
-        <div className="text-muted-foreground px-3 pt-2 pb-1 text-[11px] tracking-wide">{counter}</div>
-        <div className="divide-border/50 divide-y">
-          {entries.map((e, i) => (
-            <div
-              key={i}
-              className="group hover:bg-muted/50 flex cursor-pointer items-center gap-2 px-3 py-1.5 transition-colors"
-              onClick={() => copyEntry(e.v)}
-            >
-              {e.t !== undefined && (
-                <Badge
-                  variant="outline"
-                  className="text-muted-foreground border-border h-5 shrink-0 rounded-sm px-1.5 py-0 text-[11px] font-normal"
-                >
-                  {TYPE_LABELS[e.t] ?? 'domain'}
-                </Badge>
-              )}
-              <span className="truncate font-mono text-xs">{e.v}</span>
-              <IconCopy size={12} className="text-muted-foreground ml-auto shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
-            </div>
-          ))}
+        <div className="flex items-center gap-2 pt-1.5 pb-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            title="Скопировать для правила"
+            onClick={copyRule}
+            className="h-7 max-w-full shrink gap-1.5 rounded-md px-2.5 font-mono text-xs"
+          >
+            <IconCopy size={13} className="shrink-0" />
+            <span className="truncate">{ruleStr()}</span>
+          </Button>
+          <span className="text-muted-foreground ml-auto shrink-0 font-mono text-[11px]">{counter}</span>
         </div>
+        {entries.length === 0 ? (
+          <div className="py-12 text-center">
+            <p className="text-muted-foreground text-xs tracking-wide">{q ? 'Совпадений не найдено' : 'Записей нет'}</p>
+          </div>
+        ) : (
+          <div className="border-border divide-border/50 bg-input-background divide-y overflow-hidden rounded-lg border">
+            {entries.map((e, i) => (
+              <div
+                key={i}
+                className="group hover:bg-muted/50 flex cursor-pointer items-center gap-2 px-3 py-1.5 transition-colors"
+                onClick={() => copyEntry(e.v)}
+              >
+                {e.t !== undefined && (
+                  <Badge
+                    variant="outline"
+                    className="text-muted-foreground border-border h-5 shrink-0 rounded-sm px-1.5 py-0 text-[11px] font-normal"
+                  >
+                    {TYPE_LABELS[e.t] ?? 'domain'}
+                  </Badge>
+                )}
+                <span className="truncate font-mono text-xs">{e.v}</span>
+                <IconCopy
+                  size={12}
+                  className="text-muted-foreground ml-auto shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                />
+              </div>
+            ))}
+          </div>
+        )}
         {truncated && (
-          <div className="p-1.5">
+          <div className="pt-1.5">
             <Button variant="ghost" className="h-8 w-full" onClick={() => loadEntries(offset + PAGE, true)} disabled={entriesLoading}>
               {entriesLoading && <Spinner className="size-3.5" />}
               {entriesLoading ? 'Загрузка...' : `Показать ещё (${Math.min(total - entries.length, PAGE)})`}
@@ -416,7 +516,7 @@ export function GeoBrowseModal() {
   return (
     <Dialog open={modals.showGeoBrowseModal} onOpenChange={(open) => !open && close()}>
       <DialogContent
-        className="flex flex-col overflow-hidden"
+        className="flex flex-col gap-3 overflow-hidden px-5!"
         style={{
           maxHeight: '95vh',
           maxWidth: '48rem',
@@ -470,9 +570,26 @@ export function GeoBrowseModal() {
           <InputGroupInput
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && file && !tag) {
+                e.preventDefault()
+                submitValueSearch()
+              }
+            }}
             placeholder={file ? (tag ? `Поиск внутри тега ${tag}...` : 'Тег или значение...') : 'Имя файла...'}
           />
           <InputGroupAddon align="inline-end">
+            {file && !tag && (
+              <InputGroupButton
+                variant="ghost"
+                size="icon-xs"
+                onClick={submitValueSearch}
+                disabled={vsLoading || !query.trim()}
+                className="text-muted-foreground hover:text-foreground hover:bg-transparent!"
+              >
+                {vsLoading ? <Spinner className="size-3.5" /> : <IconSearch size={14} />}
+              </InputGroupButton>
+            )}
             {query && (
               <InputGroupButton
                 variant="ghost"
@@ -508,17 +625,9 @@ export function GeoBrowseModal() {
           </div>
         )}
 
-        <ScrollArea className="border-border bg-input-background relative max-h-62.5 min-h-62.5 scrollbar-thin overflow-y-auto rounded-lg border">
+        <ScrollArea className="relative max-h-62.5 min-h-62.5 scrollbar-thin overflow-y-auto">
           {!file ? renderFileList() : !tag ? renderTagList() : renderEntries()}
         </ScrollArea>
-
-        {file && tag && (
-          <DialogFooter className="shrink-0 gap-0">
-            <Button variant="outline" className="h-9 w-full font-mono text-xs" onClick={copyRule}>
-              <span className="truncate">{ruleStr()}</span>
-            </Button>
-          </DialogFooter>
-        )}
       </DialogContent>
     </Dialog>
   )

@@ -319,33 +319,18 @@ fn for_each_entry<'a>(data: &'a [u8], mut f: impl FnMut(&'a str, &'a [u8])) {
     }
 }
 
-/// Человекочитаемое представление значения для отображения: GeoSite — домен (поле 2 LD)
-/// и тип записи (поле 1 varint: 0 — keyword, 1 — regex, 2 — domain, 3 — full),
-/// GeoIP — «адрес/prefix» (типа нет). `None` при ошибке декодирования.
-fn value_display(is_site: bool, payload: &[u8]) -> Option<(String, Option<u8>)> {
-    if is_site {
-        let mut typ: Option<u8> = None;
-        let mut buf = payload;
-        while buf.has_remaining() {
-            let Ok((tag, wt)) = decode_key(&mut buf) else {
-                break;
-            };
-            if tag == 2 && wt == WireType::LengthDelimited {
-                let s = read_len_delim(&mut buf)?;
-                let v = std::str::from_utf8(s).ok()?.to_string();
-                return Some((v, typ.filter(|t| *t <= 3)));
-            }
-            if tag == 1 && wt == WireType::Varint && typ.is_none() {
-                if let Ok(v) = decode_varint(&mut buf) {
-                    typ = Some(v as u8);
-                }
-            } else {
-                let _ = skip_field(wt, tag, &mut buf, DecodeContext::default());
-            }
-        }
-        return None;
-    }
+/// Декодированное значение: строка для отображения, тип записи
+/// (GeoSite: 0 — keyword, 1 — regex, 2 — domain, 3 — full) и для GeoIP —
+/// числовое представление подсети (адрес, prefix).
+#[derive(Debug, PartialEq, Eq)]
+struct ValueRef {
+    display: String,
+    typ: Option<u8>,
+    cidr: Option<(IpAddr, u32)>,
+}
 
+/// Декодирует GeoIP-значение (CIDR) в (адрес, prefix).
+fn decode_cidr_value(payload: &[u8]) -> Option<(IpAddr, u32)> {
     let mut ip: Option<IpAddr> = None;
     let mut prefix: Option<u32> = None;
     let mut buf = payload;
@@ -377,17 +362,104 @@ fn value_display(is_site: bool, payload: &[u8]) -> Option<(String, Option<u8>)> 
             }
         }
     }
-    let ip = ip?;
-    let prefix = prefix?;
+    Some((ip?, prefix?))
+}
+
+/// Декодирует значение: GeoSite — домен и тип записи, GeoIP — «адрес/prefix» и (адрес, prefix).
+/// `None` при ошибке декодирования.
+fn decode_value(is_site: bool, payload: &[u8]) -> Option<ValueRef> {
+    if is_site {
+        let mut typ: Option<u8> = None;
+        let mut buf = payload;
+        while buf.has_remaining() {
+            let Ok((tag, wt)) = decode_key(&mut buf) else {
+                break;
+            };
+            if tag == 2 && wt == WireType::LengthDelimited {
+                let s = read_len_delim(&mut buf)?;
+                let v = std::str::from_utf8(s).ok()?.to_string();
+                return Some(ValueRef {
+                    display: v,
+                    typ: typ.filter(|t| *t <= 3),
+                    cidr: None,
+                });
+            }
+            if tag == 1 && wt == WireType::Varint && typ.is_none() {
+                if let Ok(v) = decode_varint(&mut buf) {
+                    typ = Some(v as u8);
+                }
+            } else {
+                let _ = skip_field(wt, tag, &mut buf, DecodeContext::default());
+            }
+        }
+        return None;
+    }
+
+    let (ip, prefix) = decode_cidr_value(payload)?;
     let valid = match ip {
         IpAddr::V4(_) => prefix <= 32,
         IpAddr::V6(_) => prefix <= 128,
     };
-    valid.then(|| (format!("{ip}/{prefix}"), None))
+    valid.then(|| ValueRef {
+        display: format!("{ip}/{prefix}"),
+        typ: None,
+        cidr: Some((ip, prefix)),
+    })
 }
 
-/// Проход по значениям записи (поле 2 LD). Колбэк получает (форму, тип) каждого.
-fn for_each_value(entry: &[u8], is_site: bool, mut f: impl FnMut(Option<(String, Option<u8>)>)) {
+/// Запрос как IP-адрес (без префикса — /32 или /128) или CIDR «адрес/prefix».
+/// Только для GeoIP: строковое совпадение IP внутри CIDR ненадёжно — «1.2.3.4»
+/// подстрока «1.2.3.44.0/24» и не совпадает с «1.2.3.0/24».
+fn parse_cidr_query(q: &str) -> Option<(IpAddr, u32)> {
+    let (addr, prefix) = match q.split_once('/') {
+        Some((a, p)) => (a, p.parse::<u32>().ok()?),
+        None => (q, 0),
+    };
+    let addr: IpAddr = addr.parse().ok()?;
+    let max = if addr.is_ipv4() { 32 } else { 128 };
+    if prefix > max {
+        return None;
+    }
+    Some((addr, if q.contains('/') { prefix } else { max }))
+}
+
+/// Подсети пересекаются только если одна содержит сетевой адрес другой.
+/// Голый IP передаётся префиксом /32 или /128.
+fn cidrs_overlap(a: (IpAddr, u32), b: (IpAddr, u32)) -> bool {
+    match (a.0, b.0) {
+        (IpAddr::V4(ia), IpAddr::V4(ib)) => {
+            let p = a.1.min(32).min(b.1.min(32));
+            if p == 0 {
+                return true;
+            }
+            let sh = 32 - p;
+            let (an, bn) = (ia.to_bits(), ib.to_bits());
+            an >> sh == bn >> sh
+        }
+        (IpAddr::V6(ia), IpAddr::V6(ib)) => {
+            let p = a.1.min(128).min(b.1.min(128));
+            if p == 0 {
+                return true;
+            }
+            let sh = 128 - p;
+            let (an, bn) = (ia.to_bits(), ib.to_bits());
+            an >> sh == bn >> sh
+        }
+        _ => false,
+    }
+}
+
+/// Совпадает ли значение с запросом: для GeoIP при IP/CIDR-запросе — семантика подсетей,
+/// иначе — подстрока без учёта регистра.
+fn value_matches(q: &str, cq: Option<(IpAddr, u32)>, val: &ValueRef) -> bool {
+    if let (Some(cq), Some(cidr)) = (cq, val.cidr) {
+        return cidrs_overlap(cq, cidr);
+    }
+    val.display.to_lowercase().contains(q)
+}
+
+/// Проход по значениям записи (поле 2 LD). Колбэк получает декодированное значение.
+fn for_each_value(entry: &[u8], is_site: bool, mut f: impl FnMut(Option<ValueRef>)) {
     let mut buf = entry;
     while buf.has_remaining() {
         let Ok((tag, wt)) = decode_key(&mut buf) else {
@@ -400,7 +472,7 @@ fn for_each_value(entry: &[u8], is_site: bool, mut f: impl FnMut(Option<(String,
         let Some(payload) = read_len_delim(&mut buf) else {
             break;
         };
-        f(value_display(is_site, payload));
+        f(decode_value(is_site, payload));
     }
 }
 
@@ -412,9 +484,11 @@ fn count_entries(data: &[u8]) -> u32 {
 }
 
 /// Все теги со счётчиками: `total` — число значений, `matched`/`first_hit` — при запросе `q`
-/// (без учёта регистра, подстрока в названии тега или в значении). Сортировка по имени тега.
+/// (без учёта регистра, подстрока в названии тега или в значении; для GeoIP при IP/CIDR-запросе —
+/// семантика подсетей). Сортировка по имени тега.
 fn geo_tag_list(data: &[u8], is_site: bool, q: Option<&str>) -> Vec<GeoTagInfo> {
     let q_low: Option<String> = q.map(str::to_lowercase);
+    let cq = q_low.as_deref().filter(|_| !is_site).and_then(parse_cidr_query);
     let mut out: Vec<GeoTagInfo> = Vec::new();
     for_each_entry(data, |code, entry| {
         let name_hit = q_low.as_deref().is_some_and(|q| code.to_lowercase().contains(q));
@@ -422,15 +496,12 @@ fn geo_tag_list(data: &[u8], is_site: bool, q: Option<&str>) -> Vec<GeoTagInfo> 
         let mut matched = 0u32;
         let mut first_hit: Option<String> = None;
         for_each_value(entry, is_site, |val| {
-            let Some((val, _)) = val else { return };
+            let Some(val) = val else { return };
             total += 1;
-            if q_low
-                .as_deref()
-                .is_some_and(|q| name_hit || val.to_lowercase().contains(q))
-            {
+            if q_low.as_deref().is_some_and(|q| name_hit || value_matches(q, cq, &val)) {
                 matched += 1;
                 if first_hit.is_none() {
-                    first_hit = Some(val);
+                    first_hit = Some(val.display);
                 }
             }
         });
@@ -453,16 +524,19 @@ fn geo_tag_entries(
 ) -> (Vec<GeoEntry>, u32) {
     let tag_low = tag.to_lowercase();
     let q_low: Option<String> = q.map(str::to_lowercase);
+    let cq = q_low.as_deref().filter(|_| !is_site).and_then(parse_cidr_query);
     let mut all: Vec<GeoEntry> = Vec::new();
     for_each_entry(data, |code, entry| {
         if code.to_lowercase() != tag_low {
             return;
         }
         for_each_value(entry, is_site, |val| {
-            if let Some((v, t)) = val
-                && q_low.as_deref().is_none_or(|q| v.to_lowercase().contains(q))
-            {
-                all.push(GeoEntry { v, t });
+            let Some(val) = val else { return };
+            if q_low.as_deref().is_none_or(|q| value_matches(q, cq, &val)) {
+                all.push(GeoEntry {
+                    v: val.display,
+                    t: val.typ,
+                });
             }
         });
     });
@@ -985,39 +1059,124 @@ mod tests {
     }
 
     #[test]
-    fn value_display_domain() {
+    fn decode_value_domain() {
         let d = encode_domain(2, "example.com", &[]);
-        assert_eq!(value_display(true, &d), Some(("example.com".into(), Some(2))));
-        let r = encode_domain(1, r"^example\.com$", &[]);
-        assert_eq!(value_display(true, &r), Some((r"^example\.com$".into(), Some(1))));
-        let k = encode_domain(0, "gstatic", &[]);
-        assert_eq!(value_display(true, &k), Some(("gstatic".into(), Some(0))));
-        let f = encode_domain(3, "full.com", &[]);
-        assert_eq!(value_display(true, &f), Some(("full.com".into(), Some(3))));
-    }
-
-    #[test]
-    fn value_display_cidr_v4() {
-        let c = encode_cidr(&[1, 2, 3, 0], 24);
-        assert_eq!(value_display(false, &c), Some(("1.2.3.0/24".into(), None)));
-    }
-
-    #[test]
-    fn value_display_cidr_v6() {
-        let ip = [0x20u8, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        let c = encode_cidr(&ip, 32);
-        assert_eq!(value_display(false, &c), Some(("2001:db8::/32".into(), None)));
-    }
-
-    #[test]
-    fn value_display_cidr_bad_prefix() {
-        assert_eq!(value_display(false, &encode_cidr(&[1, 2, 3, 0], 33)), None);
         assert_eq!(
-            value_display(false, &encode_cidr(&[1, 2, 3, 0], 0)),
-            Some(("1.2.3.0/0".into(), None))
+            decode_value(true, &d),
+            Some(ValueRef {
+                display: "example.com".into(),
+                typ: Some(2),
+                cidr: None
+            })
         );
-        let v6 = [0u8; 16];
-        assert_eq!(value_display(false, &encode_cidr(&v6, 129)), None);
+        let r = encode_domain(1, r"^example\.com$", &[]);
+        assert_eq!(
+            decode_value(true, &r),
+            Some(ValueRef {
+                display: r"^example\.com$".into(),
+                typ: Some(1),
+                cidr: None
+            })
+        );
+        let k = encode_domain(0, "gstatic", &[]);
+        assert_eq!(
+            decode_value(true, &k),
+            Some(ValueRef {
+                display: "gstatic".into(),
+                typ: Some(0),
+                cidr: None
+            })
+        );
+        let f = encode_domain(3, "full.com", &[]);
+        assert_eq!(
+            decode_value(true, &f),
+            Some(ValueRef {
+                display: "full.com".into(),
+                typ: Some(3),
+                cidr: None
+            })
+        );
+    }
+
+    #[test]
+    fn decode_value_cidr() {
+        let v = decode_value(false, &encode_cidr(&[1, 2, 3, 0], 24)).unwrap();
+        assert_eq!(v.display, "1.2.3.0/24");
+        assert_eq!(v.typ, None);
+        assert_eq!(v.cidr, Some(("1.2.3.0".parse().unwrap(), 24)));
+        let ip = [0x20u8, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let v6 = decode_value(false, &encode_cidr(&ip, 32)).unwrap();
+        assert_eq!(v6.display, "2001:db8::/32");
+        assert_eq!(v6.cidr, Some(("2001:db8::".parse().unwrap(), 32)));
+        assert!(decode_value(false, &encode_cidr(&[1, 2, 3, 0], 33)).is_none());
+        assert_eq!(
+            decode_value(false, &encode_cidr(&[1, 2, 3, 0], 0)).unwrap().display,
+            "1.2.3.0/0"
+        );
+        let zero = [0u8; 16];
+        assert!(decode_value(false, &encode_cidr(&zero, 129)).is_none());
+    }
+
+    #[test]
+    fn parse_cidr_query_cases() {
+        let q = parse_cidr_query("77.88.12.34").unwrap();
+        assert!(q.0.is_ipv4());
+        assert_eq!(q.1, 32);
+        assert_eq!(parse_cidr_query("77.88.0.0/16").unwrap().1, 16);
+        assert_eq!(parse_cidr_query("2001:db8::1").unwrap().1, 128);
+        assert_eq!(parse_cidr_query("2001:db8::/32").unwrap().1, 32);
+        assert!(parse_cidr_query("1.2.3.4/33").is_none());
+        assert!(parse_cidr_query("2001:db8::/129").is_none());
+        assert!(parse_cidr_query("not-an-ip").is_none());
+    }
+
+    #[test]
+    fn cidrs_overlap_cases() {
+        let v4 = |s: &str| IpAddr::from(s.parse::<std::net::Ipv4Addr>().unwrap());
+        assert!(cidrs_overlap((v4("77.88.0.0"), 16), (v4("77.88.12.34"), 32)));
+        assert!(!cidrs_overlap((v4("77.88.0.0"), 16), (v4("77.89.0.1"), 32)));
+        assert!(cidrs_overlap((v4("77.88.0.0"), 24), (v4("77.88.0.0"), 16)));
+        assert!(!cidrs_overlap((v4("77.88.0.0"), 24), (v4("77.88.128.0"), 24)));
+        assert!(cidrs_overlap((v4("0.0.0.0"), 0), (v4("1.2.3.4"), 32)));
+        let v6 = |s: &str| IpAddr::from(s.parse::<std::net::Ipv6Addr>().unwrap());
+        assert!(!cidrs_overlap((v4("77.88.0.0"), 16), (v6("2001:db8::1"), 128)));
+        assert!(cidrs_overlap((v6("2001:db8::"), 32), (v6("2001:db8:1234::1"), 128)));
+        assert!(!cidrs_overlap((v6("2001:db8::"), 32), (v6("2001:db9::1"), 128)));
+    }
+
+    #[test]
+    fn tag_entries_ip_semantic() {
+        let data = encode_geoip_list(&[
+            encode_geoip("RU", &[encode_cidr(&[77, 88, 0, 0], 16)]),
+            encode_geoip("US", &[encode_cidr(&[1, 2, 3, 0], 24)]),
+        ]);
+        // Голый IP: найден по «адрес лежит в подсети»
+        let (page, total) = geo_tag_entries(&data, false, "RU", Some("77.88.12.34"), 0, 10);
+        assert_eq!(total, 1);
+        assert_eq!(page[0].v, "77.88.0.0/16");
+        let (_, total) = geo_tag_entries(&data, false, "RU", Some("77.89.0.1"), 0, 10);
+        assert_eq!(total, 0);
+        // CIDR-запрос: /24 внутри /16 — пересечение
+        let (page, total) = geo_tag_entries(&data, false, "RU", Some("77.88.0.0/24"), 0, 10);
+        assert_eq!(total, 1);
+        assert_eq!(page[0].v, "77.88.0.0/16");
+        // Нераспознаваемый запрос — остаётся подстрока
+        let (_, total) = geo_tag_entries(&data, false, "US", Some("1.2.3"), 0, 10);
+        assert_eq!(total, 1);
+    }
+
+    #[test]
+    fn tag_list_ip_semantic() {
+        let data = encode_geoip_list(&[
+            encode_geoip("RU", &[encode_cidr(&[77, 88, 0, 0], 16)]),
+            encode_geoip("US", &[encode_cidr(&[1, 2, 3, 0], 24)]),
+        ]);
+        let tags = geo_tag_list(&data, false, Some("77.88.12.34"));
+        let ru = tags.iter().find(|t| t.code == "RU").unwrap();
+        assert_eq!(ru.matched, Some(1));
+        assert_eq!(ru.first_hit.as_deref(), Some("77.88.0.0/16"));
+        let us = tags.iter().find(|t| t.code == "US").unwrap();
+        assert_eq!(us.matched, Some(0));
     }
 
     #[test]
