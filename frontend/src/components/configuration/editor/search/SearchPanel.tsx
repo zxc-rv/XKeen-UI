@@ -8,7 +8,15 @@ import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
-import { MatchIndex, MAX_MATCHES, closeAndResetSearchPanel, replaceVisibleField, setReplaceVisible, updateQuery, jumpToNearestMatch } from './searchExtension'
+import {
+  MatchIndex,
+  MAX_MATCHES,
+  closeAndResetSearchPanel,
+  replaceVisibleField,
+  setReplaceVisible,
+  updateQuery,
+  jumpToNearestMatch,
+} from './searchExtension'
 import type { SearchPanelHandle } from './searchExtension'
 
 interface Props {
@@ -212,12 +220,7 @@ export function SearchPanel({ handle, replaceEnabled = true }: Props) {
     // Ctrl+H shows the replace row and moves focus into the replace field (same for
     // the macOS fallback Cmd/Ctrl+Alt+F). Handled here so focus follows even when the
     // row is already visible and no state change follows.
-    if (
-      replaceEnabled &&
-      mod &&
-      !event.shiftKey &&
-      ((event.code === 'KeyH' && !event.altKey) || (event.code === 'KeyF' && event.altKey))
-    ) {
+    if (replaceEnabled && mod && !event.shiftKey && ((event.code === 'KeyH' && !event.altKey) || (event.code === 'KeyF' && event.altKey))) {
       event.preventDefault()
       if (!state.replaceVisible) view.dispatch({ effects: setReplaceVisible.of(true) })
       // Already mounted: focus right away. Newly shown: the row isn't rendered yet,
@@ -329,7 +332,7 @@ export function SearchPanel({ handle, replaceEnabled = true }: Props) {
                       <InputGroupButton
                         aria-pressed={state.query.caseSensitive}
                         aria-label="Учитывать регистр"
-                        className="aria-pressed:bg-accent font-mono text-[11px]"
+                        className="font-mono text-[11px] hover:bg-transparent! active:translate-y-0 aria-pressed:text-blue-400 aria-pressed:hover:text-blue-400"
                         onClick={toggleCaseSensitive}
                       >
                         Aa
