@@ -953,7 +953,7 @@ export function ConfigPanel({
         const detail = saveResult.error.slice(prefix.length)
         const location = findMihomoErrorLocation(content, detail)
         setApplyError({ file: cfg.file, content, error: detail, location })
-        throw new Error(location ? `Ошибка валидации Mihomo, строка ${location.line}` : 'Ошибка валидации Mihomo')
+        throw new Error('Ошибка валидации Mihomo: проверьте журнал')
       }
       throw new Error(
         saveResult.error === 'Validation failed'
@@ -1547,8 +1547,8 @@ export function ConfigPanel({
                     {shownValidation.isValid
                       ? `${fileLanguage?.toUpperCase()} валиден`
                       : currentApplyError
-                        ? 'Ошибка'
-                        : `Ошибка: ${shownValidation.error || 'Файл невалиден'}`}
+                        ? `Ошибка валидации ${capitalize(currentCore)}`
+                        : `Ошибка: ${(shownValidation.location ? shownValidation.error?.replace(/\s*\[строка \d+\]$/, '') : shownValidation.error) || 'Файл невалиден'}`}
                     {shownValidation.location ? (
                       <Button
                         variant="outline"
@@ -1558,7 +1558,7 @@ export function ConfigPanel({
                           if (location) editorRef.current?.revealLine(location.line, location.column)
                         }}
                       >
-                        К строке {shownValidation.location.line}
+                        строка {shownValidation.location.line}
                       </Button>
                     ) : null}
                   </span>
