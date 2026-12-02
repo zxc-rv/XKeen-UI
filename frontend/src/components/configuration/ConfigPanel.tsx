@@ -1,3 +1,4 @@
+import { findMihomoErrorLocation } from './editor/validation'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -535,7 +536,17 @@ export function ConfigPanel({
     const firstVisible = configs.findIndex((c) => !hiddenConfigFiles.includes(c.file))
     return firstVisible >= 0 ? firstVisible : 0
   }, [configs, activeConfigFile, hiddenConfigFiles])
-  const [validationState, setValidationState] = useState<{ isValid: boolean; error?: string } | null>(null)
+  const [applyError, setApplyError] = useState<{
+    file: string
+    content: string
+    error: string
+    location?: { line: number; column: number }
+  } | null>(null)
+  const [validationState, setValidationState] = useState<{
+    isValid: boolean
+    error?: string
+    location?: { line: number; column: number }
+  } | null>(null)
   const [pendingSectionJump, setPendingSectionJump] = useState<{ file: string; section: MihomoSectionKey } | null>(null)
 
   const [isEditorMounted, setIsEditorMounted] = useState(false)
@@ -665,6 +676,9 @@ export function ConfigPanel({
   )
 
   const activeConfig = configs[activeConfigIndex]
+  const currentApplyError =
+    applyError && activeConfig?.file === applyError.file && activeConfig.content === applyError.content ? applyError : null
+  const shownValidation = currentApplyError ? { ...currentApplyError, isValid: false } : validationState
   const fileLanguage = activeConfig ? getFileLanguage(activeConfig.file) : null
   const isJsonOrYaml = fileLanguage === 'json' || fileLanguage === 'yaml'
   const canSave = !!(activeConfig?.isDirty && validationState?.isValid)
@@ -736,8 +750,8 @@ export function ConfigPanel({
     [dispatch]
   )
 
-  const handleValidationChange = useCallback((isValid: boolean, error?: string) => {
-    setValidationState((prev) => (prev?.isValid === isValid && prev?.error === error ? prev : { isValid, error }))
+  const handleValidationChange = useCallback((isValid: boolean, error?: string, location?: { line: number; column: number }) => {
+    setValidationState({ isValid, error, location })
   }, [])
 
   const openProvidersModal = useCallback((kind: ProvidersModalKind) => {
@@ -934,6 +948,13 @@ export function ConfigPanel({
     )
     const hotReloadUnavailable = saveResult.error === HOT_RELOAD_UNAVAILABLE
     if (!saveResult.success && !hotReloadUnavailable) {
+      const prefix = 'Validation failed: '
+      if (!baseUrl && core === 'mihomo' && saveResult.error?.startsWith(prefix)) {
+        const detail = saveResult.error.slice(prefix.length)
+        const location = findMihomoErrorLocation(content, detail)
+        setApplyError({ file: cfg.file, content, error: detail, location })
+        throw new Error('Ошибка валидации Mihomo: проверьте журнал')
+      }
       throw new Error(
         saveResult.error === 'Validation failed'
           ? `Ошибка валидации ${capitalize(core)}: проверьте журнал`
@@ -961,6 +982,7 @@ export function ConfigPanel({
   }
 
   async function executeApply(targets: string[], cfg: Config, content: string, targetIndex: number) {
+    setApplyError(null)
     dispatch({ type: 'SET_SERVICE_STATUS', status: 'pending', pendingText: 'Применение...' })
     const isMihomoHotReload = currentCore === 'mihomo' && !isXkeenFile(cfg.file)
     let localRestarted = false
@@ -1514,17 +1536,31 @@ export function ConfigPanel({
               <div className="min-w-0 text-xs">
                 {isConfigsLoading ? (
                   <Skeleton className="h-4 w-30" />
-                ) : validationState && activeConfig && isJsonOrYaml ? (
+                ) : shownValidation && activeConfig && isJsonOrYaml ? (
                   <span
                     className={cn(
                       'flex items-center gap-1.5 text-[13px] tracking-wide',
-                      validationState.isValid ? 'text-green-400/90' : 'text-red-500'
+                      shownValidation.isValid ? 'text-green-400/90' : 'text-red-500'
                     )}
                   >
-                    {validationState.isValid ? <IconCheck size={15} /> : <IconX size={15} />}
-                    {validationState.isValid
+                    {shownValidation.isValid ? <IconCheck size={15} /> : <IconX size={15} />}
+                    {shownValidation.isValid
                       ? `${fileLanguage?.toUpperCase()} валиден`
-                      : `Ошибка: ${validationState.error || 'Файл невалиден'}`}
+                      : currentApplyError
+                        ? `Ошибка валидации ${capitalize(currentCore)}`
+                        : `Ошибка: ${(shownValidation.location ? shownValidation.error?.replace(/\s*\[строка \d+\]$/, '') : shownValidation.error) || 'Файл невалиден'}`}
+                    {shownValidation.location ? (
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => {
+                          const location = shownValidation.location
+                          if (location) editorRef.current?.revealLine(location.line, location.column)
+                        }}
+                      >
+                        строка {shownValidation.location.line}
+                      </Button>
+                    ) : null}
                   </span>
                 ) : null}
               </div>
