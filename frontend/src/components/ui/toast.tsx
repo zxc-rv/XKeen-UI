@@ -171,6 +171,7 @@ function ToastList() {
             variant="ghost"
             size="icon-sm"
             nativeButton={false}
+            className="-mt-1.5 self-start"
             aria-label="Open on GitHub"
             render={<a href={toastItem.data.url} target="_blank" rel="noopener noreferrer" />}
           >
@@ -178,7 +179,7 @@ function ToastList() {
           </Button>
         )}
         <ToastAction />
-        <ToastClose />
+        <ToastClose className={toastItem.data?.url ? "-mt-1.5 -mr-1.5 -ml-1 self-start" : undefined} />
       </ToastContent>
     </Toast>
   ))
