@@ -201,7 +201,7 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
 
   useExecWebSocket(handleWsMessage, open && started)
 
-  const reset = () => {
+  const reset = useCallback(() => {
     setEntries([])
     setSelected(null)
     setConfirmAction(null)
@@ -212,7 +212,11 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
     setStarted(false)
     lastSeqRef.current = 0
     nextIdRef.current = 0
-  }
+  }, [])
+
+  useEffect(() => {
+    if (open) reset()
+  }, [open, reset])
 
   const startAction = async (action: ActionItem) => {
     setSelected(action)
@@ -237,7 +241,6 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
 
   const handleOpenChange = (next: boolean) => {
     if (running) return
-    if (!next) reset()
     onOpenChange(next)
   }
 
