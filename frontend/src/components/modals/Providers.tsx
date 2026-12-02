@@ -11,7 +11,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import {
-    IconBellKey,
+  IconBellKey,
   IconBlocks,
   IconDeviceFloppy,
   IconEye,
@@ -444,7 +444,8 @@ export function ProvidersModal({ open, kind, clashApiPort, clashApiSecret, clash
                   <TooltipTrigger
                     render={
                       <InputGroupButton
-                        className={caseSensitive ? 'bg-accent' : ''}
+                        aria-pressed={caseSensitive}
+                        className="hover:bg-transparent! active:translate-y-0 aria-pressed:text-blue-400 aria-pressed:hover:text-blue-400"
                         onClick={() => setCaseSensitive((previous) => !previous)}
                       >
                         <IconLetterCase size={16} />
