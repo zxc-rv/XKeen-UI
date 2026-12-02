@@ -13,7 +13,6 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText } from '@/components/ui/input-group'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle } from '@/components/ui/popover'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -161,14 +160,6 @@ function trimMap<K, V>(map: Map<K, V>, cap: number) {
 }
 const MAX_CLOSED_CONNECTIONS = 1000
 
-const hiddenConnectionIds = new Set<string>()
-
-function clearActiveList() {
-  const { map } = useConnectionsStore.getState()
-  for (const id of map.keys()) hiddenConnectionIds.add(id)
-  useConnectionsStore.setState({ map: new Map() })
-}
-
 function clearClosedList() {
   useConnectionsStore.setState({ closedMap: new Map() })
 }
@@ -184,9 +175,6 @@ subscribeConnections((connections) => {
     }
   })
   const newMap = toMap(normalizedConnections)
-  for (const id of hiddenConnectionIds) {
-    if (!newMap.delete(id)) hiddenConnectionIds.delete(id)
-  }
   let nextClosed = prevClosed
   for (const [id, conn] of prevMap) {
     if (!newMap.has(id) && !prevClosed.has(id)) {
@@ -1139,25 +1127,17 @@ function BroomIcon() {
 function ClearClosedBtn({ compact = false }: { compact?: boolean }) {
   const empty = useConnectionsStore((s) => s.closedMap.size === 0)
   return (
-    <Button variant="destructive" className={compact ? 'shrink-0' : 'text-[13px]'} disabled={empty} onClick={clearClosedList}>
+    <Button
+      variant="destructive"
+      size={compact ? 'icon' : 'default'}
+      className="shrink-0 text-[13px] max-md:size-9 max-md:pr-0! max-md:pl-0!"
+      aria-label="Очистить"
+      disabled={empty}
+      onClick={clearClosedList}
+    >
       <BroomIcon />
-      Очистить
+      {!compact && <span className="hidden md:inline">Очистить</span>}
     </Button>
-  )
-}
-
-function ActiveListMenu({ children }: { children: ReactNode }) {
-  const empty = useConnectionsStore((s) => s.map.size === 0)
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger render={<div className="shrink-0" />}>{children}</ContextMenuTrigger>
-      <ContextMenuContent>
-        <ContextMenuItem variant="destructive" disabled={empty} onClick={clearActiveList}>
-          <BroomIcon />
-          Очистить
-        </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
   )
 }
 
@@ -1511,13 +1491,7 @@ const ConnectionsHeader = memo(function ConnectionsHeader({
             </InputGroupAddon>
           </InputGroup>
 
-          {activeTab === 'active' ? (
-            <ActiveListMenu>
-              <CloseAllBtn onCloseAll={onCloseAll} />
-            </ActiveListMenu>
-          ) : (
-            <ClearClosedBtn />
-          )}
+          {activeTab === 'active' ? <CloseAllBtn onCloseAll={onCloseAll} /> : <ClearClosedBtn />}
         </div>
       </div>
     </div>
@@ -2035,18 +2009,16 @@ const MobileConnectionsView = memo(function MobileConnectionsView({
             </InputGroupAddon>
           </InputGroup>
           {activeTab !== 'closed' ? (
-            <ActiveListMenu>
-              <Button
-                variant="destructive"
-                size="icon"
-                aria-label="Закрыть все"
-                className="shrink-0"
-                disabled={!connections.some((item) => !item.closed)}
-                onClick={() => onCloseVisible(connections.filter((item) => !item.closed).map((item) => item.conn.id))}
-              >
-                <IconPlugX size={16} />
-              </Button>
-            </ActiveListMenu>
+            <Button
+              variant="destructive"
+              size="icon"
+              aria-label="Закрыть все"
+              className="shrink-0"
+              disabled={!connections.some((item) => !item.closed)}
+              onClick={() => onCloseVisible(connections.filter((item) => !item.closed).map((item) => item.conn.id))}
+            >
+              <IconPlugX size={16} />
+            </Button>
           ) : (
             <ClearClosedBtn compact />
           )}
@@ -2247,7 +2219,7 @@ export function ConnectionsPanel({ clashApiPort, clashApiSecret, clashApiUnix }:
       const active = useConnectionsStore.getState().map
       const targets = Array.from(new Set(ids)).filter((id) => active.has(id))
       if (!targets.length) return
-      if (targets.length === active.size && hiddenConnectionIds.size === 0) {
+      if (targets.length === active.size) {
         await closeAll()
       } else {
         await Promise.all(
