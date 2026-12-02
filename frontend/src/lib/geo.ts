@@ -109,7 +109,7 @@ function formatIpv6(bytes: Uint8Array): string {
       curLen = 0
     }
   }
-  const hex = (i: number) => groups[i].toString(16)
+  const hex = (g: number) => g.toString(16)
   if (bestLen < 2) return groups.map(hex).join(':')
   const head = groups.slice(0, bestStart).map(hex).join(':')
   const tail = groups
