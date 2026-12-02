@@ -24,11 +24,27 @@ import {
  */
 export function createBaseSetup(options: { fold?: boolean } = {}): Extension[] {
   const { fold = true } = options
+  const foldGutterExtension = fold
+    ? [
+        foldGutter({
+          markerDOM(open) {
+            const marker = document.createElement('span')
+            const tooltip = open ? 'Свернуть блок' : 'Развернуть блок'
+            marker.textContent = open ? '⌄' : '›'
+            marker.setAttribute('aria-label', tooltip)
+            marker.className = 'cm-fold-marker'
+
+            return marker
+          },
+        }),
+      ]
+    : []
+
   return [
     highlightActiveLineGutter(),
     highlightSpecialChars(),
     history(),
-    ...(fold ? [foldGutter()] : []),
+    ...foldGutterExtension,
     drawSelection(),
     dropCursor(),
     EditorState.allowMultipleSelections.of(true),
