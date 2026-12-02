@@ -18,7 +18,7 @@ import { createSearchExtension } from './editor/search/searchExtension'
 import { baseSetup } from './editor/setup'
 import { useEditorSearch } from './editor/useEditorSearch'
 import type { EditorLanguage } from './editor/types'
-import { clamp, validateByLanguage } from './editor/validation'
+import { clamp, validateByLanguage, type ValidationResult } from './editor/validation'
 
 interface SavedViewState {
   anchor: number
@@ -29,7 +29,7 @@ interface SavedViewState {
   history?: unknown
 }
 
-const sectionNavigationHighlightEffect = StateEffect.define<{ line: number; fading: boolean } | null>()
+const sectionNavigationHighlightEffect = StateEffect.define<{ line: number; fading: boolean; error?: boolean } | null>()
 const sectionNavigationHighlightField = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update: (decorations, transaction) => {
@@ -43,7 +43,9 @@ const sectionNavigationHighlightField = StateField.define<DecorationSet>({
         const className = effect.value.fading
           ? 'cm-section-navigation-target cm-section-navigation-target-fading'
           : 'cm-section-navigation-target'
-        next = Decoration.set([Decoration.line({ class: className }).range(line.from)])
+        next = Decoration.set([
+          Decoration.line({ class: effect.value.error ? className + ' cm-section-navigation-error' : className }).range(line.from),
+        ])
       }
     }
     return next
@@ -67,12 +69,12 @@ export interface CodeMirrorRef {
   replaceRange: (from: number, to: number, text: string) => void
   getLineCount: () => number
   offsetToLineColumn: (offset: number) => { lineNumber: number; column: number }
-  revealLine: (line: number) => void
+  revealLine: (line: number, errorColumn?: number) => void
 }
 
 interface Props {
   onContentChange: (content: string, isDirty: boolean) => void
-  onValidationChange: (isValid: boolean, error?: string) => void
+  onValidationChange: (isValid: boolean, error?: string, location?: ValidationResult['location']) => void
   onReady?: () => void
   onSave?: () => void
 }
@@ -106,7 +108,7 @@ export const CodeMirrorEditor = forwardRef<CodeMirrorRef, Props>(({ onContentCha
   const filenameRef = useRef('')
   const languageRef = useRef<EditorLanguage>('json')
   const suppressRef = useRef(false)
-  const lastValidationRef = useRef<{ isValid: boolean; error?: string } | null>(null)
+  const lastValidationRef = useRef<Omit<ValidationResult, 'diagnostics'> | null>(null)
   const extensionsRef = useRef<Extension[]>([])
   const { searchPanel, bridge: searchBridge } = useEditorSearch(viewRef)
   const sectionHighlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -139,6 +141,10 @@ export const CodeMirrorEditor = forwardRef<CodeMirrorRef, Props>(({ onContentCha
           boxShadow: 'inset 2px 0 var(--primary)',
           borderRadius: '2px',
           transition: 'background-color 220ms ease-out, box-shadow 220ms ease-out',
+        },
+        '.cm-line.cm-section-navigation-error:not(.cm-section-navigation-target-fading)': {
+          backgroundColor: 'color-mix(in srgb, var(--destructive) 16%, transparent)',
+          boxShadow: 'inset 2px 0 var(--destructive)',
         },
         '.cm-line.cm-section-navigation-target-fading': {
           backgroundColor: 'transparent',
@@ -229,12 +235,18 @@ export const CodeMirrorEditor = forwardRef<CodeMirrorRef, Props>(({ onContentCha
     [searchBridge]
   )
 
-  const emitValidation = useCallback((isValid: boolean, error?: string) => {
+  const emitValidation = useCallback((isValid: boolean, error?: string, location?: ValidationResult['location']) => {
     const normalizedError = error || undefined
     const prev = lastValidationRef.current
-    if (prev?.isValid === isValid && prev?.error === normalizedError) return
-    lastValidationRef.current = { isValid, error: normalizedError }
-    onValidationChangeRef.current(isValid, normalizedError)
+    if (
+      prev?.isValid === isValid &&
+      prev?.error === normalizedError &&
+      prev.location?.line === location?.line &&
+      prev.location?.column === location?.column
+    )
+      return
+    lastValidationRef.current = { isValid, error: normalizedError, location }
+    onValidationChangeRef.current(isValid, normalizedError, location)
   }, [])
 
   const runValidation = useCallback(
@@ -242,7 +254,7 @@ export const CodeMirrorEditor = forwardRef<CodeMirrorRef, Props>(({ onContentCha
       const language = getLanguageFromFilename(filename, languageRef.current)
       const result = validateByLanguage(view.state.doc.toString(), language)
       view.dispatch(setDiagnostics(view.state, result.diagnostics))
-      emitValidation(result.isValid, result.error)
+      emitValidation(result.isValid, result.error, result.location)
     },
     [emitValidation]
   )
@@ -416,21 +428,33 @@ export const CodeMirrorEditor = forwardRef<CodeMirrorRef, Props>(({ onContentCha
           column: safeOffset - line.from + 1,
         }
       },
-      revealLine: (line: number) => {
+      revealLine: (line: number, errorColumn?: number) => {
         const view = viewRef.current
         if (!view) return
         const safeLine = clamp(line, 1, view.state.doc.lines)
         const lineOffset = view.state.doc.line(safeLine).from
+        if (errorColumn !== undefined) {
+          const target = view.state.doc.line(safeLine)
+          const cursor = clamp(target.from + errorColumn - 1, target.from, target.to)
+          const effects: StateEffect<unknown>[] = []
+          foldedRanges(view.state).between(target.from, target.from, (from, to) => {
+            if (from <= target.from && to > target.from) effects.push(unfoldEffect.of({ from, to }))
+          })
+          view.dispatch({ selection: EditorSelection.cursor(cursor), effects })
+          view.focus()
+        }
         const block = view.lineBlockAt(lineOffset)
         const targetTop = Math.max(0, block.top - Math.max(0, (view.scrollDOM.clientHeight - block.height) / 2))
         view.scrollDOM.scrollTo({ top: targetTop, behavior: 'smooth' })
-        view.dispatch({ effects: sectionNavigationHighlightEffect.of({ line: safeLine, fading: false }) })
+        view.dispatch({ effects: sectionNavigationHighlightEffect.of({ line: safeLine, fading: false, error: errorColumn !== undefined }) })
 
         if (sectionHighlightTimeoutRef.current) clearTimeout(sectionHighlightTimeoutRef.current)
         if (sectionHighlightFadeTimeoutRef.current) clearTimeout(sectionHighlightFadeTimeoutRef.current)
         sectionHighlightTimeoutRef.current = setTimeout(() => {
           if (viewRef.current === view) {
-            view.dispatch({ effects: sectionNavigationHighlightEffect.of({ line: safeLine, fading: true }) })
+            view.dispatch({
+              effects: sectionNavigationHighlightEffect.of({ line: safeLine, fading: true, error: errorColumn !== undefined }),
+            })
             sectionHighlightFadeTimeoutRef.current = setTimeout(() => {
               if (viewRef.current === view) view.dispatch({ effects: sectionNavigationHighlightEffect.of(null) })
               sectionHighlightFadeTimeoutRef.current = null

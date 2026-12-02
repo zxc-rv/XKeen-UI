@@ -613,7 +613,7 @@ async fn apply_mihomo_hot_reload(
     } else {
         _ = tokio::fs::remove_file(file).await;
     }
-    api_error("Validation failed")
+    api_error(format!("Validation failed: {detail}"))
 }
 
 #[cfg(test)]
