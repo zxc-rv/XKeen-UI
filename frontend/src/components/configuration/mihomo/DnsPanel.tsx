@@ -763,7 +763,7 @@ export const DnsPanel = memo(function DnsPanel() {
                   <AlertDialog open={confirmFlush === 'fakeip'} onOpenChange={(open) => setConfirmFlush(open ? 'fakeip' : null)}>
                     <AlertDialogTrigger
                       render={
-                        <Button variant="outline" disabled={flushingCache !== null}>
+                        <Button variant="outline" className="hover:text-destructive" disabled={flushingCache !== null}>
                           {flushingCache === 'fakeip' ? <Spinner /> : <IconTrash data-icon="inline-start" />}
                           Очистить кэш Fake-IP
                         </Button>
@@ -788,7 +788,7 @@ export const DnsPanel = memo(function DnsPanel() {
                   <AlertDialog open={confirmFlush === 'dns'} onOpenChange={(open) => setConfirmFlush(open ? 'dns' : null)}>
                     <AlertDialogTrigger
                       render={
-                        <Button variant="outline" disabled={flushingCache !== null}>
+                        <Button variant="outline" className="hover:text-destructive" disabled={flushingCache !== null}>
                           {flushingCache === 'dns' ? <Spinner /> : <IconTrash data-icon="inline-start" />}
                           Очистить кэш DNS
                         </Button>
