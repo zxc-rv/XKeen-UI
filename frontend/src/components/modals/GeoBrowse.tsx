@@ -4,10 +4,10 @@ import { ClearIcon } from '@/components/ui/clear-icon'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { IconChevronRight, IconCopy, IconFile, IconFolder, IconGlobe, IconSearch, IconServer, IconWorld } from '@tabler/icons-react'
-import { useEffect, useRef, useState } from 'react'
+import { IconChevronRight, IconCopy, IconFile, IconFolder, IconGlobe, IconServer, IconWorld } from '@tabler/icons-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { entryType, parseGeoFile, parseIpQuery, valueMatches, type ParsedGeoFile } from '../../lib/geo'
 import { useAppContext, useCurrentCore, useModalContext } from '../../lib/store'
 import { cn, copyText } from '../../lib/utils'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '../ui/input-group'
@@ -23,15 +23,11 @@ type FileEntry = {
   tag_count: number
   geox_url?: string
 }
-type TagInfo = {
+type TagRow = {
   code: string
   total: number
-  matched?: number
-  first_hit?: string
-}
-type Entry = {
-  v: string
-  t?: number
+  matched: number
+  firstHit: string
 }
 
 const PAGE = 200
@@ -71,20 +67,16 @@ export function GeoBrowseModal() {
   const [q, setQ] = useState('')
   const [file, setFile] = useState<FileEntry | null>(null)
   const [tag, setTag] = useState<string | null>(null)
-  const [tags, setTags] = useState<TagInfo[]>([])
-  const [tagsLoading, setTagsLoading] = useState(false)
-  const [entries, setEntries] = useState<Entry[]>([])
-  const [total, setTotal] = useState(0)
   const [offset, setOffset] = useState(0)
-  const [truncated, setTruncated] = useState(false)
-  const [entriesLoading, setEntriesLoading] = useState(false)
-  const [valueSearch, setValueSearch] = useState<{ q: string; tags: TagInfo[] } | null>(null)
-  const [vsLoading, setVsLoading] = useState(false)
+  // Разобранный файл + статус его загрузки/разбора; кэш — до закрытия модалки.
+  const [parsed, setParsed] = useState<ParsedGeoFile | null>(null)
+  const [fileLoading, setFileLoading] = useState<'download' | 'parse' | null>(null)
+  const [fileError, setFileError] = useState<string | null>(null)
+  const [progress, setProgress] = useState<{ loaded: number; total: number } | null>(null)
   const reqRef = useRef(0)
-  // Список тегов запрашиваем у бэкенда один раз на файл и храним до закрытия модалки:
-  // повторный полный проход по файлу на каждый ввод фильтра на слабых роутерах недопустим.
-  const tagsCacheRef = useRef(new Map<string, TagInfo[]>())
-  const vsCacheRef = useRef(new Map<string, TagInfo[]>())
+  // Файл скачиваем и разбираем один раз и храним до закрытия модалки: повторное
+  // скачивание/разбор при каждом входе в файл на слабых роутерах недопустимы.
+  const parsedCacheRef = useRef(new Map<string, ParsedGeoFile>())
 
   const close = () => dispatch({ type: 'SHOW_MODAL', modal: 'showGeoBrowseModal', show: false })
 
@@ -101,104 +93,82 @@ export function GeoBrowseModal() {
     setFilesLoading(false)
   }
 
-  function tagKey() {
-    return file ? `${file.source}:${file.kind}:${file.name}` : ''
+  function parseKey(f: FileEntry) {
+    return `${f.source}:${f.name}:${f.mtime}`
   }
 
-  async function loadTags() {
-    if (!file) return
-    const key = tagKey()
-    const cached = tagsCacheRef.current.get(key)
+  async function loadFile(f: FileEntry) {
+    const cached = parsedCacheRef.current.get(parseKey(f))
     if (cached) {
-      setTags(cached)
+      setParsed(cached)
+      setFileLoading(null)
+      setFileError(null)
       return
     }
     const id = ++reqRef.current
-    setTagsLoading(true)
+    setFileLoading('download')
+    setFileError(null)
+    setProgress(f.size > 0 ? { loaded: 0, total: f.size } : null)
     try {
-      const params = new URLSearchParams({ file: file.name, source: file.source })
-      const data = await (await fetch(`/api/geo/contents/search?${params.toString()}`)).json()
+      const params = new URLSearchParams({ file: f.name, source: f.source })
+      const res = await fetch(`/api/geo/file?${params.toString()}`)
       if (id !== reqRef.current) return
-      if (data.success) {
-        const list: TagInfo[] = data.tags || []
-        tagsCacheRef.current.set(key, list)
-        setTags(list)
-      } else {
-        showToast(data.error || 'Ошибка', 'error')
-        setTags([])
+      if (!res.ok) {
+        let msg = 'Не удалось загрузить файл'
+        try {
+          const data = await res.json()
+          if (data.error) msg = data.error
+        } catch {
+          // Ответ не JSON — оставляем общее сообщение
+        }
+        setFileError(msg)
+        setFileLoading(null)
+        return
       }
-    } catch {
-      if (id === reqRef.current) showToast('Ошибка сети', 'error')
-    }
-    setTagsLoading(false)
-  }
-
-  // Полный поиск по значениям (двойной: тег и содержимое) — явное действие (Enter / кнопка),
-  // а не на каждый ввод. Результат тоже кешируется до закрытия модалки.
-  async function submitValueSearch() {
-    if (!file) return
-    const searchQ = query.trim()
-    if (!searchQ) {
-      setValueSearch(null)
-      return
-    }
-    setQuery(searchQ)
-    setQ(searchQ)
-    const key = `${tagKey()}:${searchQ}`
-    const cached = vsCacheRef.current.get(key)
-    if (cached) {
-      setValueSearch({ q: searchQ, tags: cached })
-      return
-    }
-    const id = ++reqRef.current
-    setVsLoading(true)
-    try {
-      const params = new URLSearchParams({ file: file.name, source: file.source, q: searchQ })
-      const data = await (await fetch(`/api/geo/contents/search?${params.toString()}`)).json()
-      if (id !== reqRef.current) return
-      if (data.success) {
-        const list: TagInfo[] = data.tags || []
-        vsCacheRef.current.set(key, list)
-        setValueSearch({ q: searchQ, tags: list })
-      } else {
-        showToast(data.error || 'Ошибка', 'error')
-      }
-    } catch {
-      if (id === reqRef.current) showToast('Ошибка сети', 'error')
-    }
-    setVsLoading(false)
-  }
-
-  // Актуальная submitValueSearch для debounce-эффекта (без stale-замыкания).
-  const submitVsRef = useRef(submitValueSearch)
-  submitVsRef.current = submitValueSearch
-
-  async function loadEntries(from: number, append = false) {
-    if (!file || !tag) return
-    const id = ++reqRef.current
-    setEntriesLoading(true)
-    try {
-      const params = new URLSearchParams({ file: file.name, source: file.source, tag, offset: String(from), limit: String(PAGE) })
-      if (q) params.set('q', q)
-      const data = await (await fetch(`/api/geo/contents/search?${params.toString()}`)).json()
-      if (id !== reqRef.current) return
-      if (!data.success) {
-        showToast(data.error || 'Ошибка', 'error')
-        if (!append) {
-          setEntries([])
-          setTotal(0)
+      const total = Number(res.headers.get('content-length') ?? 0)
+      let buf: Uint8Array
+      if (res.body) {
+        const reader = res.body.getReader()
+        const chunks: Uint8Array[] = []
+        let loaded = 0
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          if (value) {
+            chunks.push(value)
+            loaded += value.length
+            if (id === reqRef.current && total > 0) {
+              setProgress({ loaded, total })
+            }
+          }
+        }
+        buf = new Uint8Array(loaded)
+        let pos = 0
+        for (const c of chunks) {
+          buf.set(c, pos)
+          pos += c.length
         }
       } else {
-        const page: Entry[] = data.entries || []
-        setEntries((prev) => (append ? [...prev, ...page] : page))
-        setTotal(data.total ?? 0)
-        setOffset(data.offset ?? from)
-        setTruncated(!!data.truncated)
+        buf = new Uint8Array(await res.arrayBuffer())
       }
+      if (id !== reqRef.current) return
+      setFileLoading('parse')
+      // Отдаём кадр на рендер «Разбор файла…», затем парсим
+      await new Promise((r) => setTimeout(r, 0))
+      const parsed = parseGeoFile(buf, f.kind)
+      if (id !== reqRef.current) return
+      parsedCacheRef.current.set(parseKey(f), parsed)
+      setParsed(parsed)
+      setFileError(null)
     } catch {
-      if (id === reqRef.current) showToast('Ошибка сети', 'error')
+      if (id === reqRef.current) {
+        setFileError('Ошибка сети')
+      }
+    } finally {
+      if (id === reqRef.current) {
+        setFileLoading(null)
+      }
     }
-    setEntriesLoading(false)
   }
 
   useEffect(() => {
@@ -211,34 +181,16 @@ export function GeoBrowseModal() {
     return () => clearTimeout(t)
   }, [query])
 
-  // Список тегов — один раз на файл (с кешированием), фильтр по вводу — на фронте.
-  useEffect(() => {
-    if (!file || tag) return
-    loadTags()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file, tag])
-
-  useEffect(() => {
-    if (!file || !tag) return
-    loadEntries(0)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file, tag, q])
-
-  // Поиск по значениям во время ввода (как в макете): во время печати работает
-  // мгновенный локальный фильтр по имени тега, а после паузы — ОДИН запрос
-  // по значениям (с кэшем). Enter/кнопка — без ожидания паузы.
-  useEffect(() => {
-    if (!file || tag || !q) return
-    const t = setTimeout(() => submitVsRef.current(), 450)
-    return () => clearTimeout(t)
-  }, [file, tag, q])
-
   function switchType(t: GeoType) {
     setGeoType(t)
     setFile(null)
     setTag(null)
-    setEntries([])
-    setValueSearch(null)
+    setOffset(0)
+    setQuery('')
+    setQ('')
+    setParsed(null)
+    setFileLoading(null)
+    setFileError(null)
   }
 
   function switchCore(c: Core) {
@@ -246,31 +198,47 @@ export function GeoBrowseModal() {
     setCore(c)
     setFile(null)
     setTag(null)
-    setEntries([])
-    setValueSearch(null)
+    setOffset(0)
+    setQuery('')
+    setQ('')
+    setParsed(null)
+    setFileLoading(null)
+    setFileError(null)
   }
 
   function selectFile(f: FileEntry) {
     setFile(f)
     setTag(null)
-    setEntries([])
-    setValueSearch(null)
+    setOffset(0)
+    setQuery('')
+    setQ('')
+    const cached = parsedCacheRef.current.get(parseKey(f))
+    if (cached) {
+      setParsed(cached)
+      setFileLoading(null)
+      setFileError(null)
+    } else {
+      setParsed(null)
+      void loadFile(f)
+    }
   }
 
   function selectTag(code: string) {
     setTag(code)
     setQuery('')
     setQ('')
-    setEntries([])
     setOffset(0)
-    setValueSearch(null)
   }
 
   function backToFiles() {
     setFile(null)
     setTag(null)
-    setEntries([])
-    setValueSearch(null)
+    setOffset(0)
+    setQuery('')
+    setQ('')
+    setParsed(null)
+    setFileLoading(null)
+    setFileError(null)
   }
 
   function onEscapeKeyDown(e: KeyboardEvent) {
@@ -298,22 +266,81 @@ export function GeoBrowseModal() {
     .filter((f) => !q || f.name.toLowerCase().includes(q.toLowerCase()))
 
   const qLower = q.toLowerCase()
-  // Показан либо результат явного поиска по значениям (если он соответствует текущему фильтру),
-  // либо базовый список тегов с локальным фильтром по имени.
-  const valueSearchActive = valueSearch !== null && !tag && valueSearch.q === q
-  const sourceTags = valueSearchActive ? valueSearch!.tags : tags
+
+  // Данные файла целиком на клиенте: один download + один parse (кэш по имени и mtime),
+  // поиск — клиентский, сетевых запросов во время ввода нет.
+  const tagData: TagRow[] = useMemo(() => {
+    if (!parsed) return []
+    if (!q) {
+      return parsed.tags.map((t) => ({ code: t.code, total: t.values.length, matched: 0, firstHit: '' }))
+    }
+    const cq = parsed.kind === 'ip' ? parseIpQuery(q) : null
+    return parsed.tags.map((t) => {
+      let matched = 0
+      let firstHit = ''
+      for (const v of t.values) {
+        if (valueMatches(qLower, cq, v, parsed.kind)) {
+          matched += 1
+          if (!firstHit) firstHit = v.v
+        }
+      }
+      return { code: t.code, total: t.values.length, matched, firstHit }
+    })
+  }, [parsed, q, qLower])
+
   const visibleTags = !q
-    ? sourceTags
-    : sourceTags
-        .filter((t) => t.code.toLowerCase().includes(qLower) || (t.matched ?? 0) > 0)
+    ? tagData
+    : tagData
+        .filter((t) => t.code.toLowerCase().includes(qLower) || t.matched > 0)
         .sort((a, b) => {
           const aName = a.code.toLowerCase().includes(qLower) ? 0 : 1
           const bName = b.code.toLowerCase().includes(qLower) ? 0 : 1
           if (aName !== bName) return aName - bName
-          const m = (b.matched ?? 0) - (a.matched ?? 0)
-          if (m !== 0) return m
+          if (b.matched !== a.matched) return b.matched - a.matched
           return a.code.localeCompare(b.code)
         })
+
+  const tagValues = useMemo(() => {
+    if (!parsed || !tag) return []
+    const values = parsed.tags.find((t) => t.code === tag)?.values ?? []
+    if (!q) return values
+    const cq = parsed.kind === 'ip' ? parseIpQuery(q) : null
+    return values.filter((v) => valueMatches(qLower, cq, v, parsed.kind))
+  }, [parsed, tag, q, qLower])
+
+  const total = tagValues.length
+  const entries = tagValues.slice(offset, offset + PAGE)
+  const truncated = total > offset + PAGE
+
+  function renderFileLoader() {
+    const pct = progress && progress.total > 0 ? Math.min(100, Math.round((progress.loaded / progress.total) * 100)) : null
+    const name = file ? file.name : ''
+    const text = fileLoading === 'download' ? (pct !== null ? `Загрузка ${name}… ${pct}%` : `Загрузка ${name}…`) : 'Разбор файла…'
+    return (
+      <div className="space-y-2 p-1.5">
+        <div className="bg-muted h-1 overflow-hidden rounded-full">
+          {pct !== null && <div className="bg-primary h-full" style={{ width: `${pct}%` }} />}
+        </div>
+        <p className="text-muted-foreground text-[11px] tracking-wide">{text}</p>
+        <div className="space-y-1">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <Skeleton key={i} className="h-8 rounded-md" />
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  function renderFileError() {
+    return (
+      <div className="flex flex-col items-center justify-center gap-2 py-10">
+        <p className="text-muted-foreground text-xs tracking-wide">{fileError || 'Не удалось загрузить файл'}</p>
+        <Button variant="ghost" size="sm" className="h-7" onClick={() => file && void loadFile(file)}>
+          Повторить
+        </Button>
+      </div>
+    )
+  }
 
   function renderFileList() {
     if (filesLoading) {
@@ -387,7 +414,7 @@ export function GeoBrowseModal() {
   }
 
   function renderTagList() {
-    if (tagsLoading) {
+    if (!parsed) {
       return (
         <div className="space-y-1 p-1.5">
           {Array.from({ length: 8 }).map((_, i) => (
@@ -404,12 +431,11 @@ export function GeoBrowseModal() {
       )
     }
     const unit = (n: number) => (geoType === 'site' ? plural(n, 'домен', 'домена', 'доменов') : 'CIDR')
-    const vs = valueSearchActive ? valueSearch! : null
-    const vsTagCount = vs ? vs.tags.filter((t) => (t.matched ?? 0) > 0).length : 0
-    const vsValCount = vs ? vs.tags.reduce((s, t) => s + (t.matched ?? 0), 0) : 0
+    const vsTagCount = q ? tagData.filter((t) => t.matched > 0).length : 0
+    const vsValCount = q ? tagData.reduce((s, t) => s + t.matched, 0) : 0
     return (
       <>
-        {vs && (
+        {q && vsTagCount > 0 && (
           <p className="text-muted-foreground mb-1.5 text-[11px] tracking-wide">
             Совпало тегов: {vsTagCount} · значений: {vsValCount}
           </p>
@@ -422,7 +448,7 @@ export function GeoBrowseModal() {
               onClick={() => selectTag(t.code)}
             >
               <span className="min-w-0 truncate font-mono text-xs tracking-wide">{t.code}</span>
-              {q && (t.matched ?? 0) > 0 && (
+              {q && t.matched > 0 && (
                 <>
                   <Badge
                     variant="outline"
@@ -430,8 +456,8 @@ export function GeoBrowseModal() {
                   >
                     знач. {t.matched}
                   </Badge>
-                  {t.first_hit && (
-                    <span className="text-muted-foreground hidden truncate font-mono text-[11px] md:inline">{t.first_hit}</span>
+                  {t.firstHit && (
+                    <span className="text-muted-foreground hidden truncate font-mono text-[11px] md:inline">{t.firstHit}</span>
                   )}
                 </>
               )}
@@ -448,15 +474,6 @@ export function GeoBrowseModal() {
 
   function renderEntries() {
     const counter = q ? `совпало ${total} · показано ${entries.length}` : `показано ${entries.length} из ${total}`
-    if (entriesLoading && entries.length === 0) {
-      return (
-        <div className="space-y-1 p-1.5">
-          {Array.from({ length: 10 }).map((_, i) => (
-            <Skeleton key={i} className="h-7 rounded-md" />
-          ))}
-        </div>
-      )
-    }
     return (
       <div>
         <div className="flex items-center gap-2 pt-1.5 pb-1.5">
@@ -478,34 +495,36 @@ export function GeoBrowseModal() {
           </div>
         ) : (
           <div className="border-border divide-border/50 bg-input-background divide-y overflow-hidden rounded-lg border">
-            {entries.map((e, i) => (
-              <div
-                key={i}
-                className="group hover:bg-muted/50 flex cursor-pointer items-center gap-2 px-3 py-1.5 transition-colors"
-                onClick={() => copyEntry(e.v)}
-              >
-                {e.t !== undefined && (
-                  <Badge
-                    variant="outline"
-                    className="text-muted-foreground border-border h-5 shrink-0 rounded-sm px-1.5 py-0 text-[11px] font-normal"
-                  >
-                    {TYPE_LABELS[e.t] ?? 'domain'}
-                  </Badge>
-                )}
-                <span className="truncate font-mono text-xs">{e.v}</span>
-                <IconCopy
-                  size={12}
-                  className="text-muted-foreground ml-auto shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                />
-              </div>
-            ))}
+            {entries.map((e, i) => {
+              const t = entryType(e)
+              return (
+                <div
+                  key={i}
+                  className="group hover:bg-muted/50 flex cursor-pointer items-center gap-2 px-3 py-1.5 transition-colors"
+                  onClick={() => copyEntry(e.v)}
+                >
+                  {t !== null && (
+                    <Badge
+                      variant="outline"
+                      className="text-muted-foreground border-border h-5 shrink-0 rounded-sm px-1.5 py-0 text-[11px] font-normal"
+                    >
+                      {TYPE_LABELS[t] ?? 'domain'}
+                    </Badge>
+                  )}
+                  <span className="truncate font-mono text-xs">{e.v}</span>
+                  <IconCopy
+                    size={12}
+                    className="text-muted-foreground ml-auto shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                  />
+                </div>
+              )
+            })}
           </div>
         )}
         {truncated && (
           <div className="pt-1.5">
-            <Button variant="ghost" className="h-8 w-full" onClick={() => loadEntries(offset + PAGE, true)} disabled={entriesLoading}>
-              {entriesLoading && <Spinner className="size-3.5" />}
-              {entriesLoading ? 'Загрузка...' : `Показать ещё (${Math.min(total - entries.length, PAGE)})`}
+            <Button variant="ghost" className="h-8 w-full" onClick={() => setOffset(offset + PAGE)}>
+              Показать ещё ({Math.min(total - entries.length, PAGE)})
             </Button>
           </div>
         )}
@@ -570,26 +589,9 @@ export function GeoBrowseModal() {
           <InputGroupInput
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && file && !tag) {
-                e.preventDefault()
-                submitValueSearch()
-              }
-            }}
             placeholder={file ? (tag ? `Поиск внутри тега ${tag}...` : 'Тег или значение...') : 'Имя файла...'}
           />
           <InputGroupAddon align="inline-end">
-            {file && !tag && (
-              <InputGroupButton
-                variant="ghost"
-                size="icon-xs"
-                onClick={submitValueSearch}
-                disabled={vsLoading || !query.trim()}
-                className="text-muted-foreground hover:text-foreground hover:bg-transparent!"
-              >
-                {vsLoading ? <Spinner className="size-3.5" /> : <IconSearch size={14} />}
-              </InputGroupButton>
-            )}
             {query && (
               <InputGroupButton
                 variant="ghost"
@@ -626,7 +628,15 @@ export function GeoBrowseModal() {
         )}
 
         <ScrollArea className="relative max-h-62.5 min-h-62.5 scrollbar-thin overflow-y-auto">
-          {!file ? renderFileList() : !tag ? renderTagList() : renderEntries()}
+          {!file
+            ? renderFileList()
+            : fileLoading
+              ? renderFileLoader()
+              : fileError
+                ? renderFileError()
+                : !tag
+                  ? renderTagList()
+                  : renderEntries()}
         </ScrollArea>
       </DialogContent>
     </Dialog>

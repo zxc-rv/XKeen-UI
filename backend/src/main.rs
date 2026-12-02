@@ -542,7 +542,7 @@ async fn main() {
         .route("/api/geo", get(geo::get_geo))
         .route("/api/geo/site", get(geo::get_geosite))
         .route("/api/geo/ip", get(geo::get_geoip))
-        .route("/api/geo/contents/search", get(geo::get_geo_contents))
+        .route("/api/geo/file", get(geo::get_geo_file))
         .route(
             "/api/dns",
             get(dns::get_dns).post(dns::post_dns).delete(dns::delete_dns),
