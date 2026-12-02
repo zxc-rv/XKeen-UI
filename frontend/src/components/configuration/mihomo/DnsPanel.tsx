@@ -606,7 +606,9 @@ export const DnsPanel = memo(function DnsPanel() {
         className="absolute inset-x-2.5 top-1.5 bottom-4 flex scrollbar-thin flex-col gap-4 overflow-y-auto pb-16 md:inset-4 md:pb-0"
       >
         <fieldset className="border-border rounded-lg border px-2.5 pt-1.5 pb-4 md:px-4">
-          <legend className="px-1 text-sm font-medium">Статус</legend>
+          <legend className="px-1 text-sm font-medium">
+            Статус<span className="md:hidden"> DNS</span>
+          </legend>
           <div className="flex flex-col gap-3 pt-1">
             {dnsStatus && dnsStatus.hasProviderNameservers && (
               <Alert className="border-amber-500/20 bg-amber-100 p-2.75 text-yellow-600 dark:bg-[#2a1f0d] dark:text-amber-400">

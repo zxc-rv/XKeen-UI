@@ -1129,14 +1129,14 @@ function uniqueSourceLabels(sourceIPs: string[], showSourceName: boolean): strin
   return Array.from(labels)
 }
 
-const ConnectionsEmpty = memo(function ConnectionsEmpty({ className }: { className?: string }) {
+const ConnectionsEmpty = memo(function ConnectionsEmpty({ className, closed = false }: { className?: string; closed?: boolean }) {
   return (
     <Empty className={className}>
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <IconPlugX />
         </EmptyMedia>
-        <EmptyTitle className="text-sm tracking-normal">Нет соединений</EmptyTitle>
+        <EmptyTitle className="text-sm tracking-normal">{closed ? 'Нет закрытых соединений' : 'Нет соединений'}</EmptyTitle>
       </EmptyHeader>
     </Empty>
   )
@@ -2041,7 +2041,7 @@ const MobileConnectionsView = memo(function MobileConnectionsView({
             )}
           </div>
         ) : (
-          <ConnectionsEmpty className="h-full min-h-60" />
+          <ConnectionsEmpty className="h-full min-h-60" closed={activeTab === 'closed'} />
         )}
       </div>
     </div>
@@ -2314,7 +2314,7 @@ export function ConnectionsPanel({ clashApiPort, clashApiSecret, clashApiUnix }:
           </Table>
           {desktopEmpty && (
             <div className="flex min-h-0 flex-1 items-center justify-center">
-              <ConnectionsEmpty className="h-full" />
+              <ConnectionsEmpty className="h-full" closed={activeTab === 'closed'} />
             </div>
           )}
         </div>
