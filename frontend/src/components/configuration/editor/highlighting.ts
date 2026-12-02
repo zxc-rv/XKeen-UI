@@ -171,6 +171,7 @@ export const editorTheme = (isMobile: boolean, isDarkTheme: boolean) =>
         overflow: 'visible',
       },
       '.cm-gutter.cm-foldGutter': { width: '14px', cursor: 'pointer', color: 'var(--cm-fold)', overflow: 'visible' },
+      '.cm-foldGutter .cm-fold-marker svg': { display: 'inline-block', verticalAlign: 'middle' },
       '.cm-foldGutter .cm-gutterElement:hover': { color: 'var(--cm-gutter-active)' },
       '.cm-foldGutter .cm-gutterElement:has(.cm-fold-marker[aria-label])': { position: 'relative' },
       '.cm-foldGutter .cm-gutterElement:has(.cm-fold-marker[aria-label])::after, .cm-foldPlaceholder::after': {
