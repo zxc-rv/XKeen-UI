@@ -173,7 +173,7 @@ export const editorTheme = (isMobile: boolean, isDarkTheme: boolean) =>
       '.cm-gutter.cm-foldGutter': { width: '14px', cursor: 'pointer', color: 'var(--cm-fold)', overflow: 'visible' },
       '.cm-foldGutter .cm-gutterElement:hover': { color: 'var(--cm-gutter-active)' },
       '.cm-foldGutter .cm-gutterElement:has(.cm-fold-marker[aria-label])': { position: 'relative' },
-      '.cm-foldGutter .cm-gutterElement:has(.cm-fold-marker[aria-label])::after': {
+      '.cm-foldGutter .cm-gutterElement:has(.cm-fold-marker[aria-label])::after, .cm-foldPlaceholder::after': {
         content: '""',
         opacity: 0,
         visibility: 'hidden',
@@ -202,12 +202,14 @@ export const editorTheme = (isMobile: boolean, isDarkTheme: boolean) =>
       '.cm-foldGutter .cm-gutterElement:has(.cm-fold-marker[aria-label="Развернуть блок"])::after': {
         content: '"Развернуть блок"',
       },
-      '.cm-foldGutter .cm-gutterElement:hover:has(.cm-fold-marker[aria-label])::after': {
+      '.cm-foldGutter .cm-gutterElement:hover:has(.cm-fold-marker[aria-label])::after, .cm-foldPlaceholder:hover::after': {
         opacity: 1,
         visibility: 'visible',
         transition: 'opacity 100ms ease-in 700ms, visibility 0s linear 700ms',
       },
+      '.cm-foldPlaceholder::after': { content: 'attr(aria-label)' },
       '.cm-foldPlaceholder': {
+        position: 'relative',
         backgroundColor: 'var(--cm-fold-placeholder-bg)',
         borderColor: 'var(--cm-fold-placeholder-border)',
         color: 'var(--cm-fold-placeholder-text)',

@@ -1,6 +1,14 @@
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { bracketMatching, defaultHighlightStyle, foldGutter, foldKeymap, indentOnInput, syntaxHighlighting } from '@codemirror/language'
+import {
+  bracketMatching,
+  codeFolding,
+  defaultHighlightStyle,
+  foldGutter,
+  foldKeymap,
+  indentOnInput,
+  syntaxHighlighting,
+} from '@codemirror/language'
 import { lintKeymap } from '@codemirror/lint'
 import { highlightSelectionMatches } from '@codemirror/search'
 import { EditorState, type Extension } from '@codemirror/state'
@@ -26,6 +34,16 @@ export function createBaseSetup(options: { fold?: boolean } = {}): Extension[] {
   const { fold = true } = options
   const foldGutterExtension = fold
     ? [
+        codeFolding({
+          placeholderDOM(view, onclick) {
+            const placeholder = view.dom.ownerDocument.createElement('span')
+            placeholder.className = 'cm-foldPlaceholder'
+            placeholder.textContent = '…'
+            placeholder.setAttribute('aria-label', 'Развернуть блок')
+            placeholder.onclick = onclick
+            return placeholder
+          },
+        }),
         foldGutter({
           markerDOM(open) {
             const marker = document.createElement('span')
