@@ -160,6 +160,10 @@ function trimMap<K, V>(map: Map<K, V>, cap: number) {
 }
 const MAX_CLOSED_CONNECTIONS = 1000
 
+function clearClosedList() {
+  useConnectionsStore.setState({ closedMap: new Map() })
+}
+
 subscribeConnections((connections) => {
   const { map: prevMap, closedMap: prevClosed } = useConnectionsStore.getState()
   const normalizedConnections = connections.map((conn) => {
@@ -1101,6 +1105,42 @@ const ConnectionsTabs = memo(function ConnectionsTabs({
   )
 })
 
+function BroomIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      data-icon="inline-start"
+      className="size-[18px] w-[22px]"
+      viewBox="0 0 28 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M14 9l5-7M11 8l6 4-2 3-6-4zM9 11l-7 6 10 5 3-7M6 19l4-5M9 21l4-6" />
+      <path d="m20 15 5 5m0-5-5 5" />
+    </svg>
+  )
+}
+
+function ClearClosedBtn({ compact = false }: { compact?: boolean }) {
+  const empty = useConnectionsStore((s) => s.closedMap.size === 0)
+  return (
+    <Button
+      variant="destructive"
+      size={compact ? 'icon' : 'default'}
+      className="shrink-0 text-[13px] max-md:size-9 max-md:pr-0! max-md:pl-0!"
+      aria-label="Очистить"
+      disabled={empty}
+      onClick={clearClosedList}
+    >
+      <BroomIcon />
+      {!compact && <span className="hidden md:inline">Очистить</span>}
+    </Button>
+  )
+}
+
 const CloseAllBtn = memo(function CloseAllBtn({ onCloseAll, disabled }: { onCloseAll: () => void; disabled?: boolean }) {
   const totalCount = useConnectionsStore((s) => s.map.size)
   return (
@@ -1451,7 +1491,7 @@ const ConnectionsHeader = memo(function ConnectionsHeader({
             </InputGroupAddon>
           </InputGroup>
 
-          {activeTab === 'active' && <CloseAllBtn onCloseAll={onCloseAll} />}
+          {activeTab === 'active' ? <CloseAllBtn onCloseAll={onCloseAll} /> : <ClearClosedBtn />}
         </div>
       </div>
     </div>
@@ -1968,7 +2008,7 @@ const MobileConnectionsView = memo(function MobileConnectionsView({
               />
             </InputGroupAddon>
           </InputGroup>
-          {activeTab !== 'closed' && (
+          {activeTab !== 'closed' ? (
             <Button
               variant="destructive"
               size="icon"
@@ -1979,6 +2019,8 @@ const MobileConnectionsView = memo(function MobileConnectionsView({
             >
               <IconPlugX size={16} />
             </Button>
+          ) : (
+            <ClearClosedBtn compact />
           )}
         </div>
         <div className="flex min-w-0 items-center gap-2">
