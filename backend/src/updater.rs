@@ -564,7 +564,11 @@ async fn run_update_inner(state: &AppState, req: &UpdateReq) -> Result<(), Updat
     }
 
     let (run, source) = (
-        !crate::controller::get_pid(&req.core).is_empty(),
+        if req.core == "xray" {
+            !crate::controller::get_main_xray_pids().is_empty()
+        } else {
+            !crate::controller::get_pid(&req.core).is_empty()
+        },
         tmp_dir.join(format!("{}_{}", req.core, ver)),
     );
     if fs::rename(&source, &target).await.is_ok() {

@@ -139,7 +139,7 @@ function formatBytes(bytes: number) {
   return `${value.toFixed(exponent === 0 || value >= 100 ? 0 : value >= 10 ? 1 : 2)} ${BYTE_UNITS[exponent]}`
 }
 
-function formatTraffic(info?: ProxySubscriptionInfo) {
+export function formatTraffic(info?: Pick<ProxySubscriptionInfo, 'Upload' | 'Download' | 'Total'>) {
   const used = (info?.Upload ?? 0) + (info?.Download ?? 0)
   const total = info?.Total ?? 0
   if (total > 0) return `${formatBytes(used)} / ${formatBytes(total)}`

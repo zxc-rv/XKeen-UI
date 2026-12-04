@@ -12,6 +12,8 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 use tokio::net::UnixListener;
 
+pub(crate) static CONFIG_WRITER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[derive(Serialize)]
 struct ConfigItem {
     file: String,
@@ -19,8 +21,8 @@ struct ConfigItem {
 }
 #[derive(Deserialize)]
 pub struct ConfigReq {
-    file: String,
-    content: String,
+    pub(crate) file: String,
+    pub(crate) content: String,
 }
 #[derive(Deserialize)]
 pub struct DeleteReq {
@@ -180,9 +182,27 @@ pub(crate) fn check_access(file: &str, state: &AppState) -> Result<bool, &'stati
     Ok(file.ends_with(".lst"))
 }
 
+fn is_managed_xray_subscription_file(file: &str) -> bool {
+    let path = Path::new(file);
+    if path.parent() != Some(Path::new(XRAY_CONF_DIR)) {
+        return false;
+    }
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let Some(id) = name
+        .strip_prefix("04_outbounds_")
+        .and_then(|name| name.strip_suffix("_tail.json"))
+    else {
+        return false;
+    };
+    uuid::Uuid::parse_str(id).is_ok_and(|value| value.simple().to_string() == id)
+}
+
 pub async fn put_config(
     State(state): State<AppState>, Query(params): Query<HashMap<String, String>>, Json(req): Json<ConfigReq>,
 ) -> impl IntoResponse {
+    let _writer = CONFIG_WRITER.lock().await;
     let is_lst = match check_access(&req.file, &state) {
         Ok(val) => val,
         Err(error) => return api_error(error),
@@ -248,6 +268,10 @@ pub async fn put_config(
 }
 
 pub async fn post_config(State(state): State<AppState>, Json(req): Json<ConfigReq>) -> impl IntoResponse {
+    let _writer = CONFIG_WRITER.lock().await;
+    if is_managed_xray_subscription_file(&req.file) {
+        return api_error("Имя зарезервировано для файлов подписок Xray");
+    }
     let is_lst = match check_access(&req.file, &state) {
         Ok(val) => val,
         Err(error) => return api_error(error),
@@ -267,6 +291,10 @@ pub async fn post_config(State(state): State<AppState>, Json(req): Json<ConfigRe
 }
 
 pub async fn delete_config(State(state): State<AppState>, Json(req): Json<DeleteReq>) -> impl IntoResponse {
+    let _writer = CONFIG_WRITER.lock().await;
+    if is_managed_xray_subscription_file(&req.file) {
+        return api_error("Удалите подписку через раздел подписок Xray");
+    }
     if let Err(e) = check_access(&req.file, &state) {
         return api_error(e);
     }
@@ -277,6 +305,10 @@ pub async fn delete_config(State(state): State<AppState>, Json(req): Json<Delete
 }
 
 pub async fn patch_config(State(state): State<AppState>, Json(req): Json<RenameReq>) -> impl IntoResponse {
+    let _writer = CONFIG_WRITER.lock().await;
+    if is_managed_xray_subscription_file(&req.file) || is_managed_xray_subscription_file(&req.new_file) {
+        return api_error("Имя файла связано с подпиской Xray и не может быть изменено через редактор");
+    }
     if let Err(e) = check_access(&req.file, &state) {
         return api_error(e);
     }
@@ -313,7 +345,7 @@ const VALIDATION_TIMEOUT: Duration = Duration::from_secs(30);
 /// (`DecodeJSONConfigStrict`, infra/conf/serial) — конфиги с комментариями
 /// (JSON5/JSONC) будут отклонены. Это фундаментальное ограничение remote-лоадера,
 /// а не баг.
-async fn validate_core(files: &[ConfigReq]) -> Result<(), String> {
+pub(crate) async fn validate_core(files: &[ConfigReq]) -> Result<(), String> {
     // Валидируем только json/jsonc — ровно такой набор xray отбирает из
     // конфигдиректории при формате json (`getRegepxByFormat`).
     let mut sorted: Vec<&ConfigReq> = files
@@ -620,6 +652,22 @@ async fn apply_mihomo_hot_reload(
 mod tests {
     use super::*;
 
+    #[test]
+    fn subscription_outbounds_are_protected_from_regular_file_mutations() {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let managed = format!("{XRAY_CONF_DIR}/04_outbounds_{id}_tail.json");
+        assert!(is_managed_xray_subscription_file(&managed));
+        assert!(!is_managed_xray_subscription_file(&format!(
+            "{XRAY_CONF_DIR}/04_outbounds_custom_tail.json"
+        )));
+        assert!(!is_managed_xray_subscription_file(&format!(
+            "/tmp/04_outbounds_{id}_tail.json"
+        )));
+        assert!(!is_managed_xray_subscription_file(&format!(
+            "{XRAY_CONF_DIR}/04_outbounds_{id}.json"
+        )));
+    }
+
     fn req(file: &str, content: &str) -> ConfigReq {
         ConfigReq {
             file: file.to_string(),
@@ -678,6 +726,38 @@ mod tests {
             ),
             req("/opt/etc/xray/00-log.json", r#"{"log":{"loglevel":"none"}}"#),
             req("/opt/etc/xray/20-in.json", r#"{"inbounds":[]}"#),
+        ];
+        assert_eq!(validate_core(&files).await, Ok(()));
+    }
+
+    // Убедиться, что основной Outbound, несколько subscription tail-файлов и routing
+    // валидируются одним набором в том же порядке, что Xray читает -confdir.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn multiple_subscription_tail_files_resolve_routing_tags() {
+        if !xray_available().await {
+            return;
+        }
+        let files = vec![
+            req(
+                "/opt/etc/xray/configs/05_routing.json",
+                r#"{"routing":{"rules":[
+                    {"type":"field","domain":["domain:one.example"],"outboundTag":"subscription-one"},
+                    {"type":"field","domain":["domain:two.example"],"outboundTag":"subscription-two"},
+                    {"type":"field","network":"tcp,udp","outboundTag":"direct"}
+                ]}}"#,
+            ),
+            req(
+                "/opt/etc/xray/configs/04_outbounds_00000000000000000000000000000001_tail.json",
+                r#"{"outbounds":[{"tag":"subscription-one","protocol":"freedom","settings":{}}]}"#,
+            ),
+            req(
+                "/opt/etc/xray/configs/04_outbounds.json",
+                r#"{"outbounds":[{"tag":"direct","protocol":"freedom","settings":{}}]}"#,
+            ),
+            req(
+                "/opt/etc/xray/configs/04_outbounds_00000000000000000000000000000002_tail.json",
+                r#"{"outbounds":[{"tag":"subscription-two","protocol":"freedom","settings":{}}]}"#,
+            ),
         ];
         assert_eq!(validate_core(&files).await, Ok(()));
     }
