@@ -1,3 +1,5 @@
+import { readXrayOutbounds } from '@/lib/xray-subscription-config'
+import { XraySubscriptionDialog } from './XraySubscriptionDialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ClearIcon } from '@/components/ui/clear-icon'
@@ -11,7 +13,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn, copyText } from '@/lib/utils'
-import { IconCheck, IconCopy, IconFlag, IconInfoCircle, IconLink, IconPlus, IconRefresh, IconReplace, IconSearch } from '@tabler/icons-react'
+import {
+  IconCheck,
+  IconCopy,
+  IconFlag,
+  IconInfoCircle,
+  IconLink,
+  IconPlus,
+  IconRefresh,
+  IconReplace,
+  IconSearch,
+} from '@tabler/icons-react'
 import { useMemo, useState } from 'react'
 import {
   listMihomoProviders,
@@ -30,7 +42,7 @@ const USER_AGENTS = [
   'ClashMetaForAndroid/2.11.33.Meta',
   'Happ/5.6.0/ios/2608171408651',
   'v2rayN/7.24.8',
-  'v2rayNG/2.2.6'
+  'v2rayNG/2.2.6',
 ]
 
 const CLIENT_FINGERPRINTS = ['chrome', 'firefox', 'safari', 'iOS', 'android', 'edge', '360', 'qq', 'random']
@@ -107,9 +119,7 @@ function FlagPicker({ value, onAdd }: { value: string; onAdd: (next: string) => 
 
   const search = query.trim().toLowerCase()
   const visibleFlags = search
-    ? FLAG_OPTIONS.filter(
-      (flag) => flag.label.toLowerCase().includes(search) || flag.en.toLowerCase().includes(search)
-    )
+    ? FLAG_OPTIONS.filter((flag) => flag.label.toLowerCase().includes(search) || flag.en.toLowerCase().includes(search))
     : FLAG_OPTIONS
 
   function toggleFlag(flag: string) {
@@ -168,9 +178,7 @@ function FlagPicker({ value, onAdd }: { value: string; onAdd: (next: string) => 
               onClick={() => toggleFlag(emoji)}
               className={cn(
                 'flex size-8 items-center justify-center rounded-md border border-transparent text-base transition-colors active:translate-y-0',
-                selected.includes(emoji)
-                  ? 'border-[#60a5fa] bg-blue-500/25'
-                  : 'hover:border-[#60a5fa] hover:bg-blue-500/15'
+                selected.includes(emoji) ? 'border-[#60a5fa] bg-blue-500/25' : 'hover:border-[#60a5fa] hover:bg-blue-500/15'
               )}
             >
               {emoji}
@@ -204,9 +212,7 @@ function toYaml(obj: Record<string, any>, indent = 0): string {
   return Object.entries(obj).reduce((result, [key, value]) => {
     if (value == null || value === '') return result
     if (Array.isArray(value))
-      return value.length
-        ? result + `${padding}${key}:\n` + value.map((item) => `${padding}  - ${item}`).join('\n') + '\n'
-        : result
+      return value.length ? result + `${padding}${key}:\n` + value.map((item) => `${padding}  - ${item}`).join('\n') + '\n' : result
     if (typeof value === 'object') return result + `${padding}${key}:\n${toYaml(value, indent + 2)}`
     return result + `${padding}${key}: ${value}\n`
   }, '')
@@ -454,12 +460,14 @@ function ReplacePanel({
 interface Props {
   onGenerate: (uri: string, excludeName?: string) => { content: string; type: string } | null
   onAddToConfig: (content: string, type: string, position: 'start' | 'end') => void
+  onImportXraySubscription: (file: string, expected: unknown[], outbounds: unknown[]) => boolean
   onReplace: (kind: 'proxy' | 'provider', content: string, oldName: string, renameRefs: boolean) => void
 }
 
-export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
+export function ImportModal({ onGenerate, onAddToConfig, onImportXraySubscription, onReplace }: Props) {
   const { showToast, state } = useAppContext({ includeConfigs: true })
   const { modals, dispatch } = useModalContext()
+  const [xraySubscription, setXraySubscription] = useState<{ file: string; url: string } | null>(null)
   const [uri, setUri] = useState('')
   const [result, setResult] = useState<{ content: string; type: string; protocol: string } | null>(null)
   const [copied, setCopied] = useState(false)
@@ -475,11 +483,13 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
   const [providerNameAutoSet, setProviderNameAutoSet] = useState(false)
 
   const isValidUri = SUPPORTED_PROTOCOLS.some((p) => {
-    if (state.currentCore !== 'mihomo' && (p === 'http://' || p === 'https://')) return false
-    return uri.toLowerCase().startsWith(p)
+    if (p === 'http://' && state.currentCore !== 'mihomo') return false
+    if (p === 'https://' && state.currentCore !== 'mihomo' && state.currentCore !== 'xray') return false
+    return uri.trim().toLowerCase().startsWith(p)
   })
 
   function close() {
+    setXraySubscription(null)
     dispatch({ type: 'SHOW_MODAL', modal: 'showImportModal', show: false })
     setTimeout(() => {
       setUri('')
@@ -496,6 +506,16 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
     }, 300)
   }
 
+  function openXraySubscription(url: string) {
+    if (state.currentCore !== 'xray' || !URL.canParse(url) || new URL(url).protocol !== 'https:') return false
+    const candidates = state.configs.filter((config) => readXrayOutbounds(config.content) !== null)
+    const activeFile = localStorage.getItem('lastSelectedTab')
+    const config = candidates.find(({ file }) => file === activeFile) ?? candidates[0]
+    if (config) setXraySubscription({ file: config.file, url })
+    else showToast('Массив outbounds не найден', 'error')
+    return true
+  }
+
   function generate() {
     if (!uri.trim()) return
     const trimmed = uri.trim()
@@ -503,6 +523,8 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
     setReplaceTarget(null)
     setRenameRefs(true)
     setProviderNameAutoSet(false)
+
+    if (openXraySubscription(trimmed)) return
 
     if (/^https?:\/\//i.test(trimmed)) {
       const existingContent = state.configs.find((c) => c.file.endsWith('/config.yaml') || c.file === 'config.yaml')?.content ?? ''
@@ -658,6 +680,23 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
   )
   const providerReplaceDisabled = !replaceTarget || newProviderName === null || providerNameConflict || !trimmedSubName
 
+  if (modals.showImportModal && xraySubscription) {
+    const config = state.configs.find((cfg) => cfg.file === xraySubscription.file)
+    const targetFiles = state.configs.filter((cfg) => readXrayOutbounds(cfg.content) !== null).map((cfg) => cfg.file)
+    return (
+      <XraySubscriptionDialog
+        key={xraySubscription.file}
+        targetFiles={targetFiles}
+        onTargetChange={(file, url) => setXraySubscription({ file, url })}
+        initialUrl={xraySubscription.url}
+        subscriptionFile={config?.file}
+        outbounds={config ? (readXrayOutbounds(config.content) ?? []) : []}
+        onClose={close}
+        onImport={(expected, nodes) => onImportXraySubscription(xraySubscription.file, expected, nodes)}
+      />
+    )
+  }
+
   return (
     <TooltipProvider delayDuration={500}>
       <Dialog open={modals.showImportModal} onOpenChange={(open) => !open && close()}>
@@ -667,7 +706,7 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
               <IconLink size={24} className="text-chart-2" /> Добавить подключение
             </DialogTitle>
             <DialogDescription>
-              Вставьте ссылку в формате protocol://{state.currentCore === 'mihomo' && ' или https://'}
+              Вставьте ссылку в формате protocol://{(state.currentCore === 'mihomo' || state.currentCore === 'xray') && ' или https://'}
             </DialogDescription>
           </DialogHeader>
 
@@ -677,8 +716,12 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                 <Tabs value={subTab} onValueChange={setSubTab} className="flex min-h-0 flex-1 flex-col overflow-hidden">
                   <div className="border-border bg-muted/30 flex w-full shrink-0 items-center justify-between border-b px-3 py-1">
                     <TabsList variant="line" className="h-8">
-                      <TabsTrigger value="form" className="text-sm">Настройки</TabsTrigger>
-                      <TabsTrigger value="raw" className="text-sm">YAML</TabsTrigger>
+                      <TabsTrigger value="form" className="text-sm">
+                        Настройки
+                      </TabsTrigger>
+                      <TabsTrigger value="raw" className="text-sm">
+                        YAML
+                      </TabsTrigger>
                     </TabsList>
                     <Tooltip>
                       <TooltipTrigger
@@ -694,8 +737,8 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
 
                   <TabsContent value="form" className="min-h-0 flex-1 overflow-auto p-4">
                     <div className="flex flex-col gap-4">
-                      <fieldset className="border-border rounded-lg border px-4 pb-4 pt-1.5">
-                        <legend className="text-sm font-medium px-1">Основное</legend>
+                      <fieldset className="border-border rounded-lg border px-4 pt-1.5 pb-4">
+                        <legend className="px-1 text-sm font-medium">Основное</legend>
                         <div className="flex flex-col gap-3 pt-1">
                           <div className="grid grid-cols-2 gap-2">
                             <div className="grid gap-1.5">
@@ -716,7 +759,7 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                                   type="number"
                                   min={60}
                                   inputMode="numeric"
-                                  className="[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none text-xs"
+                                  className="[appearance:textfield] text-xs [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                                   value={subForm.interval}
                                   onChange={(e) => updateSubField('interval', +e.target.value)}
                                 />
@@ -729,14 +772,10 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
 
                           <div className="grid gap-1.5">
                             <Label className="text-xs">URL</Label>
-                            <Input
-                              value={subForm.url}
-                              onChange={(e) => updateSubField('url', e.target.value)}
-                              className="h-8 text-xs"
-                            />
+                            <Input value={subForm.url} onChange={(e) => updateSubField('url', e.target.value)} className="h-8 text-xs" />
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                             <div className="grid gap-1.5">
                               <Label className="text-xs">
                                 Client Fingerprint<span className="text-destructive"> *</span>
@@ -779,9 +818,8 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                                     <IconInfoCircle size={14} />
                                   </TooltipTrigger>
                                   <TooltipContent side="right" sideOffset={8} className="max-w-xs">
-                                    Принудительное включение X25519MLKEM768 работает не со всеми вариантами
-                                    client-fingerprint. В противном случае принудительное включение не даст никакого
-                                    эффекта.
+                                    Принудительное включение X25519MLKEM768 работает не со всеми вариантами client-fingerprint. В противном
+                                    случае принудительное включение не даст никакого эффекта.
                                   </TooltipContent>
                                 </Tooltip>
                               </div>
@@ -806,21 +844,14 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                             </div>
                           </div>
 
-                          <p className="text-muted-foreground text-xs">
-                            * Требуется версия Mihomo v1.19.29 и новее
-                          </p>
-
+                          <p className="text-muted-foreground text-xs">* Требуется версия Mihomo v1.19.29 и новее</p>
                         </div>
                       </fieldset>
 
-                      <fieldset className="border-border rounded-lg border px-4 pb-4 pt-1.5">
-                        <legend className="text-sm font-medium px-1 flex items-center gap-2">
+                      <fieldset className="border-border rounded-lg border px-4 pt-1.5 pb-4">
+                        <legend className="flex items-center gap-2 px-1 text-sm font-medium">
                           Проверка работоспособности
-                          <Switch
-                            size="sm"
-                            checked={subForm.hcEnable}
-                            onCheckedChange={(v) => updateSubField('hcEnable', v)}
-                          />
+                          <Switch size="sm" checked={subForm.hcEnable} onCheckedChange={(v) => updateSubField('hcEnable', v)} />
                         </legend>
                         {subForm.hcEnable && (
                           <div className="grid grid-cols-3 gap-2 pt-1">
@@ -839,7 +870,7 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                                   type="number"
                                   min={30}
                                   inputMode="numeric"
-                                  className="[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none text-xs"
+                                  className="[appearance:textfield] text-xs [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                                   value={subForm.hcInterval}
                                   onChange={(e) => updateSubField('hcInterval', +e.target.value)}
                                 />
@@ -855,7 +886,7 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                                 min={100}
                                 max={599}
                                 inputMode="numeric"
-                                className="[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none h-8 text-xs"
+                                className="h-8 [appearance:textfield] text-xs [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                                 value={subForm.hcExpectedStatus}
                                 onChange={(e) => updateSubField('hcExpectedStatus', +e.target.value)}
                               />
@@ -864,30 +895,29 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                         )}
                       </fieldset>
 
-                      <fieldset className="border-border rounded-lg border px-4 pb-4 pt-1.5">
-                        <legend className="text-sm font-medium px-1 flex items-center gap-2">
+                      <fieldset className="border-border rounded-lg border px-4 pt-1.5 pb-4">
+                        <legend className="flex items-center gap-2 px-1 text-sm font-medium">
                           Заголовки
-                          <Switch
-                            size="sm"
-                            checked={subForm.headerEnable}
-                            onCheckedChange={(v) => updateSubField('headerEnable', v)}
-                          />
+                          <Switch size="sm" checked={subForm.headerEnable} onCheckedChange={(v) => updateSubField('headerEnable', v)} />
                         </legend>
                         {subForm.headerEnable && (
                           <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
                             <div className="grid gap-1.5">
                               <Label className="text-xs">User-Agent</Label>
-                              <Select value={isCustomUA ? '__custom__' : subForm.userAgent} onValueChange={(v) => {
-                                if (v === '__custom__') {
-                                  setIsCustomUA(true)
-                                  updateSubField('userAgent', customUA || '')
-                                } else {
-                                  setIsCustomUA(false)
-                                  updateSubField('userAgent', v)
-                                }
-                              }}>
+                              <Select
+                                value={isCustomUA ? '__custom__' : subForm.userAgent}
+                                onValueChange={(v) => {
+                                  if (v === '__custom__') {
+                                    setIsCustomUA(true)
+                                    updateSubField('userAgent', customUA || '')
+                                  } else {
+                                    setIsCustomUA(false)
+                                    updateSubField('userAgent', v)
+                                  }
+                                }}
+                              >
                                 <SelectTrigger size="sm" className="h-8 w-full text-xs">
-                                  {isCustomUA ? <span className="text-xs text-muted-foreground">Свой User-Agent...</span> : <SelectValue />}
+                                  {isCustomUA ? <span className="text-muted-foreground text-xs">Свой User-Agent...</span> : <SelectValue />}
                                 </SelectTrigger>
                                 <SelectContent>
                                   <SelectGroup>
@@ -897,7 +927,7 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                                       </SelectItem>
                                     ))}
                                     <SelectItem value="__custom__">
-                                      <span className="text-xs text-muted-foreground">Свой User-Agent...</span>
+                                      <span className="text-muted-foreground text-xs">Свой User-Agent...</span>
                                     </SelectItem>
                                   </SelectGroup>
                                 </SelectContent>
@@ -932,14 +962,10 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                         )}
                       </fieldset>
 
-                      <fieldset className="border-border rounded-lg border px-4 pb-4 pt-1.5">
-                        <legend className="text-sm font-medium px-1 flex items-center gap-2">
+                      <fieldset className="border-border rounded-lg border px-4 pt-1.5 pb-4">
+                        <legend className="flex items-center gap-2 px-1 text-sm font-medium">
                           Фильтр подключений
-                          <Switch
-                            size="sm"
-                            checked={subForm.filterEnable}
-                            onCheckedChange={(v) => updateSubField('filterEnable', v)}
-                          />
+                          <Switch size="sm" checked={subForm.filterEnable} onCheckedChange={(v) => updateSubField('filterEnable', v)} />
                         </legend>
                         {subForm.filterEnable && (
                           <div className="grid gap-2 pt-1">
@@ -949,7 +975,7 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                                 <InputGroupInput
                                   value={subForm.filter}
                                   onChange={(e) => updateSubField('filter', e.target.value)}
-                                  placeholder='my-good-proxy'
+                                  placeholder="my-good-proxy"
                                   className="text-xs"
                                 />
                                 <InputGroupAddon align="inline-end" className="gap-1 px-2 py-1 text-xs has-[>button]:mr-0">
@@ -1003,7 +1029,7 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                     variant="outline"
                     size="sm"
                     disabled={replaceOpen}
-                    className="min-w-0 flex-1 shrink gap-1.5 px-1.5 text-xs max-sm:[&_svg]:hidden sm:px-2.5"
+                    className="min-w-0 flex-1 shrink gap-1.5 px-1.5 text-xs sm:px-2.5 max-sm:[&_svg]:hidden"
                     onClick={() => addSubToConfig('start')}
                   >
                     <IconPlus /> <span className="truncate">В начало</span>
@@ -1012,7 +1038,7 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                     variant="outline"
                     size="sm"
                     disabled={replaceOpen}
-                    className="min-w-0 flex-1 shrink gap-1.5 px-1.5 text-xs max-sm:[&_svg]:hidden sm:px-2.5"
+                    className="min-w-0 flex-1 shrink gap-1.5 px-1.5 text-xs sm:px-2.5 max-sm:[&_svg]:hidden"
                     onClick={() => addSubToConfig('end')}
                   >
                     <IconPlus /> <span className="truncate">В конец</span>
@@ -1021,7 +1047,7 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                     <Button
                       variant="outline"
                       size="sm"
-                      className="min-w-0 flex-1 shrink gap-1.5 px-1.5 text-xs max-sm:[&_svg]:hidden sm:px-2.5"
+                      className="min-w-0 flex-1 shrink gap-1.5 px-1.5 text-xs sm:px-2.5 max-sm:[&_svg]:hidden"
                       onClick={toggleReplace}
                     >
                       <IconReplace /> <span className="truncate">Заменить</span>
@@ -1094,7 +1120,7 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                     variant="outline"
                     size="sm"
                     disabled={replaceOpen}
-                    className="min-w-0 flex-1 shrink gap-1.5 px-1.5 text-xs max-sm:[&_svg]:hidden sm:px-2.5"
+                    className="min-w-0 flex-1 shrink gap-1.5 px-1.5 text-xs sm:px-2.5 max-sm:[&_svg]:hidden"
                     onClick={() => addToConfig('start')}
                   >
                     <IconPlus /> <span className="truncate">В начало</span>
@@ -1103,7 +1129,7 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                     variant="outline"
                     size="sm"
                     disabled={replaceOpen}
-                    className="min-w-0 flex-1 shrink gap-1.5 px-1.5 text-xs max-sm:[&_svg]:hidden sm:px-2.5"
+                    className="min-w-0 flex-1 shrink gap-1.5 px-1.5 text-xs sm:px-2.5 max-sm:[&_svg]:hidden"
                     onClick={() => addToConfig('end')}
                   >
                     <IconPlus /> <span className="truncate">В конец</span>
@@ -1112,7 +1138,7 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                     <Button
                       variant="outline"
                       size="sm"
-                      className="min-w-0 flex-1 shrink gap-1.5 px-1.5 text-xs max-sm:[&_svg]:hidden sm:px-2.5"
+                      className="min-w-0 flex-1 shrink gap-1.5 px-1.5 text-xs sm:px-2.5 max-sm:[&_svg]:hidden"
                       onClick={toggleReplace}
                     >
                       <IconReplace /> <span className="truncate">Заменить</span>

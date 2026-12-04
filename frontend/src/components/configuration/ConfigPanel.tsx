@@ -124,6 +124,7 @@ const SHOW_HIDDEN_SELECTORS_KEY = 'showHiddenSelectors'
 
 interface Props {
   onOpenImport: () => void
+  onOpenXraySubscriptions: () => void
   onOpenImportAmnezia: () => void
   onOpenTemplate: () => void
   onOpenGeoScan: () => void
@@ -185,7 +186,10 @@ function ConfigTab({
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 768
   const isTouchDevice = typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches
   const isCoreMihomo = currentCore === 'mihomo'
-  const isMainMihomoConfig = config.file.split('/').pop()?.toLowerCase() === 'config.yaml'
+  const fileName = config.file.split('/').pop() ?? config.file
+  const subscriptionId = currentCore === 'xray' ? /^04_outbounds_([0-9a-f]{32})_tail\.json$/.exec(fileName)?.[1] : undefined
+  const tabLabel = subscriptionId ? '04_outbounds-sub-' + subscriptionId.slice(0, 6) : fileName.replace(/\.[^.]+$/, '')
+  const isMainMihomoConfig = fileName.toLowerCase() === 'config.yaml'
   const availableSections = isCoreMihomo && isMainMihomoConfig && !isXkeenFile(config.file) ? getMihomoSections(config.content) : []
   const tabsTrigger = (
     <TabsTrigger
@@ -216,10 +220,7 @@ function ConfigTab({
         }
       }}
     >
-      {config.file
-        .split('/')
-        .pop()
-        ?.replace(/\.[^.]+$/, '')}
+      {tabLabel}
       {availableSections.length > 0 && (
         <IconChevronDown
           aria-hidden
@@ -473,6 +474,7 @@ function ConfigTab({
 
 export function ConfigPanel({
   onOpenImport,
+  onOpenXraySubscriptions,
   onOpenImportAmnezia,
   onOpenTemplate,
   onOpenGeoScan,
@@ -1626,6 +1628,11 @@ export function ConfigPanel({
                           <DropdownMenuItem onClick={onOpenImport}>
                             <IconLink /> Добавить подключение
                           </DropdownMenuItem>
+                          {currentCore === 'xray' && (
+                            <DropdownMenuItem onClick={onOpenXraySubscriptions}>
+                              <IconBellKey /> Подписки Xray
+                            </DropdownMenuItem>
+                          )}
                           {isCoreMihomo && (
                             <DropdownMenuItem onClick={onOpenImportAmnezia}>
                               <IconFileUpload /> Импорт AmneziaWG

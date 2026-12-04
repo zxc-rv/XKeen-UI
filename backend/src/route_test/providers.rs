@@ -907,8 +907,11 @@ mod tests {
 
     #[test]
     fn str_arena_rejects_data_larger_than_u32_offsets_can_address() {
-        assert!(check_arena_capacity(u32::MAX as usize).is_ok());
-        assert!(check_arena_capacity(u32::MAX as usize + 1).is_err());
+        let max_offset = u32::MAX as usize;
+        assert!(check_arena_capacity(max_offset).is_ok());
+        if let Some(too_large) = max_offset.checked_add(1) {
+            assert!(check_arena_capacity(too_large).is_err());
+        }
     }
 
     // --- property-style тесты: детерминированный PRNG (без новых зависимостей), сверка с наивным

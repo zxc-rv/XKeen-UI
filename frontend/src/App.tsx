@@ -1,3 +1,6 @@
+import { MANAGED_XRAY_SUBSCRIPTIONS_CHANGED } from '@/lib/xray-subscription-config'
+import { XraySubscriptions } from './components/modals/XraySubscriptions'
+import { readXrayOutbounds, updateOwnedXrayNode, XRAY_SUBSCRIPTION_PREFIX, type SubscriptionResponse } from '@/lib/xray-subscription-config'
 import { AnimatePresence, motion } from 'framer-motion'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { LoginForm } from './components/auth/Login'
@@ -43,6 +46,7 @@ import {
   type ThemeMode,
 } from './lib/types'
 import { parseClashApiCredentials } from './lib/utils'
+import { parseXraySubscriptionResponse, planXraySubscription, readSubscriptions, updateXrayOutbounds } from './lib/xray-subscription-config'
 import { parse as parseJsonc } from 'jsonc-parser'
 
 function useThemeMode(theme: ThemeMode) {
@@ -69,6 +73,7 @@ interface ModalManagerProps {
   onInstalled: () => void
   onGenerate: (uri: string, excludeName?: string) => { content: string; type: string } | null
   onAddToConfig: (content: string, type: string, position: 'start' | 'end') => void
+  onImportXraySubscription: (file: string, expected: unknown[], outbounds: unknown[]) => boolean
   onReplace: (kind: 'proxy' | 'provider', content: string, oldName: string, renameRefs: boolean) => void
   onImportTemplate: (url: string) => Promise<void>
   openModal: (modal: string) => void
@@ -79,6 +84,7 @@ const ModalManager = memo(function ModalManager({
   onInstalled,
   onGenerate,
   onAddToConfig,
+  onImportXraySubscription,
   onReplace,
   onImportTemplate,
   openModal,
@@ -109,7 +115,14 @@ const ModalManager = memo(function ModalManager({
         />
       )}
       {mountUpdate && <UpdateModal onInstalled={onInstalled} />}
-      {mountImport && <ImportModal onGenerate={onGenerate} onAddToConfig={onAddToConfig} onReplace={onReplace} />}
+      {mountImport && (
+        <ImportModal
+          onGenerate={onGenerate}
+          onAddToConfig={onAddToConfig}
+          onImportXraySubscription={onImportXraySubscription}
+          onReplace={onReplace}
+        />
+      )}
       {mountAmneziaImport && <ImportAmneziaModal onAddToConfig={onAddToConfig} />}
       {mountTemplate && <TemplateModal onImport={onImportTemplate} />}
       {mountSettings && <SettingsModal />}
@@ -125,6 +138,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const multiRouter = useSettings((s) => s.multiRouter)
   const guiOutbounds = useSettings((s) => s.guiOutbounds)
   const activeCore = useCurrentCore()
+  const [subscriptionsOpen, setSubscriptionsOpen] = useState(false)
   const [activePanel, setActivePanel] = useState<PanelTab>('selectors')
   const editorRef = useRef<CodeMirrorRef | null>(null)
   const configActionsRef = useRef<{ switchTab: (index: number) => void; getActiveIndex: () => number }>({
@@ -153,11 +167,15 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   }, [dispatch])
 
   const loadConfigs = useCallback(
-    async (core?: string, skipProxies = false, silent = false): Promise<Config[]> => {
+    async (core?: string, skipProxies = false, silent = false, preserveDrafts = false): Promise<Config[]> => {
       if (!silent) dispatch({ type: 'SET_CONFIGS_LOADING', loading: true })
       try {
         const result = await apiCall<any>('GET', core ? `configs?core=${core}` : 'configs')
         if (result.success && result.configs) {
+          if (preserveDrafts) {
+            const current = getAppState()
+            if (current.currentCore !== core || current.configs.some((config) => config.isDirty)) return []
+          }
           const configs: Config[] = result.configs.map((c: any) => ({ ...c, savedContent: c.content, isDirty: false }))
           dispatch({ type: 'SET_CONFIGS', configs })
           const yamlConfig = configs.find((c: any) => c.file.endsWith('/config.yaml') || c.file === 'config.yaml')
@@ -184,6 +202,16 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     },
     [dispatch, showToast]
   )
+
+  useEffect(() => {
+    const refreshManagedConfigs = () => {
+      if (getAppState().currentCore === 'xray' && !getAppState().configs.some((config) => config.isDirty)) {
+        void loadConfigs('xray', false, true, true)
+      }
+    }
+    window.addEventListener(MANAGED_XRAY_SUBSCRIPTIONS_CHANGED, refreshManagedConfigs)
+    return () => window.removeEventListener(MANAGED_XRAY_SUBSCRIPTIONS_CHANGED, refreshManagedConfigs)
+  }, [loadConfigs])
 
   const fetchVersion = useCallback(
     async (path: string, showUpdateToast: boolean) => {
@@ -506,6 +534,115 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     [showToast]
   )
 
+  const importXraySubscription = useCallback(
+    (file: string, expected: unknown[], outbounds: unknown[]) => {
+      const appState = getAppState()
+      const index = appState.configs.findIndex((config) => config.file === file)
+      if (index < 0 || appState.currentCore !== 'xray') {
+        showToast('Конфигурация Xray больше не открыта', 'error')
+        return false
+      }
+      const config = appState.configs[index]
+      const editor = configActionsRef.current.getActiveIndex() === index ? editorRef.current : null
+      const current = editor?.getValue() ?? config.content
+      const content = updateXrayOutbounds(current, expected, outbounds)
+      if (content === null) {
+        showToast('Конфигурация изменилась или содержит ошибку. Обновите предпросмотр.', 'warning')
+        return false
+      }
+      if (editor) editor.replaceAll(content)
+      else dispatch({ type: 'UPDATE_CONFIG_DIRTY', index, content, isDirty: content !== config.savedContent })
+      return true
+    },
+    [dispatch, showToast]
+  )
+
+  useEffect(() => {
+    let disposed = false
+    let running = false
+    const attempts = new Map<string, number>()
+
+    async function refreshSubscriptions() {
+      const current = getAppState()
+      if (running || current.currentCore !== 'xray' || document.visibilityState !== 'visible') return
+      running = true
+      try {
+        for (const config of current.configs) {
+          const key = XRAY_SUBSCRIPTION_PREFIX + config.file
+          for (const subscription of readSubscriptions(key)) {
+            if (disposed || getAppState().currentCore !== 'xray') return
+            if (!subscription.intervalSeconds || !Object.keys(subscription.nodes).length) continue
+            const id = key + ':' + subscription.url
+            const period = subscription.intervalSeconds * 1000
+            if (Date.now() - Math.max(subscription.refreshedAt ?? 0, attempts.get(id) ?? 0) < period) continue
+            attempts.set(id, Date.now())
+            try {
+              const result = await apiCall<SubscriptionResponse>(
+                'POST',
+                'xray/subscriptions/fetch',
+                { url: subscription.url, headers: subscription.headers },
+                { timeoutMs: 25000 }
+              )
+              if (disposed || getAppState().currentCore !== 'xray') return
+              const parsed = parseXraySubscriptionResponse(result)
+              if (!parsed.ok || !parsed.nodes.length) continue
+              const saved = readSubscriptions(key)
+              const currentSubscription = saved.find((entry) => entry.url === subscription.url)
+              if (JSON.stringify(currentSubscription) !== JSON.stringify(subscription)) continue
+
+              const latest = getAppState().configs.find((entry) => entry.file === config.file)
+              const expected = latest && readXrayOutbounds(latest.content)
+              if (!latest || !expected) continue
+              const plan = planXraySubscription(parsed.nodes, expected, subscription.nodes)
+              const replacements = new Map(plan.nodes.filter((node) => plan.replacements.has(node.tag)).map((node) => [node.tag, node]))
+              const updated = expected.map((node) => replacements.get(node.tag) ?? node)
+              if (JSON.stringify(updated) !== JSON.stringify(expected) && !importXraySubscription(config.file, expected, updated)) continue
+
+              const savedOutbounds = readXrayOutbounds(latest.savedContent) ?? []
+              const savedByTag = new Map(savedOutbounds.map((node) => [node.tag, node]))
+              const nodes = Object.fromEntries(
+                Object.entries(subscription.nodes).map(([identity, entries]) => [
+                  identity,
+                  entries.map((entry) => {
+                    const node = replacements.get(entry.tag)
+                    return node ? updateOwnedXrayNode(entry, node, savedByTag.get(entry.tag)) : entry
+                  }),
+                ])
+              )
+              localStorage.setItem(
+                key,
+                JSON.stringify(
+                  saved.map((entry) =>
+                    entry.url === subscription.url
+                      ? { ...entry, nodes, usage: result.usage ?? entry.usage, refreshedAt: Date.now() }
+                      : entry
+                  )
+                )
+              )
+            } catch {
+              // Preserve the draft and retry at the next scheduled interval.
+            }
+          }
+        }
+      } finally {
+        running = false
+      }
+    }
+
+    let timer: number | undefined
+    void apiCall<{ success: boolean }>('GET', 'xray/subscriptions')
+      .then((result) => {
+        if (!disposed && !result.success) timer = window.setInterval(() => void refreshSubscriptions(), 60000)
+      })
+      .catch(() => {
+        if (!disposed) timer = window.setInterval(() => void refreshSubscriptions(), 60000)
+      })
+    return () => {
+      disposed = true
+      window.clearInterval(timer)
+    }
+  }, [importXraySubscription])
+
   const onReplace = useCallback(
     (kind: 'proxy' | 'provider', content: string, oldName: string, renameRefs: boolean) => {
       const appState = getAppState()
@@ -571,6 +708,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
             configActionsRef={configActionsRef}
             onPanelChange={setActivePanel}
             onOpenImport={() => openModal('showImportModal')}
+            onOpenXraySubscriptions={() => setSubscriptionsOpen(true)}
             onOpenImportAmnezia={() => openModal('showImportAmneziaModal')}
             onOpenTemplate={() => openModal('showTemplateModal')}
             onOpenGeoScan={() => openModal('showGeoScanModal')}
@@ -582,11 +720,15 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
         </div>
       </main>
       <Toaster />
+      {activeCore === 'xray' && subscriptionsOpen && (
+        <XraySubscriptions onClose={() => setSubscriptionsOpen(false)} onImport={importXraySubscription} />
+      )}
       <ModalManager
         onSwitchCore={switchCore}
         onInstalled={onInstalled}
         onGenerate={generateConfig}
         onAddToConfig={addToConfig}
+        onImportXraySubscription={importXraySubscription}
         onReplace={onReplace}
         onImportTemplate={importTemplate}
         openModal={openModal}
