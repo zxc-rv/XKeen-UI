@@ -726,15 +726,14 @@ async fn restart_xray_verified() -> Result<(), String> {
 
 const SUBSCRIPTION_API_LISTEN: &str = "@xkeen-ui-subscriptions-api";
 const SUBSCRIPTION_API_SERVER: &str = "unix-abstract:xkeen-ui-subscriptions-api";
-const LEGACY_SUBSCRIPTION_API: &str = "127.0.0.1:10085";
 
-async fn subscription_api(server: &str, args: &[&str]) -> Result<String, String> {
+async fn subscription_api(args: &[&str]) -> Result<String, String> {
     let output = tokio::time::timeout(
         std::time::Duration::from_secs(8),
         tokio::process::Command::new("xray")
             .arg("api")
             .arg(args[0])
-            .arg(format!("--server={server}"))
+            .arg(format!("--server={SUBSCRIPTION_API_SERVER}"))
             .args(&args[1..])
             .kill_on_drop(true)
             .output(),
@@ -750,30 +749,23 @@ async fn subscription_api(server: &str, args: &[&str]) -> Result<String, String>
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn configured_subscription_api(files: &[ConfigReq]) -> Result<Option<Option<&'static str>>, String> {
+fn configured_subscription_api(files: &[ConfigReq]) -> Result<Option<bool>, String> {
     // Preserve user-provided API configuration, even when it lives in a different file.
     for file in files {
         let config = parse_xray_json(&file.content).map_err(|_| "Не удалось прочитать конфигурацию Xray API")?;
         if let Some(api) = config.get("api") {
-            let server = if api["services"]
-                .as_array()
-                .is_some_and(|services| services.iter().any(|name| name == "HandlerService"))
-            {
-                match api["listen"].as_str() {
-                    Some(SUBSCRIPTION_API_LISTEN) => Some(SUBSCRIPTION_API_SERVER),
-                    Some(LEGACY_SUBSCRIPTION_API) => Some(LEGACY_SUBSCRIPTION_API),
-                    _ => None,
-                }
-            } else {
-                None
-            };
-            return Ok(Some(server));
+            return Ok(Some(
+                api["listen"].as_str() == Some(SUBSCRIPTION_API_LISTEN)
+                    && api["services"]
+                        .as_array()
+                        .is_some_and(|services| services.iter().any(|name| name == "HandlerService")),
+            ));
         }
     }
     Ok(None)
 }
 
-async fn ensure_subscription_api() -> Result<Option<&'static str>, String> {
+async fn ensure_subscription_api() -> Result<bool, String> {
     let dir = Path::new(XRAY_CONF_DIR);
     let path = dir.join("00_api.json");
     let mut files = crate::configs::read_xray_validation_files(dir, Path::new("")).await?;
@@ -784,7 +776,7 @@ async fn ensure_subscription_api() -> Result<Option<&'static str>, String> {
         .await
         .map_err(|_| "Не удалось проверить файл Xray API")?
     {
-        return Ok(None);
+        return Ok(false);
     }
     let content =
         json!({"api":{"tag":"xkeen-subscriptions-api","listen":SUBSCRIPTION_API_LISTEN,"services":["HandlerService"]}})
@@ -804,11 +796,11 @@ async fn ensure_subscription_api() -> Result<Option<&'static str>, String> {
         restart_xray_verified().await?;
         return Err("Не удалось запустить Xray API".into());
     }
-    Ok(Some(SUBSCRIPTION_API_SERVER))
+    Ok(true)
 }
 
-async fn runtime_outbound_tags(server: &str) -> Result<BTreeSet<String>, String> {
-    let output = subscription_api(server, &["lso"]).await?;
+async fn runtime_outbound_tags() -> Result<BTreeSet<String>, String> {
+    let output = subscription_api(&["lso"]).await?;
     let document: Value = serde_json::from_str(&output).map_err(|_| "Некорректный ответ Xray API")?;
     document["outbounds"]
         .as_array()
@@ -851,7 +843,7 @@ fn runtime_outbound_diff<'a>(
     (removed, added)
 }
 
-async fn update_runtime_outbounds(server: &str, previous: &[Value], current: &[Value], temporary: &Path) -> Result<(), String> {
+async fn update_runtime_outbounds(previous: &[Value], current: &[Value], temporary: &Path) -> Result<(), String> {
     let old = outbounds_by_tag(previous)?;
     let new = outbounds_by_tag(current)?;
     let (removed, added) = runtime_outbound_diff(previous, current, &old, &new);
@@ -862,7 +854,7 @@ async fn update_runtime_outbounds(server: &str, previous: &[Value], current: &[V
             Err("Изменился порядок Outbounds; требуется перезапуск Xray".into())
         };
     }
-    let mut expected = runtime_outbound_tags(server).await?;
+    let mut expected = runtime_outbound_tags().await?;
     if old.keys().any(|tag| !expected.contains(*tag))
         || new.keys().any(|tag| !old.contains_key(tag) && expected.contains(*tag))
     {
@@ -881,15 +873,15 @@ async fn update_runtime_outbounds(server: &str, previous: &[Value], current: &[V
             write_atomic(temporary, &json!({"outbounds": nodes}).to_string())
                 .await
                 .map_err(|_| "Не удалось записать изменения Xray API")?;
-            subscription_api(server, &["rmo", temporary_path]).await?;
+            subscription_api(&["rmo", temporary_path]).await?;
         }
         if !added.is_empty() {
             write_atomic(temporary, &json!({"outbounds": added}).to_string())
                 .await
                 .map_err(|_| "Не удалось записать изменения Xray API")?;
-            subscription_api(server, &["ado", temporary_path]).await?;
+            subscription_api(&["ado", temporary_path]).await?;
         }
-        if runtime_outbound_tags(server).await? != expected {
+        if runtime_outbound_tags().await? != expected {
             return Err("Xray API вернул неожиданный список Outbounds".into());
         }
         Ok(())
@@ -1040,7 +1032,7 @@ where
     fs::create_dir_all(paths.metadata.parent().ok_or("Каталог подписок недоступен")?)
         .await
         .map_err(|_| "Ошибка создания каталога подписок")?;
-    let api_server = if hot_apply_safe { ensure_subscription_api().await? } else { None };
+    let use_api = hot_apply_safe && ensure_subscription_api().await?;
     let running = changed && is_running();
     let journal = paths
         .prepare(running)
@@ -1056,8 +1048,8 @@ where
                 runtime_attempted = true;
                 let temporary = paths.metadata.with_extension("api-update.json");
                 apply_runtime_change(
-                    api_server.is_some(),
-                    update_runtime_outbounds(api_server.unwrap_or_default(), &old_outbounds, &planned, &temporary),
+                    use_api,
+                    update_runtime_outbounds(&old_outbounds, &planned, &temporary),
                     &is_running,
                     &restart,
                 )
@@ -1215,7 +1207,6 @@ async fn delete_saved(saved: &Saved, paths: &SubscriptionFiles, config_dir: &Pat
     let previous = read_optional(&paths.config)
         .await
         .map_err(|_| "Не удалось прочитать Outbounds подписки")?;
-    let mut api_server = None;
     let old_outbounds = if let Some(content) = previous.as_deref() {
         if !matches_config_hash(Some(content), saved.config_hash.as_deref()) {
             return Err("Файл подписки изменён вручную".into());
@@ -1227,10 +1218,9 @@ async fn delete_saved(saved: &Saved, paths: &SubscriptionFiles, config_dir: &Pat
         })?;
         // Never provision a new API just to remove a subscription. If the
         // existing API/config cannot be used, retain the normal restart path.
-        if config_dir == Path::new(XRAY_CONF_DIR) {
-            api_server = configured_subscription_api(&remaining).ok().flatten().flatten();
-        }
-        if api_server.is_some() {
+        if config_dir == Path::new(XRAY_CONF_DIR)
+            && configured_subscription_api(&remaining).ok().flatten() == Some(true)
+        {
             parse_managed_outbounds(content)
                 .ok()
                 .filter(|nodes| hot_apply_keeps_primary(&remaining, nodes))
@@ -1257,7 +1247,7 @@ async fn delete_saved(saved: &Saved, paths: &SubscriptionFiles, config_dir: &Pat
             let temporary = paths.metadata.with_extension("api-update.json");
             restarted = apply_runtime_change(
                 old_outbounds.is_some(),
-                update_runtime_outbounds(api_server.unwrap_or_default(), old_outbounds.as_deref().unwrap_or(&[]), &[], &temporary),
+                update_runtime_outbounds(old_outbounds.as_deref().unwrap_or(&[]), &[], &temporary),
                 is_running,
                 restart_xray_verified,
             )
@@ -1401,7 +1391,7 @@ mod tests {
     }
 
     #[test]
-    fn subscription_api_accepts_abstract_and_legacy_endpoints_only() {
+    fn subscription_api_accepts_only_abstract_endpoint() {
         let config = |listen: &str, service: &str| ConfigReq {
             file: "00_api.json".into(),
             content: json!({"api":{"tag":"api","listen":listen,"services":[service]}}).to_string(),
@@ -1409,19 +1399,19 @@ mod tests {
         assert_eq!(configured_subscription_api(&[]).unwrap(), None);
         assert_eq!(
             configured_subscription_api(&[config(SUBSCRIPTION_API_LISTEN, "HandlerService")]).unwrap(),
-            Some(Some(SUBSCRIPTION_API_SERVER)),
+            Some(true),
         );
         assert_eq!(
-            configured_subscription_api(&[config(LEGACY_SUBSCRIPTION_API, "HandlerService")]).unwrap(),
-            Some(Some(LEGACY_SUBSCRIPTION_API)),
+            configured_subscription_api(&[config("127.0.0.1:10085", "HandlerService")]).unwrap(),
+            Some(false),
         );
         assert_eq!(
             configured_subscription_api(&[config("0.0.0.0:10085", "HandlerService")]).unwrap(),
-            Some(None),
+            Some(false),
         );
         assert_eq!(
             configured_subscription_api(&[config(SUBSCRIPTION_API_LISTEN, "StatsService")]).unwrap(),
-            Some(None),
+            Some(false),
         );
     }
 
