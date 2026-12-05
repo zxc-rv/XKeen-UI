@@ -1,3 +1,5 @@
+import { GraveIcon } from '@/components/ui/ping-failed-icon'
+import { XRAY_USER_AGENTS } from './subscription-user-agents'
 import { useLayoutEffect } from 'react'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
@@ -17,7 +19,7 @@ import {
 } from '@/lib/xray-subscription-config'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Checkbox } from '@/components/ui/checkbox'
-import { IconBolt, IconPlugOff, IconRefresh, IconX, IconCopy, IconDeviceFloppy, IconLink, IconPlus } from '@tabler/icons-react'
+import { IconBolt, IconRefresh, IconX, IconCopy, IconDeviceFloppy, IconLink, IconPlus, IconTrash } from '@tabler/icons-react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -26,7 +28,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Textarea } from '@/components/ui/textarea'
 import { apiCall } from '@/lib/api'
 import { useAppActions } from '@/lib/store'
 import { cn, copyText } from '@/lib/utils'
@@ -61,8 +62,6 @@ export function XraySubscriptionDialog({
   managedRecord,
   initialUrl,
   subscriptionFile,
-  targetFiles,
-  onTargetChange,
   outbounds,
   onClose,
   onImport,
@@ -70,8 +69,6 @@ export function XraySubscriptionDialog({
   managedRecord?: ManagedSubscription
   initialUrl: string
   subscriptionFile?: string
-  targetFiles: string[]
-  onTargetChange: (file: string, url: string) => void
   outbounds: Outbound[]
   onClose: () => void
   onImport: (expected: Outbound[], nodes: Outbound[]) => boolean
@@ -166,35 +163,40 @@ export function XraySubscriptionDialog({
     if (initialUrl && URL.canParse(initialUrl) && new URL(initialUrl).protocol === 'https:') void loadRef.current()
   }, [initialUrl])
 
-  const subscriptionHeaderNames = [
-    'User-Agent',
-    'Accept',
-    'Accept-Language',
-    'Authorization',
-    'Cookie',
-    'Referer',
-    'x-device-os',
-    'x-ver-os',
-  ]
-  const [headerName, setHeaderName] = useState('User-Agent')
+  const headerPairs = subscriptionHeaders
+    .split('\n')
+    .filter((line) => line.includes(':'))
+    .map((line) => {
+      const colon = line.indexOf(':')
+      return { name: line.slice(0, colon).trim(), value: line.slice(colon + 1).trim() }
+    })
+  const userAgent = headerPairs.find(({ name }) => name.toLowerCase() === 'user-agent')?.value ?? ''
+  const [customAgent, setCustomAgent] = useState(false)
+  const showCustomAgent = customAgent || Boolean(userAgent && !XRAY_USER_AGENTS.includes(userAgent))
+  const [headerName, setHeaderName] = useState('')
   const [headerValue, setHeaderValue] = useState('')
+  const extraHeaders = headerPairs.filter(({ name }) => !['user-agent', 'x-hwid'].includes(name.toLowerCase()))
 
-  function addHeader() {
-    const name = headerName.trim()
-    if (!name || !headerValue.trim()) return
-    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
-      setSubscriptionError('Некорректное имя HTTP-заголовка')
-      return
-    }
+  function updateHeader(name: string, value: string) {
     setSubscriptionHeaders((previous) =>
       [
         ...previous.split('\n').filter((line) => line.trim() && line.split(':')[0].trim().toLowerCase() !== name.toLowerCase()),
-        name + ': ' + headerValue.trim(),
+        ...(value ? [name + ': ' + value] : []),
       ].join('\n')
     )
+    setSubscriptionPreview(null)
+  }
+
+  function addHeader() {
+    const name = headerName.trim()
+    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || ['user-agent', 'x-hwid'].includes(name.toLowerCase())) {
+      setSubscriptionError('Укажите допустимое имя дополнительного HTTP-заголовка')
+      return
+    }
+    updateHeader(name, headerValue.trim())
     setHeaderName('')
     setHeaderValue('')
-    setSubscriptionPreview(null)
+    setSubscriptionError('')
   }
 
   const downloadInProgress = useRef(false)
@@ -307,8 +309,41 @@ export function XraySubscriptionDialog({
     }
   }
 
+  const savedSettings = managedRecord?.settings
+  const metadataChanged = Boolean(
+    savedSettings && (name.trim() !== savedSettings.name.trim() || intervalSeconds !== (savedSettings.interval_seconds ?? 0))
+  )
+  const selectedIdentities = selectedNodes.map((node) => subscriptionPreview?.identities?.get(node.tag) ?? node.tag)
+  const selection = selectionMode === 'all' ? null : selectedIdentities
+  const previousSelection = savedSettings?.selection ?? null
+  const selectionChanged =
+    selection === null || previousSelection === null
+      ? selection !== previousSelection
+      : selection.length !== previousSelection.length || selection.some((id) => !previousSelection.includes(id))
+  const normalizeHeaders = (headers: string) =>
+    headers
+      .split('\n')
+      .filter((line) => line.trim())
+      .map((line) => {
+        const separator = line.indexOf(':')
+        return line.slice(0, separator).trim().toLowerCase() + ':' + line.slice(separator + 1).trim()
+      })
+      .sort()
+      .join('\n')
+  const savedHeaders = savedSettings?.headers ?? ''
+  const previousHeaders = savedHeaders.split('\n').some((line) => hwidPattern.test(line.trim()))
+    ? savedHeaders
+    : savedHeaders + '\nx-hwid: ' + defaultHwid
+  const subscriptionChanged =
+    !savedSettings ||
+    metadataChanged ||
+    subscriptionUrl.trim() !== savedSettings.url.trim() ||
+    fingerprint !== savedSettings.fingerprint ||
+    normalizeHeaders(requestHeaders()) !== normalizeHeaders(previousHeaders) ||
+    selectionChanged
+
   async function saveMetadata() {
-    if (!managedRecord || subscriptionLoading) return
+    if (!managedRecord || subscriptionLoading || !metadataChanged || !name.trim()) return
     setSubscriptionLoading(true)
     setSubscriptionError('')
     try {
@@ -338,6 +373,7 @@ export function XraySubscriptionDialog({
 
   async function importSubscription(atStart = false) {
     if (!subscriptionPreview || !selectedNodes.length) return
+    if (serverManaged && subscriptionPreview.source && !subscriptionChanged) return
     if (serverManaged && subscriptionPreview.source) {
       setSubscriptionLoading(true)
       try {
@@ -353,8 +389,7 @@ export function XraySubscriptionDialog({
             edit_revision: managedRecord?.edit_revision,
             fingerprint,
             preview_revision: subscriptionPreview.source.previewRevision,
-            selection:
-              selectionMode === 'all' ? null : selectedNodes.map((node) => subscriptionPreview.identities?.get(node.tag) ?? node.tag),
+            selection,
           },
           { timeoutMs: 75000 }
         )
@@ -463,31 +498,6 @@ export function XraySubscriptionDialog({
                   <fieldset className="border-border rounded-lg border px-4 pt-1.5 pb-4">
                     <legend className="px-1 text-sm font-medium">Основное</legend>
                     <div className="grid gap-3 pt-1 sm:grid-cols-2">
-                      {!serverManaged && targetFiles.length > 1 && (
-                        <div className="space-y-1">
-                          <p className="text-sm font-medium">Файл назначения</p>
-                          <Select
-                            value={subscriptionFile}
-                            disabled={subscriptionLoading}
-                            onValueChange={(file) => {
-                              if (file) onTargetChange(file, subscriptionUrl.trim())
-                            }}
-                          >
-                            <SelectTrigger size="sm" className="h-8 w-full text-xs" aria-label="Файл назначения">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectGroup>
-                                {targetFiles.map((file) => (
-                                  <SelectItem key={file} value={file}>
-                                    <span className="text-xs">{file}</span>
-                                  </SelectItem>
-                                ))}
-                              </SelectGroup>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      )}
                       {serverManaged && (
                         <div className="grid gap-1.5">
                           <Label className="text-xs">Название подписки</Label>
@@ -500,19 +510,15 @@ export function XraySubscriptionDialog({
                         </div>
                       )}
                       <div className="grid gap-1.5">
-                        <Label className="text-xs">Интервал автообновления</Label>
-                        <SubscriptionInterval
-                          seconds={intervalSeconds}
-                          onChange={setIntervalSeconds}
-                          compact
-                          disabled={subscriptionLoading}
-                        />
-                        <p className="text-muted-foreground mt-1 text-xs">0 — выкл.; интервал указывается в секундах</p>
+                        <Label htmlFor="xray-subscription-interval" className="text-xs">
+                          Интервал автообновления
+                        </Label>
+                        <SubscriptionInterval seconds={intervalSeconds} onChange={setIntervalSeconds} disabled={subscriptionLoading} />
                       </div>
                     </div>
                     {serverManaged && (
                       <div className="mt-2 grid gap-1.5">
-                        <Label className="text-xs">Client Fingerprint</Label>
+                        <Label className="text-xs">Fingerprint</Label>
                         <Select
                           items={[
                             { value: 'inherit', label: 'Наследовать от провайдера' },
@@ -626,7 +632,7 @@ export function XraySubscriptionDialog({
                                     ) : latency[node.tag] === undefined ? (
                                       <IconBolt />
                                     ) : latency[node.tag] === null ? (
-                                      <IconPlugOff className="text-destructive" />
+                                      <GraveIcon size={15} className="text-red-400!" />
                                     ) : (
                                       <span
                                         className={cn(
@@ -653,105 +659,138 @@ export function XraySubscriptionDialog({
                   )}
                   <fieldset className="border-border rounded-lg border px-4 pt-1.5 pb-4">
                     <legend className="px-1 text-sm font-medium">Заголовки</legend>
-                    <div className="mb-3 grid gap-1">
-                      <div className="flex items-center gap-1">
-                        <Label htmlFor="subscription-hwid" className="text-xs">
-                          x-hwid
-                        </Label>
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-xs"
-                                aria-label="Сгенерировать новый x-hwid"
-                                disabled={subscriptionLoading}
-                                onClick={() => setHwid(generateHwid())}
-                              >
-                                <IconRefresh />
-                              </Button>
-                            }
-                          />
-                          <TooltipContent>Сгенерировать новый x-hwid</TooltipContent>
-                        </Tooltip>
-                      </div>
-                      <Input
-                        id="subscription-hwid"
-                        className="h-8 text-xs"
-                        value={hwid}
-                        disabled={subscriptionLoading}
-                        onChange={(event) => setHwid(event.target.value)}
-                      />
-                    </div>
-                    <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-                      <div className="grid gap-2">
+                    <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
+                      <div className="grid content-start gap-1.5">
+                        <Label className="flex h-4 items-center text-xs">User-Agent</Label>
                         <Select
-                          value={subscriptionHeaderNames.includes(headerName) ? headerName : '__custom__'}
-                          onValueChange={(name) => setHeaderName(name === '__custom__' ? '' : name)}
+                          value={showCustomAgent ? 'custom' : userAgent || 'default'}
+                          onValueChange={(value) => {
+                            if (!value) return
+                            setCustomAgent(value === 'custom')
+                            if (value !== 'custom') updateHeader('User-Agent', value === 'default' ? '' : value)
+                          }}
                         >
-                          <SelectTrigger size="sm" className="h-8 w-full text-xs" aria-label="Выбрать имя заголовка">
-                            <SelectValue />
+                          <SelectTrigger size="sm" className="h-8 w-full text-xs" aria-label="User-Agent">
+                            {showCustomAgent ? (
+                              <span className="text-muted-foreground text-xs">Свой User-Agent...</span>
+                            ) : (
+                              <SelectValue>{userAgent || 'По умолчанию'}</SelectValue>
+                            )}
                           </SelectTrigger>
                           <SelectContent>
                             <SelectGroup>
-                              {subscriptionHeaderNames.map((name) => (
-                                <SelectItem key={name} value={name} className="text-xs">
-                                  {name}
+                              <SelectItem value="default">
+                                <span className="text-xs">По умолчанию</span>
+                              </SelectItem>
+                              {XRAY_USER_AGENTS.map((value) => (
+                                <SelectItem key={value} value={value}>
+                                  <span className="text-xs">{value}</span>
                                 </SelectItem>
                               ))}
-                              <SelectItem value="__custom__" className="text-xs">
-                                Свой заголовок…
+                              <SelectItem value="custom">
+                                <span className="text-muted-foreground text-xs">Свой User-Agent...</span>
                               </SelectItem>
                             </SelectGroup>
                           </SelectContent>
                         </Select>
-                        {!subscriptionHeaderNames.includes(headerName) && (
+                        {showCustomAgent && (
                           <Input
                             className="h-8 text-xs"
-                            aria-label="Имя своего заголовка"
-                            value={headerName}
-                            onChange={(event) => setHeaderName(event.target.value)}
+                            aria-label="Свой User-Agent"
+                            placeholder="Введите User-Agent"
+                            value={userAgent}
+                            onChange={(event) => updateHeader('User-Agent', event.target.value)}
                           />
                         )}
                       </div>
-                      <InputGroup className="h-8">
-                        <InputGroupInput
-                          className="text-xs"
+                      <div className="grid content-start gap-1.5">
+                        <div className="flex h-4 items-center gap-1">
+                          <Label htmlFor="subscription-hwid" className="text-xs">
+                            x-hwid
+                          </Label>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  className="size-4"
+                                  aria-label="Сгенерировать новый x-hwid"
+                                  disabled={subscriptionLoading}
+                                  onClick={() => setHwid(generateHwid())}
+                                >
+                                  <IconRefresh className="size-3" />
+                                </Button>
+                              }
+                            />
+                            <TooltipContent>Сгенерировать новый x-hwid</TooltipContent>
+                          </Tooltip>
+                        </div>
+                        <Input
+                          id="subscription-hwid"
+                          className="h-8 font-mono text-xs"
+                          value={hwid}
+                          disabled={subscriptionLoading}
+                          onChange={(event) => setHwid(event.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <div className="mt-3 flex flex-col gap-2">
+                      <Label className="text-xs">Дополнительные HTTP-заголовки</Label>
+                      {extraHeaders.map(({ name, value }) => (
+                        <div key={name.toLowerCase()} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                          <Input aria-label="Название заголовка" value={name} readOnly />
+                          <Input
+                            aria-label={name}
+                            defaultValue={value}
+                            onBlur={(event) => {
+                              if (event.target.value.trim() !== value) updateHeader(name, event.target.value.trim())
+                            }}
+                          />
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="icon-sm"
+                                  className="hover:text-destructive"
+                                  aria-label={`Удалить заголовок ${name}`}
+                                  onClick={() => updateHeader(name, '')}
+                                >
+                                  <IconTrash />
+                                </Button>
+                              }
+                            />
+                            <TooltipContent>Удалить заголовок</TooltipContent>
+                          </Tooltip>
+                        </div>
+                      ))}
+                      <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                        <Input
+                          aria-label="Название заголовка"
+                          placeholder="Название"
+                          value={headerName}
+                          onChange={(event) => setHeaderName(event.target.value)}
+                        />
+                        <Input
                           aria-label="Значение заголовка"
                           placeholder="Значение"
                           value={headerValue}
                           onChange={(event) => setHeaderValue(event.target.value)}
                         />
-                      </InputGroup>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="text-xs"
-                        disabled={subscriptionLoading || pinging || !headerName.trim() || !headerValue.trim()}
-                        onClick={addHeader}
-                      >
-                        Добавить
-                      </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={subscriptionLoading || !headerName.trim() || !headerValue.trim()}
+                          onClick={addHeader}
+                        >
+                          Добавить
+                        </Button>
+                      </div>
                     </div>
-                    <Textarea
-                      aria-label="Заголовки запроса"
-                      placeholder="User-Agent: …"
-                      className="mt-2 text-sm"
-                      value={subscriptionHeaders
-                        .split('\n')
-                        .filter((line) => !hwidPattern.test(line.trim()))
-                        .join('\n')}
-                      maxLength={8192}
-                      disabled={subscriptionLoading}
-                      onChange={(event) => {
-                        const headers = event.target.value
-                        setSubscriptionHeaders(
-                          headers.split('\n').some((line) => hwidPattern.test(line.trim())) ? headers : 'x-hwid: ' + hwid + '\n' + headers
-                        )
-                        setSubscriptionPreview(null)
-                      }}
-                    />
                   </fieldset>
                 </div>
               </TabsContent>
@@ -769,12 +808,7 @@ export function XraySubscriptionDialog({
                   size="sm"
                   variant="outline"
                   className="flex-1 text-xs"
-                  disabled={
-                    subscriptionLoading ||
-                    !name.trim() ||
-                    (name.trim() === managedRecord.settings.name.trim() &&
-                      intervalSeconds === (managedRecord.settings.interval_seconds ?? 0))
-                  }
+                  disabled={subscriptionLoading || !name.trim() || !metadataChanged}
                   onClick={saveMetadata}
                 >
                   <IconDeviceFloppy data-icon="inline-start" /> Сохранить
@@ -796,7 +830,12 @@ export function XraySubscriptionDialog({
                   size="sm"
                   className="min-w-0 flex-1 shrink gap-1.5 px-1.5 text-xs sm:px-2.5 max-sm:[&_svg]:hidden"
                   variant="outline"
-                  disabled={subscriptionLoading || pinging || !selectedNodes.length}
+                  disabled={
+                    subscriptionLoading ||
+                    pinging ||
+                    !selectedNodes.length ||
+                    (serverManaged && Boolean(subscriptionPreview?.source) && !subscriptionChanged)
+                  }
                   onClick={() => importSubscription()}
                 >
                   {serverManaged && subscriptionPreview?.source ? (
@@ -806,7 +845,7 @@ export function XraySubscriptionDialog({
                   )}
                   <span className="truncate">
                     {serverManaged && subscriptionPreview?.source
-                      ? 'Сохранить подписку'
+                      ? 'Сохранить'
                       : subscriptionPreview?.replacements?.size
                         ? 'Применить обновление'
                         : 'В конец'}

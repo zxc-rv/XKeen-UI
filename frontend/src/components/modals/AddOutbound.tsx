@@ -1,3 +1,4 @@
+import { USER_AGENTS } from './subscription-user-agents'
 import { readXrayOutbounds } from '@/lib/xray-subscription-config'
 import { XraySubscriptionDialog } from './XraySubscriptionDialog'
 import { Badge } from '@/components/ui/badge'
@@ -36,14 +37,6 @@ import {
 import { useAppContext, useModalContext } from '../../lib/store'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group'
 import { SelectGroup } from '@/components/ui/select'
-
-const USER_AGENTS = [
-  'ClashMeta/1.19.30; mihomo/1.19.30',
-  'ClashMetaForAndroid/2.11.33.Meta',
-  'Happ/5.6.0/ios/2608171408651',
-  'v2rayN/7.24.8',
-  'v2rayNG/2.2.6',
-]
 
 const CLIENT_FINGERPRINTS = ['chrome', 'firefox', 'safari', 'iOS', 'android', 'edge', '360', 'qq', 'random']
 
@@ -507,12 +500,15 @@ export function ImportModal({ onGenerate, onAddToConfig, onImportXraySubscriptio
   }
 
   function openXraySubscription(url: string) {
-    if (state.currentCore !== 'xray' || !URL.canParse(url) || new URL(url).protocol !== 'https:') return false
+    if (state.currentCore !== 'xray' || !/^https:\/\//i.test(url)) return false
+    if (!URL.canParse(url)) {
+      showToast('Введите полную HTTPS-ссылку на подписку', 'error')
+      return true
+    }
     const candidates = state.configs.filter((config) => readXrayOutbounds(config.content) !== null)
     const activeFile = localStorage.getItem('lastSelectedTab')
     const config = candidates.find(({ file }) => file === activeFile) ?? candidates[0]
-    if (config) setXraySubscription({ file: config.file, url })
-    else showToast('Массив outbounds не найден', 'error')
+    setXraySubscription({ file: config?.file ?? '', url })
     return true
   }
 
@@ -682,12 +678,9 @@ export function ImportModal({ onGenerate, onAddToConfig, onImportXraySubscriptio
 
   if (modals.showImportModal && xraySubscription) {
     const config = state.configs.find((cfg) => cfg.file === xraySubscription.file)
-    const targetFiles = state.configs.filter((cfg) => readXrayOutbounds(cfg.content) !== null).map((cfg) => cfg.file)
     return (
       <XraySubscriptionDialog
         key={xraySubscription.file}
-        targetFiles={targetFiles}
-        onTargetChange={(file, url) => setXraySubscription({ file, url })}
         initialUrl={xraySubscription.url}
         subscriptionFile={config?.file}
         outbounds={config ? (readXrayOutbounds(config.content) ?? []) : []}

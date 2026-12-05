@@ -1,0 +1,3 @@
+export const XRAY_USER_AGENTS = ['Happ/5.6.0/ios/2608171408651', 'v2rayN/7.24.8', 'v2rayNG/2.2.6']
+
+export const USER_AGENTS = ['ClashMeta/1.19.30; mihomo/1.19.30', 'ClashMetaForAndroid/2.11.33.Meta', ...XRAY_USER_AGENTS]
