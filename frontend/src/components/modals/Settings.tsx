@@ -987,6 +987,15 @@ export function SettingsModal() {
     [dispatch, saveSetting, settings.githubProxies]
   )
 
+  const xrayApiFile = '/opt/etc/xray/configs/00_api.json'
+  const hideXrayApiFile = async (hide: boolean) => {
+    const next = settings.hiddenConfigFiles.filter((file) => file !== xrayApiFile)
+    if (hide) next.push(xrayApiFile)
+    if (await saveSetting('ui', { hidden_files: next })) {
+      dispatch({ type: 'SET_SETTINGS', settings: { hiddenConfigFiles: next } })
+    }
+  }
+
   const removeHiddenFile = useCallback(
     async (index: number) => {
       const next = settings.hiddenConfigFiles.filter((_, i) => i !== index)
@@ -1195,6 +1204,13 @@ export function SettingsModal() {
                   </Field>
                   <Separator className="my-2" />
                   <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Редактор</p>
+                  <label className="flex items-center justify-between gap-2 text-sm">
+                    Скрыть 00_api.json
+                    <Switch
+                      checked={settings.hiddenConfigFiles.includes(xrayApiFile)}
+                      onCheckedChange={(hide) => void hideXrayApiFile(hide)}
+                    />
+                  </label>
                   <HiddenFilesField hiddenFiles={settings.hiddenConfigFiles} onRemoveFile={removeHiddenFile} />
                   <Separator className="my-2" />
                   <ConfigHistorySnapshotsField value={settings.configHistoryMaxSnapshots} onSave={setConfigHistoryMaxSnapshots} />

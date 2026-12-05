@@ -224,6 +224,7 @@ export type ManagedSubscriptionSettings = {
 
 export type ManagedSubscription = {
   id: string
+  config_name?: string
   edit_revision: string
   config_hash?: string | null
   settings: ManagedSubscriptionSettings
@@ -236,3 +237,7 @@ export type ManagedSubscription = {
 }
 
 export const MANAGED_XRAY_SUBSCRIPTIONS_CHANGED = 'xkeen:xray-managed-subscriptions-changed'
+
+export function isSubscriptionProxy({ protocol }: Outbound) {
+  return typeof protocol === 'string' && !['freedom', 'dns', 'blackhole', 'loopback'].includes(protocol.toLowerCase())
+}

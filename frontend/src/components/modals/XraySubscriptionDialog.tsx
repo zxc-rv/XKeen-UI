@@ -9,6 +9,7 @@ import { SubscriptionInterval } from './SubscriptionInterval'
 import {
   parseXraySubscriptionResponse,
   applyXraySubscriptionFingerprint,
+  isSubscriptionProxy,
   MANAGED_XRAY_SUBSCRIPTIONS_CHANGED,
   type ManagedSubscription,
   planXraySubscription,
@@ -140,7 +141,7 @@ export function XraySubscriptionDialog({
   )
   const previewNodes = subscriptionPreview?.nodes.map((node) => applyXraySubscriptionFingerprint(node, fingerprint)) ?? []
   const selectedNodes = previewNodes.filter((node) => !excludedTags.has(node.tag))
-  const visibleNodes = previewNodes.filter((node) => !['freedom', 'dns', 'blackhole', 'loopback'].includes(node.protocol.toLowerCase()))
+  const visibleNodes = previewNodes.filter(isSubscriptionProxy)
   const visibleSelectedCount = visibleNodes.filter((node) => !excludedTags.has(node.tag)).length
 
   const pingRevision = useRef(0)
@@ -463,7 +464,7 @@ export function XraySubscriptionDialog({
         if (!open) onClose()
       }}
     >
-      <DialogContent className="flex max-h-[90dvh] w-[min(90vw,900px)]! max-w-[min(90vw,900px)]! flex-col overflow-hidden">
+      <DialogContent className="flex h-[min(90dvh,760px)] w-[min(90vw,900px)]! max-w-[min(90vw,900px)]! flex-col overflow-hidden">
         <DialogHeader className="shrink-0 pb-1">
           <DialogTitle className="flex items-center gap-2 pr-8 pb-2">
             <IconLink size={24} className="text-chart-2" /> Добавить подключение Xray

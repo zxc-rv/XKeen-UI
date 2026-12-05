@@ -2,7 +2,6 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 import { IconBellKey, IconEye, IconFilter, IconLetterCase, IconRefresh, IconSettings, IconTrash } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
@@ -21,6 +20,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useAppContext } from '@/lib/store'
 import {
+  isSubscriptionProxy,
   MANAGED_XRAY_SUBSCRIPTIONS_CHANGED,
   type ManagedSubscription,
   readSubscriptions,
@@ -160,8 +160,14 @@ export function XraySubscriptions({
   )
   const rows = [
     ...managedRows.map((record) => {
-      const managedConfig = configs.find(({ file }) => file.split(/[\\/]/).pop() === `04_outbounds_${record.id}_tail.json`)
-      const installedTags = new Set(readXrayOutbounds(managedConfig?.savedContent ?? '')?.map(({ tag }) => String(tag)) ?? [])
+      const managedConfig = configs.find(
+        ({ file }) => file.split(/[\\/]/).pop() === (record.config_name ?? `04_outbounds_${record.id}_tail.json`)
+      )
+      const installedTags = new Set(
+        readXrayOutbounds(managedConfig?.savedContent ?? '')
+          ?.filter(isSubscriptionProxy)
+          .map(({ tag }) => String(tag)) ?? []
+      )
       const selected = record.settings.selection
       const nodes = Object.entries(record.tags)
         .filter(([identity, tag]) => selected === null || selected.includes(identity) || selected.includes(tag))
@@ -188,7 +194,7 @@ export function XraySubscriptions({
       return {
         key: JSON.stringify(selection),
         name: URL.canParse(subscription.url) ? new URL(subscription.url).hostname : config.file,
-        nodes: outbounds.map(({ tag }) => String(tag)),
+        nodes: outbounds.filter(isSubscriptionProxy).map(({ tag }) => String(tag)),
         json: JSON.stringify({ outbounds }, null, 2),
         usage: subscription.usage,
         updated: subscription.refreshedAt,
@@ -290,7 +296,7 @@ export function XraySubscriptions({
                 </Tooltip>
               </InputGroupAddon>
             </InputGroup>
-            <div className="border-border bg-input-background min-h-0 overflow-auto rounded-xl border">
+            <div className="border-border bg-input-background min-h-0 overflow-x-hidden overflow-y-auto rounded-xl border">
               {managed.length + entries.length === 0 ? (
                 <Empty className="min-h-48 border-none">
                   <EmptyHeader>
@@ -302,85 +308,48 @@ export function XraySubscriptions({
                   </Button>
                 </Empty>
               ) : (
-                <Table className="min-w-[590px] text-[13px]! [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Название</TableHead>
-                      <TableHead>Тип</TableHead>
-                      <TableHead>Трафик</TableHead>
-                      <TableHead>Истекает</TableHead>
-                      <TableHead>Обновлено</TableHead>
-                      <TableHead>Следующее обновление</TableHead>
-                      <TableHead className="pr-4 text-right">
-                        {managed.length > 0 && (
-                          <Tooltip>
-                            <TooltipTrigger
-                              render={
-                                <Button
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  className="hover:bg-transparent! hover:text-blue-400"
-                                  aria-label="Обновить все подписки"
-                                  disabled={refreshing !== null}
-                                  onClick={() =>
-                                    void refreshManaged(
-                                      managed.map(({ id }) => id),
-                                      true
-                                    )
-                                  }
-                                >
-                                  {refreshing === 'all' ? <Spinner className="size-4" /> : <IconRefresh className="size-4" />}
-                                </Button>
+                <div className="min-w-0">
+                  <div className="border-border flex items-center justify-between gap-2 border-b px-3 py-2">
+                    <span className="text-sm font-medium">Подписки</span>
+                    {managed.length > 0 && (
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
+                              className="hover:bg-transparent! hover:text-blue-400"
+                              aria-label="Обновить все подписки"
+                              disabled={refreshing !== null}
+                              onClick={() =>
+                                void refreshManaged(
+                                  managed.map(({ id }) => id),
+                                  true
+                                )
                               }
-                            />
-                            <TooltipContent>Обновить все серверные подписки</TooltipContent>
-                          </Tooltip>
-                        )}
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {!rows.length && (
-                      <TableRow>
-                        <TableCell colSpan={7} className="text-muted-foreground py-8 text-center">
-                          Нет совпадений
-                        </TableCell>
-                      </TableRow>
+                            >
+                              {refreshing === 'all' ? <Spinner className="size-4" /> : <IconRefresh className="size-4" />}
+                            </Button>
+                          }
+                        />
+                        <TooltipContent>Обновить все серверные подписки</TooltipContent>
+                      </Tooltip>
                     )}
+                  </div>
+                  <ul className="divide-border divide-y">
+                    {!rows.length && <li className="text-muted-foreground py-8 text-center text-sm">Нет совпадений</li>}
                     {rows.map((row) => {
                       const expiresAt = row.usage?.expire ? row.usage.expire * 1000 : undefined
-
                       return (
-                        <TableRow key={row.key}>
-                          <TableCell>
-                            <div className="flex items-center gap-2 font-semibold">
-                              <span className="max-w-44 truncate" title={row.name}>
+                        <li key={row.key} className="flex min-w-0 flex-col gap-2 px-3 py-2.5">
+                          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                            <div className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold">
+                              <span className="truncate" title={row.name}>
                                 {row.name}
                               </span>
-                              <span className="bg-primary/10 text-chart-2 rounded-full px-2 text-xs">{row.nodes.length}</span>
+                              <span className="bg-primary/10 text-chart-2 shrink-0 rounded-full px-2 text-xs">{row.nodes.length}</span>
+                              <span className="shrink-0 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-500">HTTPS</span>
                             </div>
-                            {row.error && (
-                              <p className="text-destructive max-w-48 truncate text-xs" title={row.error}>
-                                {row.error}
-                              </p>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-500">HTTPS</span>
-                          </TableCell>
-                          <TableCell className="min-w-42 font-medium tabular-nums">
-                            {formatTraffic({
-                              Upload: row.usage?.upload ?? 0,
-                              Download: row.usage?.download ?? 0,
-                              Total: row.usage?.total ?? 0,
-                            })}
-                          </TableCell>
-                          <TableCell className={cn('tabular-nums', expiresAt && expiresAt < Date.now() && 'text-destructive')}>
-                            {dateLabel(expiresAt)}
-                          </TableCell>
-                          <TableCell className="tabular-nums">{dateLabel(row.updated)}</TableCell>
-                          <TableCell className="tabular-nums">{row.nextUpdate ? dateLabel(row.nextUpdate) : 'Выключено'}</TableCell>
-                          <TableCell>
                             <div className="flex items-center justify-end gap-0.5">
                               <Tooltip>
                                 <TooltipTrigger
@@ -453,12 +422,39 @@ export function XraySubscriptions({
                                 <TooltipContent>Удалить подписку</TooltipContent>
                               </Tooltip>
                             </div>
-                          </TableCell>
-                        </TableRow>
+                          </div>
+                          <dl className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 text-xs sm:grid-cols-4">
+                            <div>
+                              <dt className="text-muted-foreground">Трафик</dt>
+                              <dd className="wrap-anywhere tabular-nums">
+                                {formatTraffic({
+                                  Upload: row.usage?.upload ?? 0,
+                                  Download: row.usage?.download ?? 0,
+                                  Total: row.usage?.total ?? 0,
+                                })}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-muted-foreground">Истекает</dt>
+                              <dd className={cn('tabular-nums', expiresAt && expiresAt < Date.now() && 'text-destructive')}>
+                                {dateLabel(expiresAt)}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-muted-foreground">Обновлено</dt>
+                              <dd className="tabular-nums">{dateLabel(row.updated)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-muted-foreground">Следующее обновление</dt>
+                              <dd className="tabular-nums">{row.nextUpdate ? dateLabel(row.nextUpdate) : 'Выключено'}</dd>
+                            </div>
+                          </dl>
+                          {row.error && <p className="text-destructive text-xs wrap-anywhere">{row.error}</p>}
+                        </li>
                       )
                     })}
-                  </TableBody>
-                </Table>
+                  </ul>
+                </div>
               )}
             </div>
           </div>
