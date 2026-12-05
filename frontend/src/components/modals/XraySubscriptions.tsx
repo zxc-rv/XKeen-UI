@@ -55,6 +55,8 @@ export function XraySubscriptions({
   const managedRef = useRef<ManagedSubscription[]>([])
   const [managedEditing, setManagedEditing] = useState<ManagedSubscription | null>(null)
   const [refreshing, setRefreshing] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const deletingRef = useRef(false)
   useEffect(() => {
     let disposed = false
     let loading = false
@@ -128,15 +130,22 @@ export function XraySubscriptions({
   }
 
   async function removeManaged(id: string) {
+    if (deletingRef.current) return
+    deletingRef.current = true
+    setDeleting(id)
     try {
       const result = await apiCall<{ success: boolean; error?: string }>('DELETE', 'xray/subscriptions/' + id, {}, { timeoutMs: 60000 })
       if (!result.success) {
         showToast(result.error || 'Не удалось удалить подписку', 'error')
         return
       }
+      showToast('Подписка удалена', 'success')
       window.dispatchEvent(new Event(MANAGED_XRAY_SUBSCRIPTIONS_CHANGED))
     } catch {
       showToast('Не удалось удалить подписку', 'error')
+    } finally {
+      deletingRef.current = false
+      setDeleting(null)
     }
   }
 
@@ -413,9 +422,10 @@ export function XraySubscriptions({
                                       size="icon-xs"
                                       className="hover:text-destructive hover:bg-transparent!"
                                       aria-label="Удалить подписку"
+                                      disabled={deleting !== null}
                                       onClick={row.remove}
                                     >
-                                      <IconTrash className="size-4" />
+                                      {deleting === row.key ? <Spinner className="size-4" /> : <IconTrash className="size-4" />}
                                     </Button>
                                   }
                                 />
@@ -497,7 +507,7 @@ export function XraySubscriptions({
             <AlertDialogTitle>Удалить подписку из списка?</AlertDialogTitle>
             <AlertDialogDescription>
               {removing && 'id' in removing
-                ? 'Узлы подписки будут удалены из конфигурации. Если Xray запущен, он перезапустится.'
+                ? 'Узлы подписки будут удалены из конфигурации. При необходимости Xray будет перезапущен.'
                 : 'Импортированные узлы останутся в конфигурации.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
