@@ -130,6 +130,19 @@ pub fn subscription_identities(
     let mut assigned = BTreeSet::new();
     let mut result = BTreeMap::new();
     for (base, group) in groups {
+        // Service outbounds can repeat the same endpoint across JSON profiles.
+        // Their local tags, unlike proxy identities, identify those dependencies.
+        if group.iter().all(|(_, node)| is_service_outbound(node))
+            && (group.len() > 1 || group.iter().any(|(tag, _)| known_tags.contains_key(*tag)))
+        {
+            for (tag, _) in group {
+                if !assigned.insert(tag.to_owned()) {
+                    return Err("Подписка содержит неоднозначные дубликаты подключений");
+                }
+                result.insert(tag.to_owned(), tag.to_owned());
+            }
+            continue;
+        }
         let prefix = format!("{base}:");
         let previously_split = known_tags
             .range(prefix.clone()..)
@@ -199,25 +212,30 @@ pub fn migrate_split_identities(
     Ok(())
 }
 
+pub(crate) const OUTBOUND_REFERENCE_PATHS: &[&str] = &[
+    "/proxySettings/tag",
+    "/streamSettings/sockopt/dialerProxy",
+    "/streamSettings/xhttpSettings/extra/downloadSettings/sockopt/dialerProxy",
+    "/streamSettings/xhttpSettings/downloadSettings/sockopt/dialerProxy",
+];
+
+pub(crate) fn is_service_outbound(node: &Value) -> bool {
+    node["protocol"].as_str().is_some_and(|protocol| {
+        ["freedom", "dns", "blackhole", "loopback"]
+            .iter()
+            .any(|service| protocol.eq_ignore_ascii_case(service))
+    })
+}
+
 pub fn reconcile(
     mut downloaded: Vec<Value>, selection: Option<&BTreeSet<String>>, known_tags: &BTreeMap<String, String>,
-    reserved: &BTreeSet<String>, fingerprint: &str,
+    reserved: &BTreeSet<String>, fingerprint: &str, required_services: &BTreeSet<String>,
 ) -> Result<(Vec<Value>, BTreeMap<String, String>), &'static str> {
     if fingerprint != "inherit" && !FINGERPRINTS.contains(&fingerprint) {
         return Err("Неизвестный Fingerprint");
     }
     let provider_to_identity = subscription_identities(&downloaded, known_tags)?;
     let identities: BTreeSet<_> = provider_to_identity.values().collect();
-    let mut planned = BTreeMap::new();
-    let mut occupied = reserved.clone();
-    for (provider_tag, identity) in &provider_to_identity {
-        if let Some(tag) = known_tags.get(identity).or_else(|| known_tags.get(provider_tag)) {
-            if !occupied.insert(tag.clone()) {
-                return Err("Тег подписки конфликтует с существующим Outbound");
-            }
-            planned.insert(identity.clone(), tag.clone());
-        }
-    }
     if let Some(selected) = selection
         && selected
             .iter()
@@ -225,7 +243,60 @@ pub fn reconcile(
     {
         return Err("Ранее выбранные узлы не найдены; предыдущая конфигурация сохранена");
     }
-    for (provider_tag, identity) in &provider_to_identity {
+
+    // Only selected proxies are roots. Keep service outbounds when referenced
+    // by those proxies (including indirect references) or by existing user configs.
+    let by_tag: BTreeMap<_, _> = downloaded
+        .iter()
+        .filter_map(|node| node["tag"].as_str().map(|tag| (tag, node)))
+        .collect();
+    let mut available = BTreeSet::new();
+    for (&tag, node) in &by_tag {
+        if !is_service_outbound(node)
+            && selection.is_none_or(|selected| selected.contains(&provider_to_identity[tag]) || selected.contains(tag))
+        {
+            available.insert(tag.to_owned());
+        }
+    }
+    if available.is_empty() {
+        return Err("После выбора узлов подписка не содержит подключений; предыдущая конфигурация сохранена");
+    }
+    for (&tag, node) in &by_tag {
+        if is_service_outbound(node)
+            && known_tags
+                .get(&provider_to_identity[tag])
+                .or_else(|| known_tags.get(tag))
+                .is_some_and(|installed| required_services.contains(installed))
+        {
+            available.insert(tag.to_owned());
+        }
+    }
+    let mut pending: Vec<_> = available.iter().cloned().collect();
+    while let Some(tag) = pending.pop() {
+        if let Some(node) = by_tag.get(tag.as_str()) {
+            for path in OUTBOUND_REFERENCE_PATHS {
+                if let Some(reference) = node.pointer(path).and_then(Value::as_str)
+                    && by_tag.get(reference).is_some_and(|dependency| is_service_outbound(dependency))
+                    && available.insert(reference.to_owned())
+                {
+                    pending.push(reference.to_owned());
+                }
+            }
+        }
+    }
+    let keep_tag =
+        |tag: &str| !by_tag.get(tag).is_some_and(|node| is_service_outbound(node)) || available.contains(tag);
+    let mut planned = BTreeMap::new();
+    let mut occupied = reserved.clone();
+    for (provider_tag, identity) in provider_to_identity.iter().filter(|(tag, _)| keep_tag(tag)) {
+        if let Some(tag) = known_tags.get(identity).or_else(|| known_tags.get(provider_tag)) {
+            if !occupied.insert(tag.clone()) {
+                return Err("Тег подписки конфликтует с существующим Outbound");
+            }
+            planned.insert(identity.clone(), tag.clone());
+        }
+    }
+    for (provider_tag, identity) in provider_to_identity.iter().filter(|(tag, _)| keep_tag(tag)) {
         if planned.contains_key(identity) {
             continue;
         }
@@ -237,22 +308,7 @@ pub fn reconcile(
         }
         planned.insert(identity.clone(), tag);
     }
-    downloaded.retain(|node| {
-        selection.is_none_or(|selected| {
-            node["tag"].as_str().is_some_and(|tag| {
-                provider_to_identity
-                    .get(tag)
-                    .is_some_and(|identity| selected.contains(identity) || selected.contains(tag))
-            })
-        })
-    });
-    if downloaded.is_empty() {
-        return Err("После выбора узлов подписка не содержит подключений; предыдущая конфигурация сохранена");
-    }
-    let available: BTreeSet<_> = downloaded
-        .iter()
-        .filter_map(|node| node["tag"].as_str().map(str::to_owned))
-        .collect();
+    downloaded.retain(|node| node["tag"].as_str().is_some_and(|tag| available.contains(tag)));
     let mut provider_to_tag = BTreeMap::new();
     for (provider_tag, identity) in &provider_to_identity {
         if let Some(tag) = planned.get(identity) {
@@ -265,11 +321,7 @@ pub fn reconcile(
             .get(old)
             .ok_or("Не удалось определить узел подписки")?;
         node["tag"] = planned[identity].clone().into();
-        for pointer in [
-            "/proxySettings/tag",
-            "/streamSettings/sockopt/dialerProxy",
-            "/streamSettings/xhttpSettings/extra/downloadSettings/sockopt/dialerProxy",
-        ] {
+        for pointer in OUTBOUND_REFERENCE_PATHS {
             if let Some(reference) = node.pointer_mut(pointer) {
                 let name = reference.as_str().ok_or("Некорректная ссылка на Outbound")?;
                 if available.contains(name) {
@@ -278,7 +330,7 @@ pub fn reconcile(
                         .ok_or("Не удалось сопоставить зависимый Outbound")?
                         .clone()
                         .into();
-                } else if provider_to_tag.contains_key(name) || !reserved.contains(name) {
+                } else if provider_to_identity.contains_key(name) || !reserved.contains(name) {
                     return Err("Зависимый Outbound отсутствует среди выбранных узлов или в конфигурации");
                 }
             }
@@ -327,12 +379,84 @@ mod tests {
         ];
         let reserved = BTreeSet::from(["relay".to_owned()]);
         let known = BTreeMap::from([("proxy".to_owned(), "proxy-original".to_owned())]);
-        let (updated, _) = reconcile(nodes.clone(), None, &known, &reserved, "firefox").unwrap();
+        let (updated, _) = reconcile(nodes.clone(), None, &known, &reserved, "firefox", &BTreeSet::new()).unwrap();
         assert_eq!(updated[0]["tag"], "proxy-original");
         assert_eq!(updated[0]["proxySettings"]["tag"], "relay-2");
         assert_eq!(updated[0]["streamSettings"]["tlsSettings"]["fingerprint"], "firefox");
         let selected = BTreeSet::from(["proxy".to_owned()]);
-        assert!(reconcile(nodes, Some(&selected), &known, &reserved, "inherit").is_err());
+        let (manual, _) = reconcile(nodes, Some(&selected), &known, &reserved, "inherit", &BTreeSet::new()).unwrap();
+        assert_eq!(manual.len(), 2);
+        assert_eq!(manual[0]["proxySettings"]["tag"], "relay-2");
+    }
+
+    #[test]
+    fn removes_unused_service_outbounds_from_large_json_subscriptions() {
+        let mut nodes = Vec::new();
+        for index in 0..50 {
+            nodes.extend([
+                json!({"tag": format!("proxy{index}"), "protocol": "vless"}),
+                json!({"tag": format!("DIRECT-{index}"), "protocol": "freedom"}),
+                json!({"tag": format!("DNS-{index}"), "protocol": "dns", "settings": {
+                    "address":"1.1.1.1", "port":53
+                }}),
+                json!({"tag": format!("REJECT-{index}"), "protocol": "blackhole"}),
+            ]);
+        }
+        let (updated, tags) = reconcile(
+            nodes,
+            None,
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+            "inherit",
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert_eq!(updated.len(), 50);
+        assert_eq!(tags.len(), 50);
+        assert!(updated.iter().all(|node| !is_service_outbound(node)));
+    }
+
+    #[test]
+    fn keeps_only_required_services_and_preserves_manual_proxy_selection() {
+        let nodes = vec![
+            json!({"tag":"proxy","protocol":"vless","streamSettings":{"xhttpSettings":{
+                "downloadSettings":{"sockopt":{"dialerProxy":"relay"}}
+            }}}),
+            json!({"tag":"relay","protocol":"freedom","proxySettings":{"tag":"dns"}}),
+            json!({"tag":"dns","protocol":"dns"}),
+            json!({"tag":"external-service","protocol":"blackhole"}),
+            json!({"tag":"unused","protocol":"loopback"}),
+            json!({"tag":"not-selected","protocol":"trojan"}),
+        ];
+        let selection = BTreeSet::from(["proxy".to_owned(), "unused".to_owned()]);
+        let known = BTreeMap::from([("external-service".to_owned(), "installed-service".to_owned())]);
+        let required = BTreeSet::from(["installed-service".to_owned()]);
+        let reserved = BTreeSet::from(["relay".to_owned()]);
+        let (updated, tags) = reconcile(nodes, Some(&selection), &known, &reserved, "inherit", &required).unwrap();
+        assert_eq!(updated.len(), 4);
+        assert_eq!(
+            updated[0]["streamSettings"]["xhttpSettings"]["downloadSettings"]["sockopt"]["dialerProxy"],
+            "relay-2"
+        );
+        assert_eq!(updated[1]["proxySettings"]["tag"], "dns");
+        assert_eq!(updated[3]["tag"], "installed-service");
+        assert!(!tags.contains_key("unused"));
+        assert!(!updated.iter().any(|node| node["tag"] == "not-selected"));
+    }
+
+    #[test]
+    fn refuses_service_only_subscription() {
+        assert!(
+            reconcile(
+                vec![json!({"tag":"direct","protocol":"freedom"})],
+                None,
+                &BTreeMap::new(),
+                &BTreeSet::new(),
+                "inherit",
+                &BTreeSet::new(),
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -340,7 +464,7 @@ mod tests {
         let nodes = vec![json!({"tag":"node-1","protocol":"vless"})];
         let selected = BTreeSet::from(["removed-node".to_owned()]);
 
-        let error = reconcile(nodes, Some(&selected), &BTreeMap::new(), &BTreeSet::new(), "inherit").unwrap_err();
+        let error = reconcile(nodes, Some(&selected), &BTreeMap::new(), &BTreeSet::new(), "inherit", &BTreeSet::new()).unwrap_err();
 
         assert!(error.contains("предыдущая конфигурация сохранена"));
     }
@@ -365,6 +489,7 @@ mod tests {
             &BTreeMap::new(),
             &BTreeSet::new(),
             "inherit",
+            &BTreeSet::new(),
         )
         .unwrap();
         let (all, _) = reconcile(
@@ -373,6 +498,7 @@ mod tests {
             &BTreeMap::new(),
             &BTreeSet::new(),
             "inherit",
+            &BTreeSet::new(),
         )
         .unwrap();
 
@@ -432,6 +558,7 @@ mod tests {
             &BTreeMap::new(),
             &BTreeSet::new(),
             "inherit",
+            &BTreeSet::new(),
         )
         .unwrap();
         assert_eq!(reconciled.len(), 2);
@@ -444,7 +571,8 @@ mod tests {
                 None,
                 &BTreeMap::new(),
                 &BTreeSet::new(),
-                "inherit"
+                "inherit",
+                &BTreeSet::new(),
             )
             .is_err()
         );
@@ -477,23 +605,24 @@ mod tests {
             &legacy_tags,
             &BTreeSet::new(),
             "inherit",
+            &BTreeSet::new(),
         )
         .unwrap();
         assert_eq!(migrated.len(), 1);
         assert_eq!(migrated[0]["tag"], "installed-tcp");
         assert_eq!(migrated[0]["streamSettings"]["network"], "tcp");
-        let (nodes, tags) = reconcile(pair.to_vec(), None, &BTreeMap::new(), &BTreeSet::new(), "inherit").unwrap();
+        let (nodes, tags) = reconcile(pair.to_vec(), None, &BTreeMap::new(), &BTreeSet::new(), "inherit", &BTreeSet::new()).unwrap();
         assert_eq!(nodes.len(), 2);
         assert_eq!(tags.len(), 2);
         let ids = subscription_identities(&pair, &BTreeMap::new()).unwrap();
         let selection = BTreeSet::from([ids["xhttp"].clone()]);
         xhttp["tag"] = "renamed".into();
         for update in [vec![xhttp.clone(), tcp.clone()], vec![xhttp]] {
-            let (nodes, _) = reconcile(update, Some(&selection), &tags, &BTreeSet::new(), "inherit").unwrap();
+            let (nodes, _) = reconcile(update, Some(&selection), &tags, &BTreeSet::new(), "inherit", &BTreeSet::new()).unwrap();
             assert_eq!(nodes.len(), 1);
             assert_eq!(nodes[0]["tag"], "xhttp");
         }
-        assert!(reconcile(vec![tcp], Some(&selection), &tags, &BTreeSet::new(), "inherit").is_err());
+        assert!(reconcile(vec![tcp], Some(&selection), &tags, &BTreeSet::new(), "inherit", &BTreeSet::new()).is_err());
     }
 
     #[test]
@@ -514,7 +643,7 @@ mod tests {
         let known = BTreeMap::from([(identity.clone(), "user-stable-tag".to_owned())]);
         let selection = BTreeSet::from([identity.clone()]);
 
-        let (updated, tags) = reconcile(vec![renamed], Some(&selection), &known, &BTreeSet::new(), "inherit").unwrap();
+        let (updated, tags) = reconcile(vec![renamed], Some(&selection), &known, &BTreeSet::new(), "inherit", &BTreeSet::new()).unwrap();
 
         assert_eq!(updated[0]["tag"], "user-stable-tag");
         assert_eq!(tags.get(&identity).map(String::as_str), Some("user-stable-tag"));

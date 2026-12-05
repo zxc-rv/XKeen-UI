@@ -285,11 +285,18 @@ pub async fn post_config(State(state): State<AppState>, Json(req): Json<ConfigRe
 
 pub async fn delete_config(State(state): State<AppState>, Json(req): Json<DeleteReq>) -> impl IntoResponse {
     let _writer = CONFIG_WRITER.lock().await;
-    if is_managed_xray_subscription_file(&req.file) {
-        return api_error("Удалите подписку через раздел подписок Xray");
-    }
     if let Err(e) = check_access(&req.file, &state) {
         return api_error(e);
+    }
+    #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
+    if is_managed_xray_subscription_file(&req.file) {
+        // Subscription operations acquire UPDATE before CONFIG_WRITER.
+        // Release this guard before delegating to the normal removal transaction.
+        drop(_writer);
+        return match crate::xray_managed_subscriptions::remove_by_config(Path::new(&req.file)).await {
+            Ok(_) => api_ok(),
+            Err(error) => api_error(error),
+        };
     }
     if fs::remove_file(&req.file).is_err() {
         return api_error("Delete error");

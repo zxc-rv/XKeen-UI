@@ -1,3 +1,4 @@
+import { MANAGED_XRAY_SUBSCRIPTIONS_CHANGED } from '@/lib/xray-subscription-config'
 import { findMihomoErrorLocation } from './editor/validation'
 import { Button } from '@/components/ui/button'
 import {
@@ -340,6 +341,9 @@ function ConfigTab({
     if (result.success) {
       showToast(req.msg)
       await onRefreshConfigs()
+      if (req.method === 'DELETE' && !isCoreMihomo) {
+        window.dispatchEvent(new Event(MANAGED_XRAY_SUBSCRIPTIONS_CHANGED))
+      }
       closeDialog()
     } else {
       showToast(`Ошибка: ${result.error}`, 'error')

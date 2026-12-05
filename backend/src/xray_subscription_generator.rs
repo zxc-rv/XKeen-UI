@@ -148,12 +148,7 @@ fn parse_inner(body: &str) -> Result<Vec<serde_json::Value>, &'static str> {
                     let remarks = value["remarks"].as_str().map(str::trim).filter(|name| !name.is_empty());
                     for node in nodes {
                         let tag = node["tag"].as_str().ok_or(invalid)?;
-                        let service = node["protocol"].as_str().is_some_and(|protocol| {
-                            matches!(
-                                protocol.to_ascii_lowercase().as_str(),
-                                "freedom" | "dns" | "blackhole" | "loopback"
-                            )
-                        });
+                        let service = crate::xray_subscription_nodes::is_service_outbound(node);
                         let base = if service {
                             tag.to_owned()
                         } else {
@@ -177,12 +172,7 @@ fn parse_inner(body: &str) -> Result<Vec<serde_json::Value>, &'static str> {
                         let mut node = node.clone();
                         let tag = node["tag"].as_str().ok_or(invalid)?;
                         node["tag"] = Value::String(renamed[tag].clone());
-                        for path in [
-                            "/proxySettings/tag",
-                            "/streamSettings/sockopt/dialerProxy",
-                            "/streamSettings/xhttpSettings/extra/downloadSettings/sockopt/dialerProxy",
-                            "/streamSettings/xhttpSettings/downloadSettings/sockopt/dialerProxy",
-                        ] {
+                        for path in crate::xray_subscription_nodes::OUTBOUND_REFERENCE_PATHS {
                             if let Some(reference) = node.pointer_mut(path)
                                 && let Some(replacement) = reference.as_str().and_then(|tag| renamed.get(tag))
                             {

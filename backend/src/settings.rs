@@ -19,7 +19,11 @@ pub async fn patch_settings(State(state): State<AppState>, Json(patch): Json<ser
 
     let patch_sets_tz = patch.get("log").and_then(|l| l.get("timezone")).is_some();
 
+    let patch_sets_hidden_files = patch.pointer("/ui/hidden_files").is_some();
     json_merge(&mut file_json, patch);
+    if patch_sets_hidden_files {
+        file_json["ui"]["xray_api_visibility_set"] = true.into();
+    }
 
     if let serde_json::Value::Object(ref mut map) = file_json
         && let Some(legacy) = map.remove("timezoneOffset")

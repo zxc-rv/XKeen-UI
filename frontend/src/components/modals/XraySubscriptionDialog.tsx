@@ -10,6 +10,7 @@ import {
   parseXraySubscriptionResponse,
   applyXraySubscriptionFingerprint,
   isSubscriptionProxy,
+  selectSubscriptionOutbounds,
   MANAGED_XRAY_SUBSCRIPTIONS_CHANGED,
   type ManagedSubscription,
   planXraySubscription,
@@ -140,7 +141,7 @@ export function XraySubscriptionDialog({
     managedRecord?.settings.selection === null || managedRecord?.settings.selection === undefined ? 'all' : 'manual'
   )
   const previewNodes = subscriptionPreview?.nodes.map((node) => applyXraySubscriptionFingerprint(node, fingerprint)) ?? []
-  const selectedNodes = previewNodes.filter((node) => !excludedTags.has(node.tag))
+  const selectedNodes = selectSubscriptionOutbounds(previewNodes, excludedTags)
   const visibleNodes = previewNodes.filter(isSubscriptionProxy)
   const visibleSelectedCount = visibleNodes.filter((node) => !excludedTags.has(node.tag)).length
 
@@ -317,7 +318,9 @@ export function XraySubscriptionDialog({
   const metadataChanged = Boolean(
     savedSettings && (name.trim() !== savedSettings.name.trim() || intervalSeconds !== (savedSettings.interval_seconds ?? 0))
   )
-  const selectedIdentities = selectedNodes.map((node) => subscriptionPreview?.identities?.get(node.tag) ?? node.tag)
+  const selectedIdentities = selectedNodes
+    .filter(isSubscriptionProxy)
+    .map((node) => subscriptionPreview?.identities?.get(node.tag) ?? node.tag)
   const selection = selectionMode === 'all' ? null : selectedIdentities
   const previousSelection = savedSettings?.selection ?? null
   const selectionChanged =
