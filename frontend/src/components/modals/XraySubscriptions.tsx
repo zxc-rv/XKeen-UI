@@ -36,10 +36,14 @@ function dateLabel(ms?: number) {
 }
 
 export function XraySubscriptions({
+  open,
   onClose,
+  onAdd,
   onImport,
 }: {
+  open: boolean
   onClose: () => void
+  onAdd: () => void
   onImport: (file: string, expected: Record<string, any>[], nodes: Record<string, any>[]) => boolean
 }) {
   const {
@@ -224,8 +228,6 @@ export function XraySubscriptions({
         key={managedEditing.id}
         managedRecord={managedEditing}
         initialUrl={managedEditing.settings.url}
-        targetFiles={[]}
-        onTargetChange={() => {}}
         outbounds={[]}
         onClose={() => setManagedEditing(null)}
         onImport={() => false}
@@ -239,8 +241,6 @@ export function XraySubscriptions({
         key={JSON.stringify(editing)}
         initialUrl={editing.url}
         subscriptionFile={editing.file}
-        targetFiles={[editing.file]}
-        onTargetChange={() => {}}
         outbounds={outbounds}
         onClose={() => setEditing(null)}
         onImport={(expected, nodes) => onImport(editing.file, expected, nodes)}
@@ -251,7 +251,7 @@ export function XraySubscriptions({
   return (
     <>
       <Dialog
-        open
+        open={open}
         onOpenChange={(open) => {
           if (!open) onClose()
         }}
@@ -301,8 +301,11 @@ export function XraySubscriptions({
                 <Empty className="min-h-48 border-none">
                   <EmptyHeader>
                     <EmptyTitle className="text-base tracking-normal">Нет добавленных подписок</EmptyTitle>
-                    <EmptyDescription>Импортируйте HTTPS-ссылку через «Утилиты» → «Добавить подключение».</EmptyDescription>
+                    <EmptyDescription>Добавьте подписку по HTTPS-ссылке.</EmptyDescription>
                   </EmptyHeader>
+                  <Button variant="outline" onClick={onAdd}>
+                    Добавить подписку
+                  </Button>
                 </Empty>
               ) : (
                 <Table className="min-w-[590px] text-[13px]! [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4">

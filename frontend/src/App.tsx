@@ -139,6 +139,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const guiOutbounds = useSettings((s) => s.guiOutbounds)
   const activeCore = useCurrentCore()
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false)
+  const mountSubscriptions = useLazyMount(subscriptionsOpen)
   const [activePanel, setActivePanel] = useState<PanelTab>('selectors')
   const editorRef = useRef<CodeMirrorRef | null>(null)
   const configActionsRef = useRef<{ switchTab: (index: number) => void; getActiveIndex: () => number }>({
@@ -720,8 +721,16 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
         </div>
       </main>
       <Toaster />
-      {activeCore === 'xray' && subscriptionsOpen && (
-        <XraySubscriptions onClose={() => setSubscriptionsOpen(false)} onImport={importXraySubscription} />
+      {activeCore === 'xray' && mountSubscriptions && (
+        <XraySubscriptions
+          open={subscriptionsOpen}
+          onAdd={() => {
+            setSubscriptionsOpen(false)
+            openModal('showImportModal')
+          }}
+          onClose={() => setSubscriptionsOpen(false)}
+          onImport={importXraySubscription}
+        />
       )}
       <ModalManager
         onSwitchCore={switchCore}

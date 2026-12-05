@@ -1,41 +1,33 @@
-import { InputGroup, InputGroupInput } from '@/components/ui/input-group'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 
 export function SubscriptionInterval({
   seconds,
   onChange,
   disabled,
-  compact,
 }: {
   seconds: number
   onChange: (seconds: number) => void
   disabled?: boolean
-  compact?: boolean
 }) {
   return (
-    <InputGroup className={compact ? 'h-8' : undefined}>
+    <InputGroup className="h-8">
       <InputGroupInput
+        id="xray-subscription-interval"
         type="text"
-        min={0}
-        max={2592000}
-        step={1}
         inputMode="numeric"
-        aria-label="Интервал автообновления в секундах"
-        value={seconds}
+        aria-label="Интервал автообновления в часах"
+        value={Number((seconds / 3600).toFixed(3))}
         disabled={disabled}
         onChange={(event) => {
-          const value = Number(event.target.value)
-          if (Number.isFinite(value)) onChange(Math.max(0, Math.min(2592000, Math.trunc(value))))
+          if (!/^\d*$/.test(event.target.value)) return
+          const hours = Number(event.target.value)
+          onChange(Math.min(720, hours) * 3600)
         }}
-        onBlur={(event) => {
-          const value = Number(event.currentTarget.value)
-          if (value > 0 && value < 60) onChange(60)
-        }}
-        className={
-          compact
-            ? '[appearance:textfield] text-xs [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
-            : '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
-        }
+        className="text-xs"
       />
+      <InputGroupAddon align="inline-end" className="text-xs">
+        ч
+      </InputGroupAddon>
     </InputGroup>
   )
 }

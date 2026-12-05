@@ -138,14 +138,37 @@ fn parse_inner(body: &str) -> Result<Vec<serde_json::Value>, &'static str> {
                             return Err("В одном конфиге JSON повторяются теги Outbound");
                         }
                     }
-                    for tag in local_tags {
-                        if !merged_tags.insert(tag.to_owned()) {
-                            return Err(
-                                "У отдельных конфигов JSON совпадают теги Outbound; импортируйте их по отдельности",
-                            );
+                    let mut renamed = std::collections::BTreeMap::new();
+                    for tag in &local_tags {
+                        let mut candidate = (*tag).to_owned();
+                        let mut suffix = 2;
+                        while merged_tags.contains(&candidate)
+                            || (candidate != *tag && local_tags.contains(candidate.as_str()))
+                        {
+                            candidate = format!("{tag}-{suffix}");
+                            suffix += 1;
                         }
+                        merged_tags.insert(candidate.clone());
+                        renamed.insert(*tag, candidate);
                     }
-                    outbounds.extend(nodes.iter().cloned());
+                    for node in nodes {
+                        let mut node = node.clone();
+                        let tag = node["tag"].as_str().ok_or(invalid)?;
+                        node["tag"] = Value::String(renamed[tag].clone());
+                        for path in [
+                            "/proxySettings/tag",
+                            "/streamSettings/sockopt/dialerProxy",
+                            "/streamSettings/xhttpSettings/extra/downloadSettings/sockopt/dialerProxy",
+                            "/streamSettings/xhttpSettings/downloadSettings/sockopt/dialerProxy",
+                        ] {
+                            if let Some(reference) = node.pointer_mut(path)
+                                && let Some(replacement) = reference.as_str().and_then(|tag| renamed.get(tag))
+                            {
+                                *reference = Value::String(replacement.clone());
+                            }
+                        }
+                        outbounds.push(node);
+                    }
                     if outbounds.len() > 1000 {
                         return Err(invalid);
                     }
@@ -393,16 +416,21 @@ mod tests {
     }
 
     #[test]
-    fn reports_tag_collisions_between_independent_configs() {
+    fn keeps_references_local_when_independent_configs_share_tags() {
         let config = json!({"outbounds":[
             {"tag":"proxy","protocol":"vless","proxySettings":{"tag":"direct"}},
             {"tag":"direct","protocol":"freedom"},
             {"tag":"block","protocol":"blackhole"}
         ]});
         let body = json!([config, config]).to_string();
-        let message = "У отдельных конфигов JSON совпадают теги Outbound; импортируйте их по отдельности";
-        assert_eq!(parse_inner(&body).unwrap_err(), message);
-        assert_eq!(parse_inner(&STANDARD.encode(body)).unwrap_err(), message);
+        for input in [body.clone(), STANDARD.encode(body)] {
+            let nodes = parse_inner(&input).unwrap();
+            assert_eq!(nodes.len(), 6);
+            assert_eq!(nodes[0]["proxySettings"]["tag"], "direct");
+            assert_eq!(nodes[3]["tag"], "proxy-2");
+            assert_eq!(nodes[3]["proxySettings"]["tag"], "direct-2");
+            assert_eq!(nodes[4]["tag"], "direct-2");
+        }
     }
 
     #[test]
