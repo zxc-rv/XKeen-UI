@@ -6,6 +6,8 @@ use tokio::io::AsyncWriteExt;
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Journal {
+    #[serde(default)]
+    pub config_name: Option<String>,
     pub previous_config: Option<String>,
     pub previous_metadata: Option<String>,
     pub was_running: bool,
@@ -66,6 +68,11 @@ impl SubscriptionFiles {
             return Err(io::Error::other("Предыдущее обновление требует восстановления"));
         }
         let journal = Journal {
+            config_name: self
+                .config
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_owned),
             previous_config: read_optional(&self.config).await?,
             previous_metadata: read_optional(&self.metadata).await?,
             was_running,

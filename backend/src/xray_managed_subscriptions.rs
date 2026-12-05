@@ -42,6 +42,8 @@ struct Settings {
 #[derive(Clone, Deserialize, Serialize)]
 struct Saved {
     id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    config_name: Option<String>,
     settings: Settings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     creation_preview_id: Option<String>,
@@ -64,12 +66,52 @@ fn files(id: &str) -> SubscriptionFiles {
     files_in(Path::new(XRAY_CONF_DIR), Path::new(STORE), id)
 }
 
+fn valid_config_name(name: &str) -> bool {
+    name == "04_subscription_tail.json"
+        || name
+            .strip_prefix("04_subscription_")
+            .and_then(|name| name.strip_suffix("_tail.json"))
+            .is_some_and(|number| !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
 fn files_in(config_dir: &Path, store: &Path, id: &str) -> SubscriptionFiles {
+    let metadata = store.join(format!("{id}.json"));
+    let journal = store.join(format!("{id}.journal"));
+    let name = std::fs::read_to_string(&journal)
+        .ok()
+        .and_then(|data| serde_json::from_str::<crate::xray_subscription_transaction::Journal>(&data).ok())
+        .and_then(|record| record.config_name)
+        .or_else(|| {
+            std::fs::read_to_string(&metadata)
+                .ok()
+                .and_then(|data| serde_json::from_str::<Saved>(&data).ok())
+                .filter(|record| record.id == id)
+                .and_then(|record| record.config_name)
+        })
+        .filter(|name| valid_config_name(name));
     SubscriptionFiles {
-        config: config_dir.join(format!("04_outbounds_{id}_tail.json")),
-        metadata: store.join(format!("{id}.json")),
-        journal: store.join(format!("{id}.journal")),
+        config: config_dir.join(name.unwrap_or_else(|| format!("04_outbounds_{id}_tail.json"))),
+        metadata,
+        journal,
     }
+}
+
+pub(crate) fn owns_config(file: &Path) -> bool {
+    owned_configs(Path::new(STORE), Path::new(XRAY_CONF_DIR)).contains(file)
+}
+
+fn owned_configs(store: &Path, config_dir: &Path) -> BTreeSet<std::path::PathBuf> {
+    std::fs::read_dir(store)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| matches!(path.extension().and_then(|v| v.to_str()), Some("json" | "journal")))
+        .filter_map(|path| {
+            let id = path.file_stem()?.to_str()?;
+            valid_id(id).then(|| files_in(config_dir, store, id).config)
+        })
+        .collect()
 }
 
 fn now() -> i64 {
@@ -305,6 +347,7 @@ async fn add(Json(mut settings): Json<Settings>) -> Json<Value> {
     let id = uuid::Uuid::new_v4().simple().to_string();
     let saved = Saved {
         id,
+        config_name: None,
         settings,
         creation_preview_id: Some(preview_id),
         creation_request_hash: Some(request_hash),
@@ -340,6 +383,10 @@ async fn edit(RoutePath(id): RoutePath<String>, Json(request): Json<EditRequest>
             clear_preview_revision(&mut settings);
             if saved.settings.interval_seconds != settings.interval_seconds {
                 saved.next_update = next_update(settings.interval_seconds);
+            }
+            if saved.settings.interval_seconds == 0 && settings.interval_seconds > 0 {
+                let _writer = CONFIG_WRITER.lock().await;
+                ensure_subscription_api().await?;
             }
             saved.settings = settings;
             write_atomic(
@@ -530,7 +577,7 @@ fn should_log_recovery_error(last_error: &mut Option<String>, current_error: &st
     }
 }
 
-async fn update(saved: Saved, retry_seconds: &mut i64) -> Result<Saved, String> {
+async fn update(mut saved: Saved, retry_seconds: &mut i64) -> Result<Saved, String> {
     validate_settings(&saved.settings)?;
     let response = if let Some(id) = &saved.settings.preview_revision {
         load_preview(
@@ -544,7 +591,31 @@ async fn update(saved: Saved, retry_seconds: &mut i64) -> Result<Saved, String> 
     };
     let preview_id = saved.settings.preview_revision.clone();
     let writer = CONFIG_WRITER.lock().await;
-    let paths = files(&saved.id);
+    let mut paths = files(&saved.id);
+    if saved.creation_preview_id.is_some() && saved.last_success.is_none() && saved.config_name.is_none() {
+        let config_dir = Path::new(XRAY_CONF_DIR);
+        let occupied = owned_configs(Path::new(STORE), config_dir);
+        for index in 0..10000 {
+            let name = if index == 0 {
+                "04_subscription_tail.json".to_owned()
+            } else {
+                format!("04_subscription_{index}_tail.json")
+            };
+            let candidate = config_dir.join(&name);
+            if !occupied.contains(&candidate)
+                && !fs::try_exists(&candidate)
+                    .await
+                    .map_err(|_| "Не удалось проверить имя файла подписки")?
+            {
+                paths.config = candidate;
+                saved.config_name = Some(name);
+                break;
+            }
+        }
+        if saved.config_name.is_none() {
+            return Err("Не удалось подобрать имя файла подписки".into());
+        }
+    }
     let result = apply_downloaded(
         saved,
         response,
@@ -627,6 +698,145 @@ async fn restart_xray_verified() -> Result<(), String> {
         return Err("Xray завершился после перезапуска".into());
     }
     Ok(())
+}
+
+const SUBSCRIPTION_API: &str = "127.0.0.1:10085";
+
+async fn subscription_api(args: &[&str]) -> Result<String, String> {
+    let output = tokio::time::timeout(
+        std::time::Duration::from_secs(8),
+        tokio::process::Command::new("xray")
+            .arg("api")
+            .arg(args[0])
+            .arg(format!("--server={SUBSCRIPTION_API}"))
+            .args(&args[1..])
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .map_err(|_| "Истекло время ожидания Xray API")?
+    .map_err(|_| "Не удалось запустить клиент Xray API")?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    if !output.status.success() || !output.stderr.is_empty() || stdout.to_ascii_lowercase().contains("failed") {
+        return Err("Xray API отклонил изменение".into());
+    }
+    Ok(stdout.into_owned())
+}
+
+async fn ensure_subscription_api() -> Result<bool, String> {
+    let dir = Path::new(XRAY_CONF_DIR);
+    let path = dir.join("00_api.json");
+    let mut files = crate::configs::read_xray_validation_files(dir, Path::new("")).await?;
+    // Preserve user-provided API configuration, even when it lives in a different file.
+    for file in &files {
+        let config = parse_xray_json(&file.content).map_err(|_| "Не удалось прочитать конфигурацию Xray API")?;
+        if let Some(api) = config.get("api") {
+            return Ok(api["listen"].as_str() == Some(SUBSCRIPTION_API)
+                && api["services"]
+                    .as_array()
+                    .is_some_and(|services| services.iter().any(|name| name == "HandlerService")));
+        }
+    }
+    if fs::try_exists(&path)
+        .await
+        .map_err(|_| "Не удалось проверить файл Xray API")?
+    {
+        return Ok(false);
+    }
+    let content =
+        json!({"api":{"tag":"xkeen-subscriptions-api","listen":SUBSCRIPTION_API,"services":["HandlerService"]}})
+            .to_string();
+    files.push(ConfigReq {
+        file: path.to_string_lossy().into_owned(),
+        content: content.clone(),
+    });
+    validate_core(&files).await?;
+    write_atomic(&path, &content)
+        .await
+        .map_err(|_| "Не удалось создать 00_api.json")?;
+    if !get_main_xray_pids().is_empty() && restart_xray_verified().await.is_err() {
+        remove_if_present(&path)
+            .await
+            .map_err(|_| "Не удалось откатить 00_api.json")?;
+        restart_xray_verified().await?;
+        return Err("Не удалось запустить Xray API".into());
+    }
+    Ok(true)
+}
+
+async fn runtime_outbound_tags() -> Result<BTreeSet<String>, String> {
+    let output = subscription_api(&["lso"]).await?;
+    let document: Value = serde_json::from_str(&output).map_err(|_| "Некорректный ответ Xray API")?;
+    document["outbounds"]
+        .as_array()
+        .ok_or_else(|| "Xray API не вернул Outbounds".to_owned())?
+        .iter()
+        .map(|node| {
+            node["tag"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| "Xray API не вернул тег".to_owned())
+        })
+        .collect()
+}
+
+async fn update_runtime_outbounds(previous: &[Value], current: &[Value], temporary: &Path) -> Result<(), String> {
+    let mut old = BTreeMap::new();
+    let mut new = BTreeMap::new();
+    for node in previous {
+        old.insert(node["tag"].as_str().ok_or("Нет тега прежнего Outbound")?, node);
+    }
+    for node in current {
+        new.insert(node["tag"].as_str().ok_or("Нет тега нового Outbound")?, node);
+    }
+    let removed: Vec<_> = old
+        .iter()
+        .filter(|(tag, node)| new.get(*tag) != Some(*node))
+        .map(|(tag, _)| *tag)
+        .collect();
+    let added: Vec<_> = new
+        .iter()
+        .filter(|(tag, node)| old.get(*tag) != Some(*node))
+        .map(|(_, node)| *node)
+        .collect();
+    if removed.is_empty() && added.is_empty() {
+        return Ok(());
+    }
+    let mut expected = runtime_outbound_tags().await?;
+    if old.keys().any(|tag| !expected.contains(*tag))
+        || new.keys().any(|tag| !old.contains_key(tag) && expected.contains(*tag))
+    {
+        return Err("Outbounds работающего Xray отличаются от сохранённой конфигурации".into());
+    }
+    for tag in old.keys() {
+        expected.remove(*tag);
+    }
+    expected.extend(new.keys().map(|tag| (*tag).to_owned()));
+    let temporary_path = temporary.to_str().ok_or("Некорректный путь временного файла Xray")?;
+    if !added.is_empty() {
+        write_atomic(temporary, &json!({"outbounds": added}).to_string())
+            .await
+            .map_err(|_| "Не удалось записать изменения Xray API")?;
+    }
+    let result = async {
+        if !removed.is_empty() {
+            let mut args = vec!["rmo"];
+            args.extend(removed);
+            subscription_api(&args).await?;
+        }
+        if !added.is_empty() {
+            subscription_api(&["ado", temporary_path]).await?;
+        }
+        if runtime_outbound_tags().await? != expected {
+            return Err("Xray API вернул неожиданный список Outbounds".into());
+        }
+        Ok(())
+    }
+    .await;
+    remove_if_present(temporary)
+        .await
+        .map_err(|_| "Не удалось удалить временный файл Xray API")?;
+    result
 }
 
 async fn download_saved(saved: &Saved, retry_seconds: &mut i64) -> Result<Value, String> {
@@ -740,6 +950,10 @@ where
     fs::create_dir_all(paths.metadata.parent().ok_or("Каталог подписок недоступен")?)
         .await
         .map_err(|_| "Ошибка создания каталога подписок")?;
+    let use_api = changed
+        && config_dir == Path::new(XRAY_CONF_DIR)
+        && saved.settings.interval_seconds > 0
+        && ensure_subscription_api().await?;
     let running = changed && is_running();
     let journal = paths
         .prepare(running)
@@ -753,7 +967,14 @@ where
                 .map_err(|_| "Ошибка записи конфигурации")?;
             if running && is_running() {
                 restart_attempted = true;
-                restart().await.map_err(|_| "Ошибка применения конфигурации")?;
+                if use_api && previous.is_some() {
+                    let temporary = paths.metadata.with_extension("api-update.json");
+                    update_runtime_outbounds(&old_outbounds, &planned, &temporary)
+                        .await
+                        .map_err(|_| "Не удалось применить изменения через Xray API")?;
+                } else {
+                    restart().await.map_err(|_| "Ошибка применения конфигурации")?;
+                }
             }
         }
         saved.tags = tags;
@@ -799,6 +1020,7 @@ async fn other_configs(
     let mut reserved = BTreeSet::new();
     let mut dependencies = OutboundDependencies::default();
     let mut has_primary_outbound = false;
+    let owned = owned_configs(Path::new(STORE), config_dir);
     while let Some(entry) = cfg.next_entry().await.map_err(|_| "Ошибка чтения конфигурации Xray")?
     {
         let path = entry.path();
@@ -811,7 +1033,7 @@ async fn other_configs(
         let document =
             parse_xray_json(&content).map_err(|_| "Для безопасного обновления необходим разбор всех файлов Xray")?;
         if let Some(outbounds) = document["outbounds"].as_array() {
-            let is_managed_subscription = is_managed_tail_file(&path, config_dir);
+            let is_managed_subscription = owned.contains(&path);
             if !is_managed_subscription && !outbounds.is_empty() {
                 has_primary_outbound = true;
             }
@@ -830,6 +1052,7 @@ async fn other_configs(
     Ok((others, reserved, dependencies, has_primary_outbound))
 }
 
+#[cfg(test)]
 fn is_managed_tail_file(path: &Path, config_dir: &Path) -> bool {
     if path.parent() != Some(config_dir) {
         return false;
@@ -853,23 +1076,11 @@ async fn delete_saved(saved: &Saved, paths: &SubscriptionFiles, config_dir: &Pat
         if !matches_config_hash(Some(content), saved.config_hash.as_deref()) {
             return Err("Файл подписки изменён вручную".into());
         }
-        let document = parse_xray_json(content).map_err(|_| "Не удалось разобрать Outbounds подписки")?;
-        let (remaining, _, dependencies, _) = other_configs(config_dir, &paths.config).await?;
-        if document["outbounds"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|node| node["tag"].as_str())
-            .any(|tag| dependencies.references(tag))
-        {
-            return Err(
-                "Узлы подписки используются правилами или другими подключениями. Удалите ссылки на них и повторите."
-                    .into(),
-            );
-        }
-        validate_core(&remaining)
-            .await
-            .map_err(|_| "Xray отклонил конфигурацию без подписки")?;
+        let remaining = crate::configs::read_xray_validation_files(config_dir, &paths.config).await?;
+        validate_core(&remaining).await.map_err(|error| {
+            log("ERROR", error);
+            "Xray отклонил конфигурацию без подписки. Подробности в журнале".to_owned()
+        })?;
     }
     let running = previous.is_some() && !get_main_xray_pids().is_empty();
     let journal = paths
@@ -1085,6 +1296,7 @@ mod tests {
         let request_hash = creation_request_hash(&settings);
         let saved = Saved {
             id: "fixture".into(),
+            config_name: None,
             settings: settings.clone(),
             creation_preview_id: Some("preview-1".into()),
             creation_request_hash: Some(request_hash.clone()),
@@ -1195,6 +1407,7 @@ mod tests {
     fn edit_revision_rejects_stale_config_but_ignores_refresh_status() {
         let mut saved = Saved {
             id: "fixture".into(),
+            config_name: None,
             settings: Settings {
                 name: "home".into(),
                 url: "https://example.test/sub".into(),
@@ -1270,6 +1483,7 @@ mod tests {
         };
         let saved = Saved {
             id: "fixture".into(),
+            config_name: None,
             settings: Settings {
                 name: "Fixture".into(),
                 url,
@@ -1331,6 +1545,7 @@ mod tests {
     async fn dispatches_due_subscriptions_without_frontend() {
         let saved = |id: &str, interval_seconds, deadline| Saved {
             id: id.into(),
+            config_name: None,
             settings: Settings {
                 name: id.into(),
                 url: "https://example.test/fixture".into(),
@@ -1393,6 +1608,7 @@ mod tests {
         };
         let saved = Saved {
             id: "fixture".into(),
+            config_name: None,
             settings: Settings {
                 name: "Fixture".into(),
                 url: "https://example.test/fixture".into(),

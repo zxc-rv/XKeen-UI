@@ -183,20 +183,35 @@ pub(crate) fn check_access(file: &str, state: &AppState) -> Result<bool, &'stati
 }
 
 fn is_managed_xray_subscription_file(file: &str) -> bool {
-    let path = Path::new(file);
-    if path.parent() != Some(Path::new(XRAY_CONF_DIR)) {
-        return false;
+    #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
+    return crate::xray_managed_subscriptions::owns_config(Path::new(file));
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "mips")))]
+    {
+        let _ = file;
+        false
     }
-    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-        return false;
-    };
-    let Some(id) = name
-        .strip_prefix("04_outbounds_")
-        .and_then(|name| name.strip_suffix("_tail.json"))
-    else {
-        return false;
-    };
-    uuid::Uuid::parse_str(id).is_ok_and(|value| value.simple().to_string() == id)
+}
+
+pub(crate) async fn read_xray_validation_files(dir: &Path, excluded: &Path) -> Result<Vec<ConfigReq>, String> {
+    let mut entries = tokio::fs::read_dir(dir).await.map_err(|error| error.to_string())?;
+    let mut files = Vec::new();
+    while let Some(entry) = entries.next_entry().await.map_err(|error| error.to_string())? {
+        let path = entry.path();
+        if path != excluded
+            && path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("jsonc"))
+        {
+            files.push(ConfigReq {
+                file: path.to_string_lossy().into_owned(),
+                content: tokio::fs::read_to_string(&path)
+                    .await
+                    .map_err(|error| error.to_string())?,
+            });
+        }
+    }
+    Ok(files)
 }
 
 pub async fn put_config(
@@ -222,37 +237,15 @@ pub async fn put_config(
             return apply_mihomo_hot_reload(&state, &req.file, &content, close_conns).await;
         }
         if core_type == "xray" {
-            let mut validate_files = Vec::new();
-            if let Ok(mut entries) = tokio::fs::read_dir(XRAY_CONF_DIR).await {
-                let mut found_current = false;
-                while let Ok(Some(entry)) = entries.next_entry().await {
-                    let path = entry.path();
-                    if path.extension().is_some_and(|e| e == "json") {
-                        let path_str = path.to_string_lossy().into_owned();
-                        let file_content = if path_str == req.file {
-                            found_current = true;
-                            content.clone()
-                        } else {
-                            tokio::fs::read_to_string(&path).await.unwrap_or_default()
-                        };
-                        validate_files.push(ConfigReq {
-                            file: path_str,
-                            content: file_content,
-                        });
-                    }
-                }
-                if !found_current {
-                    validate_files.push(ConfigReq {
-                        file: req.file.clone(),
-                        content: content.clone(),
-                    });
-                }
-            } else {
-                validate_files.push(ConfigReq {
-                    file: req.file.clone(),
-                    content: content.clone(),
-                });
-            }
+            let mut validate_files =
+                match read_xray_validation_files(Path::new(XRAY_CONF_DIR), Path::new(&req.file)).await {
+                    Ok(files) => files,
+                    Err(error) => return api_error(error),
+                };
+            validate_files.push(ConfigReq {
+                file: req.file.clone(),
+                content: content.clone(),
+            });
 
             if let Err(err_msg) = validate_core(&validate_files).await {
                 log("ERROR", err_msg);
@@ -651,22 +644,6 @@ async fn apply_mihomo_hot_reload(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn subscription_outbounds_are_protected_from_regular_file_mutations() {
-        let id = uuid::Uuid::new_v4().simple().to_string();
-        let managed = format!("{XRAY_CONF_DIR}/04_outbounds_{id}_tail.json");
-        assert!(is_managed_xray_subscription_file(&managed));
-        assert!(!is_managed_xray_subscription_file(&format!(
-            "{XRAY_CONF_DIR}/04_outbounds_custom_tail.json"
-        )));
-        assert!(!is_managed_xray_subscription_file(&format!(
-            "/tmp/04_outbounds_{id}_tail.json"
-        )));
-        assert!(!is_managed_xray_subscription_file(&format!(
-            "{XRAY_CONF_DIR}/04_outbounds_{id}.json"
-        )));
-    }
 
     fn req(file: &str, content: &str) -> ConfigReq {
         ConfigReq {
