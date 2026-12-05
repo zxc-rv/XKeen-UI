@@ -117,6 +117,11 @@ fn parse_inner(body: &str) -> Result<Vec<serde_json::Value>, &'static str> {
     }
     let nodes = if source.starts_with(['{', '[']) {
         let doc: Value = serde_json::from_str(source).map_err(|_| invalid)?;
+        let doc = if doc.is_object() && doc.get("remarks").is_some() && doc.get("outbounds").is_some() {
+            Value::Array(vec![doc])
+        } else {
+            doc
+        };
         match doc {
             Value::Object(mut object) => match object.remove("outbounds") {
                 Some(Value::Array(nodes)) => nodes,
@@ -125,6 +130,7 @@ fn parse_inner(body: &str) -> Result<Vec<serde_json::Value>, &'static str> {
             Value::Array(values) if values.iter().all(|v| v.get("outbounds").is_some()) => {
                 let mut outbounds = Vec::new();
                 let mut merged_tags = BTreeSet::new();
+                let mut proxy_number = 0;
                 for value in values {
                     let nodes = value["outbounds"].as_array().ok_or(invalid)?;
                     let mut local_tags = BTreeSet::new();
@@ -139,17 +145,33 @@ fn parse_inner(body: &str) -> Result<Vec<serde_json::Value>, &'static str> {
                         }
                     }
                     let mut renamed = std::collections::BTreeMap::new();
-                    for tag in &local_tags {
-                        let mut candidate = (*tag).to_owned();
+                    let remarks = value["remarks"].as_str().map(str::trim).filter(|name| !name.is_empty());
+                    for node in nodes {
+                        let tag = node["tag"].as_str().ok_or(invalid)?;
+                        let service = node["protocol"].as_str().is_some_and(|protocol| {
+                            matches!(
+                                protocol.to_ascii_lowercase().as_str(),
+                                "freedom" | "dns" | "blackhole" | "loopback"
+                            )
+                        });
+                        let base = if service {
+                            tag.to_owned()
+                        } else {
+                            proxy_number += 1;
+                            remarks
+                                .map(str::to_owned)
+                                .unwrap_or_else(|| format!("proxy{proxy_number}"))
+                        };
+                        let mut candidate = base.clone();
                         let mut suffix = 2;
                         while merged_tags.contains(&candidate)
-                            || (candidate != *tag && local_tags.contains(candidate.as_str()))
+                            || (candidate != tag && local_tags.contains(candidate.as_str()))
                         {
-                            candidate = format!("{tag}-{suffix}");
+                            candidate = format!("{base}-{suffix}");
                             suffix += 1;
                         }
                         merged_tags.insert(candidate.clone());
-                        renamed.insert(*tag, candidate);
+                        renamed.insert(tag, candidate);
                     }
                     for node in nodes {
                         let mut node = node.clone();
@@ -427,7 +449,8 @@ mod tests {
             let nodes = parse_inner(&input).unwrap();
             assert_eq!(nodes.len(), 6);
             assert_eq!(nodes[0]["proxySettings"]["tag"], "direct");
-            assert_eq!(nodes[3]["tag"], "proxy-2");
+            assert_eq!(nodes[0]["tag"], "proxy1");
+            assert_eq!(nodes[3]["tag"], "proxy2");
             assert_eq!(nodes[3]["proxySettings"]["tag"], "direct-2");
             assert_eq!(nodes[4]["tag"], "direct-2");
         }

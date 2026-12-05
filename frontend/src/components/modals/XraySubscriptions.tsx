@@ -222,36 +222,30 @@ export function XraySubscriptions({
     }
   }
 
-  if (managedEditing) {
-    return (
-      <XraySubscriptionDialog
-        key={managedEditing.id}
-        managedRecord={managedEditing}
-        initialUrl={managedEditing.settings.url}
-        outbounds={[]}
-        onClose={() => setManagedEditing(null)}
-        onImport={() => false}
-      />
-    )
-  }
-
-  if (editing && Array.isArray(outbounds)) {
-    return (
-      <XraySubscriptionDialog
-        key={JSON.stringify(editing)}
-        initialUrl={editing.url}
-        subscriptionFile={editing.file}
-        outbounds={outbounds}
-        onClose={() => setEditing(null)}
-        onImport={(expected, nodes) => onImport(editing.file, expected, nodes)}
-      />
-    )
-  }
-
   return (
     <>
+      {managedEditing && (
+        <XraySubscriptionDialog
+          key={managedEditing.id}
+          managedRecord={managedEditing}
+          initialUrl={managedEditing.settings.url}
+          outbounds={[]}
+          onClose={() => setManagedEditing(null)}
+          onImport={() => false}
+        />
+      )}
+      {editing && Array.isArray(outbounds) && (
+        <XraySubscriptionDialog
+          key={JSON.stringify(editing)}
+          initialUrl={editing.url}
+          subscriptionFile={editing.file}
+          outbounds={outbounds}
+          onClose={() => setEditing(null)}
+          onImport={(expected, nodes) => onImport(editing.file, expected, nodes)}
+        />
+      )}
       <Dialog
-        open={open}
+        open={open && !managedEditing && !editing}
         onOpenChange={(open) => {
           if (!open) onClose()
         }}
