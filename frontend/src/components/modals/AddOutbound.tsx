@@ -676,23 +676,21 @@ export function ImportModal({ onGenerate, onAddToConfig, onImportXraySubscriptio
   )
   const providerReplaceDisabled = !replaceTarget || newProviderName === null || providerNameConflict || !trimmedSubName
 
-  if (modals.showImportModal && xraySubscription) {
-    const config = state.configs.find((cfg) => cfg.file === xraySubscription.file)
-    return (
-      <XraySubscriptionDialog
-        key={xraySubscription.file}
-        initialUrl={xraySubscription.url}
-        subscriptionFile={config?.file}
-        outbounds={config ? (readXrayOutbounds(config.content) ?? []) : []}
-        onClose={close}
-        onImport={(expected, nodes) => onImportXraySubscription(xraySubscription.file, expected, nodes)}
-      />
-    )
-  }
+  const config = xraySubscription && state.configs.find((cfg) => cfg.file === xraySubscription.file)
 
   return (
     <TooltipProvider delayDuration={500}>
-      <Dialog open={modals.showImportModal} onOpenChange={(open) => !open && close()}>
+      {xraySubscription && (
+        <XraySubscriptionDialog
+          key={xraySubscription.file}
+          initialUrl={xraySubscription.url}
+          subscriptionFile={config?.file}
+          outbounds={config ? (readXrayOutbounds(config.content) ?? []) : []}
+          onClose={close}
+          onImport={(expected, nodes) => onImportXraySubscription(xraySubscription.file, expected, nodes)}
+        />
+      )}
+      <Dialog open={modals.showImportModal && !xraySubscription} onOpenChange={(open) => !open && close()}>
         <DialogContent className="flex max-h-[90dvh] w-auto! max-w-[min(90vw,900px)]! min-w-[min(90vw,480px)]! flex-col overflow-hidden">
           <DialogHeader className="shrink-0 pb-1">
             <DialogTitle className="flex items-center gap-2 pb-2">
