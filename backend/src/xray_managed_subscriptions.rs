@@ -740,26 +740,36 @@ async fn subscription_api(args: &[&str]) -> Result<String, String> {
     .await
     .map_err(|_| "Истекло время ожидания Xray API")?
     .map_err(|_| "Не удалось запустить клиент Xray API")?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    if !output.status.success() || !output.stderr.is_empty() || stdout.to_ascii_lowercase().contains("failed") {
+    if !output.status.success() {
         return Err("Xray API отклонил изменение".into());
     }
-    Ok(stdout.into_owned())
+    // Xray's CLI reports fatal command errors with a non-zero exit status.
+    // stdout can contain arbitrary outbound tags, including the word "failed".
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn configured_subscription_api(files: &[ConfigReq]) -> Result<Option<bool>, String> {
+    // Preserve user-provided API configuration, even when it lives in a different file.
+    for file in files {
+        let config = parse_xray_json(&file.content).map_err(|_| "Не удалось прочитать конфигурацию Xray API")?;
+        if let Some(api) = config.get("api") {
+            return Ok(Some(
+                api["listen"].as_str() == Some(SUBSCRIPTION_API)
+                    && api["services"]
+                        .as_array()
+                        .is_some_and(|services| services.iter().any(|name| name == "HandlerService")),
+            ));
+        }
+    }
+    Ok(None)
 }
 
 async fn ensure_subscription_api() -> Result<bool, String> {
     let dir = Path::new(XRAY_CONF_DIR);
     let path = dir.join("00_api.json");
     let mut files = crate::configs::read_xray_validation_files(dir, Path::new("")).await?;
-    // Preserve user-provided API configuration, even when it lives in a different file.
-    for file in &files {
-        let config = parse_xray_json(&file.content).map_err(|_| "Не удалось прочитать конфигурацию Xray API")?;
-        if let Some(api) = config.get("api") {
-            return Ok(api["listen"].as_str() == Some(SUBSCRIPTION_API)
-                && api["services"]
-                    .as_array()
-                    .is_some_and(|services| services.iter().any(|name| name == "HandlerService")));
-        }
+    if let Some(configured) = configured_subscription_api(&files)? {
+        return Ok(configured);
     }
     if fs::try_exists(&path)
         .await
@@ -804,27 +814,44 @@ async fn runtime_outbound_tags() -> Result<BTreeSet<String>, String> {
         .collect()
 }
 
+type OutboundsByTag<'a> = BTreeMap<&'a str, &'a Value>;
+
+fn outbounds_by_tag(nodes: &[Value]) -> Result<OutboundsByTag<'_>, String> {
+    let mut tagged = BTreeMap::new();
+    for node in nodes {
+        let tag = node["tag"].as_str().ok_or("Нет тега Outbound")?;
+        if tagged.insert(tag, node).is_some() {
+            return Err("Повторяющийся тег Outbound".into());
+        }
+    }
+    Ok(tagged)
+}
+
+fn runtime_outbound_diff<'a>(
+    previous: &'a [Value], current: &'a [Value], old: &OutboundsByTag<'a>, new: &OutboundsByTag<'a>,
+) -> (Vec<&'a str>, Vec<&'a Value>) {
+    // Keep the configuration's order instead of adding handlers in tag order.
+    let removed = previous
+        .iter()
+        .filter_map(|node| node["tag"].as_str().filter(|tag| new.get(tag) != Some(&node)))
+        .collect();
+    let added = current
+        .iter()
+        .filter(|node| old.get(node["tag"].as_str().unwrap_or_default()) != Some(node))
+        .collect();
+    (removed, added)
+}
+
 async fn update_runtime_outbounds(previous: &[Value], current: &[Value], temporary: &Path) -> Result<(), String> {
-    let mut old = BTreeMap::new();
-    let mut new = BTreeMap::new();
-    for node in previous {
-        old.insert(node["tag"].as_str().ok_or("Нет тега прежнего Outbound")?, node);
-    }
-    for node in current {
-        new.insert(node["tag"].as_str().ok_or("Нет тега нового Outbound")?, node);
-    }
-    let removed: Vec<_> = old
-        .iter()
-        .filter(|(tag, node)| new.get(*tag) != Some(*node))
-        .map(|(tag, _)| *tag)
-        .collect();
-    let added: Vec<_> = new
-        .iter()
-        .filter(|(tag, node)| old.get(*tag) != Some(*node))
-        .map(|(_, node)| *node)
-        .collect();
+    let old = outbounds_by_tag(previous)?;
+    let new = outbounds_by_tag(current)?;
+    let (removed, added) = runtime_outbound_diff(previous, current, &old, &new);
     if removed.is_empty() && added.is_empty() {
-        return Ok(());
+        return if previous == current {
+            Ok(())
+        } else {
+            Err("Изменился порядок Outbounds; требуется перезапуск Xray".into())
+        };
     }
     let mut expected = runtime_outbound_tags().await?;
     if old.keys().any(|tag| !expected.contains(*tag))
@@ -837,18 +864,20 @@ async fn update_runtime_outbounds(previous: &[Value], current: &[Value], tempora
     }
     expected.extend(new.keys().map(|tag| (*tag).to_owned()));
     let temporary_path = temporary.to_str().ok_or("Некорректный путь временного файла Xray")?;
-    if !added.is_empty() {
-        write_atomic(temporary, &json!({"outbounds": added}).to_string())
-            .await
-            .map_err(|_| "Не удалось записать изменения Xray API")?;
-    }
     let result = async {
         if !removed.is_empty() {
-            let mut args = vec!["rmo"];
-            args.extend(removed);
-            subscription_api(&args).await?;
+            // rmo accepts both files and tags, and tries to load each argument
+            // as a file/URL first. Pass only our own JSON file.
+            let nodes: Vec<_> = removed.iter().map(|tag| json!({"tag": tag})).collect();
+            write_atomic(temporary, &json!({"outbounds": nodes}).to_string())
+                .await
+                .map_err(|_| "Не удалось записать изменения Xray API")?;
+            subscription_api(&["rmo", temporary_path]).await?;
         }
         if !added.is_empty() {
+            write_atomic(temporary, &json!({"outbounds": added}).to_string())
+                .await
+                .map_err(|_| "Не удалось записать изменения Xray API")?;
             subscription_api(&["ado", temporary_path]).await?;
         }
         if runtime_outbound_tags().await? != expected {
@@ -987,6 +1016,9 @@ where
     let content =
         serde_json::to_string_pretty(&json!({"outbounds": planned})).map_err(|_| "Ошибка формирования конфигурации")?;
     let changed = previous.is_none() || planned != old_outbounds;
+    let hot_apply_safe = changed
+        && config_dir == Path::new(XRAY_CONF_DIR)
+        && hot_apply_keeps_primary(&others, &old_outbounds);
     if changed {
         others.push(ConfigReq {
             file: paths.config.to_string_lossy().into_owned(),
@@ -999,31 +1031,29 @@ where
     fs::create_dir_all(paths.metadata.parent().ok_or("Каталог подписок недоступен")?)
         .await
         .map_err(|_| "Ошибка создания каталога подписок")?;
-    let use_api = changed
-        && config_dir == Path::new(XRAY_CONF_DIR)
-        && saved.settings.interval_seconds > 0
-        && ensure_subscription_api().await?;
+    let use_api = hot_apply_safe && ensure_subscription_api().await?;
     let running = changed && is_running();
     let journal = paths
         .prepare(running)
         .await
         .map_err(|_| "Не удалось создать журнал обновления")?;
-    let mut restart_attempted = false;
+    let mut runtime_attempted = false;
     let applied = async {
         if changed {
             write_atomic(&paths.config, &content)
                 .await
                 .map_err(|_| "Ошибка записи конфигурации")?;
             if running && is_running() {
-                restart_attempted = true;
-                if use_api && previous.is_some() {
-                    let temporary = paths.metadata.with_extension("api-update.json");
-                    update_runtime_outbounds(&old_outbounds, &planned, &temporary)
-                        .await
-                        .map_err(|_| "Не удалось применить изменения через Xray API")?;
-                } else {
-                    restart().await.map_err(|_| "Ошибка применения конфигурации")?;
-                }
+                runtime_attempted = true;
+                let temporary = paths.metadata.with_extension("api-update.json");
+                apply_runtime_change(
+                    use_api,
+                    update_runtime_outbounds(&old_outbounds, &planned, &temporary),
+                    &is_running,
+                    &restart,
+                )
+                .await
+                .map_err(|_| "Ошибка применения конфигурации")?;
             }
         }
         saved.tags = tags;
@@ -1053,7 +1083,7 @@ where
             .restore_files(&journal)
             .await
             .map_err(|_| "Ошибка восстановления предыдущей конфигурации")?;
-        if restart_attempted {
+        if runtime_attempted {
             restart().await.map_err(|_| "Ошибка восстановления Xray")?;
         }
         paths.commit().await.map_err(|_| "Ошибка завершения восстановления")?;
@@ -1118,11 +1148,65 @@ fn is_managed_tail_file(path: &Path, config_dir: &Path) -> bool {
     uuid::Uuid::parse_str(id).is_ok_and(|value| value.simple().to_string() == id)
 }
 
+// Managed files use Xray's tail merge semantics. Without a separate primary
+// outbound, rmo could remove Xray's default handler. A shared tag can also be
+// overwritten by another config and must not be removed from its runtime.
+fn hot_apply_keeps_primary(remaining: &[ConfigReq], previous: &[Value]) -> bool {
+    let old_tags: BTreeSet<_> = previous.iter().filter_map(|node| node["tag"].as_str()).collect();
+    let mut has_primary = false;
+    for file in remaining {
+        let Ok(document) = parse_xray_json(&file.content) else {
+            return false;
+        };
+        let Some(nodes) = document["outbounds"].as_array() else {
+            continue;
+        };
+        if nodes
+            .iter()
+            .filter_map(|node| node["tag"].as_str())
+            .any(|tag| old_tags.contains(tag))
+        {
+            return false;
+        }
+        if !nodes.is_empty()
+            && Path::new(&file.file)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| !name.to_ascii_lowercase().contains("tail"))
+        {
+            has_primary = true;
+        }
+    }
+    has_primary
+}
+
+// Returns whether a full restart was required. A failed or partial API
+// mutation must be reconciled with the already validated config on disk.
+async fn apply_runtime_change<F, R>(
+    use_api: bool, hot_apply: impl Future<Output = Result<(), String>>, is_running: impl Fn() -> bool, restart: F,
+) -> Result<bool, String>
+where
+    F: FnOnce() -> R,
+    R: Future<Output = Result<(), String>>,
+{
+    if use_api {
+        match hot_apply.await {
+            Ok(()) => return Ok(false),
+            Err(error) => log("WARN", format!("Xray API: {error}; применение через перезапуск")),
+        }
+    }
+    if !is_running() {
+        return Ok(false);
+    }
+    restart().await?;
+    Ok(true)
+}
+
 async fn delete_saved(saved: &Saved, paths: &SubscriptionFiles, config_dir: &Path) -> Result<Value, String> {
     let previous = read_optional(&paths.config)
         .await
         .map_err(|_| "Не удалось прочитать Outbounds подписки")?;
-    if let Some(content) = previous.as_deref() {
+    let old_outbounds = if let Some(content) = previous.as_deref() {
         if !matches_config_hash(Some(content), saved.config_hash.as_deref()) {
             return Err("Файл подписки изменён вручную".into());
         }
@@ -1131,22 +1215,43 @@ async fn delete_saved(saved: &Saved, paths: &SubscriptionFiles, config_dir: &Pat
             log("ERROR", error);
             "Xray отклонил конфигурацию без подписки. Подробности в журнале".to_owned()
         })?;
-    }
-    let running = previous.is_some() && !get_main_xray_pids().is_empty();
+        // Never provision a new API just to remove a subscription. If the
+        // existing API/config cannot be used, retain the normal restart path.
+        if config_dir == Path::new(XRAY_CONF_DIR)
+            && configured_subscription_api(&remaining).ok().flatten() == Some(true)
+        {
+            parse_managed_outbounds(content)
+                .ok()
+                .filter(|nodes| hot_apply_keeps_primary(&remaining, nodes))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let is_running = || !get_main_xray_pids().is_empty();
+    let running = previous.is_some() && is_running();
     let journal = paths
         .prepare(running)
         .await
         .map_err(|_| "Не удалось создать журнал удаления")?;
-    let mut restart_attempted = false;
+    let mut runtime_attempted = false;
+    let mut restarted = false;
     let applied = async {
         remove_if_present(&paths.config)
             .await
             .map_err(|_| "Не удалось удалить Outbounds подписки")?;
-        if running && !get_main_xray_pids().is_empty() {
-            restart_attempted = true;
-            restart_xray_verified()
-                .await
-                .map_err(|_| "Ошибка применения конфигурации")?;
+        if running && is_running() {
+            runtime_attempted = true;
+            let temporary = paths.metadata.with_extension("api-update.json");
+            restarted = apply_runtime_change(
+                old_outbounds.is_some(),
+                update_runtime_outbounds(old_outbounds.as_deref().unwrap_or(&[]), &[], &temporary),
+                is_running,
+                restart_xray_verified,
+            )
+            .await
+            .map_err(|_| "Ошибка применения конфигурации")?;
         }
         remove_if_present(&paths.metadata)
             .await
@@ -1159,7 +1264,7 @@ async fn delete_saved(saved: &Saved, paths: &SubscriptionFiles, config_dir: &Pat
             .restore_files(&journal)
             .await
             .map_err(|_| "Ошибка восстановления предыдущей конфигурации")?;
-        if restart_attempted {
+        if runtime_attempted {
             restart_xray_verified()
                 .await
                 .map_err(|_| "Ошибка восстановления Xray")?;
@@ -1167,7 +1272,7 @@ async fn delete_saved(saved: &Saved, paths: &SubscriptionFiles, config_dir: &Pat
         paths.commit().await.map_err(|_| "Ошибка завершения восстановления")?;
         return Err(error.into());
     }
-    Ok(json!({ "restarted": restart_attempted }))
+    Ok(json!({ "restarted": restarted }))
 }
 
 #[derive(Default)]
@@ -1282,6 +1387,93 @@ mod tests {
         .await
         .expect("editor deletion must not wait behind the active operation");
         assert_eq!(result.unwrap_err(), SUBSCRIPTION_BUSY);
+    }
+
+    #[test]
+    fn runtime_diff_handles_initial_addition_deletion_and_update() {
+        let nodes = vec![
+            json!({"tag":"z","protocol":"socks"}),
+            json!({"tag":"a","protocol":"vless"}),
+        ];
+        let empty = outbounds_by_tag(&[]).unwrap();
+        let tagged = outbounds_by_tag(&nodes).unwrap();
+        let (removed, added) = runtime_outbound_diff(&[], &nodes, &empty, &tagged);
+        assert!(removed.is_empty());
+        assert_eq!(added, vec![&nodes[0], &nodes[1]]);
+        let (removed, added) = runtime_outbound_diff(&nodes, &[], &tagged, &empty);
+        assert_eq!(removed, vec!["z", "a"]);
+        assert!(added.is_empty());
+
+        let mut changed = nodes.clone();
+        changed[1]["protocol"] = json!("trojan");
+        let new = outbounds_by_tag(&changed).unwrap();
+        let (removed, added) = runtime_outbound_diff(&nodes, &changed, &tagged, &new);
+        assert_eq!(removed, vec!["a"]);
+        assert_eq!(added, vec![&changed[1]]);
+    }
+
+    #[test]
+    fn hot_apply_preserves_a_separate_primary_and_refuses_shared_tags() {
+        let subscription = vec![json!({"tag":"proxy","protocol":"socks"})];
+        let primary = ConfigReq {
+            file: "04_outbounds.json".into(),
+            content: json!({"outbounds":[{"tag":"direct","protocol":"freedom"}]}).to_string(),
+        };
+        assert!(hot_apply_keeps_primary(&[primary], &subscription));
+        assert!(!hot_apply_keeps_primary(&[], &subscription));
+        assert!(!hot_apply_keeps_primary(
+            &[ConfigReq {
+                file: "04_other_tail.json".into(),
+                content: json!({"outbounds":[{"tag":"other","protocol":"freedom"}]}).to_string(),
+            }],
+            &subscription,
+        ));
+        assert!(!hot_apply_keeps_primary(
+            &[ConfigReq {
+                file: "04_outbounds.json".into(),
+                content: json!({"outbounds":[{"tag":"proxy","protocol":"freedom"}]}).to_string(),
+            }],
+            &subscription,
+        ));
+    }
+
+    #[tokio::test]
+    async fn successful_hot_apply_never_restarts_and_failure_falls_back_once() {
+        assert!(!apply_runtime_change(
+            true,
+            async { Ok(()) },
+            || true,
+            || async { panic!("successful API application must preserve the Xray process") },
+        ).await.unwrap());
+
+        let restarts = AtomicUsize::new(0);
+        assert!(apply_runtime_change(
+            true,
+            async { Err("simulated partial API failure".into()) },
+            || true,
+            || async {
+                restarts.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            },
+        ).await.unwrap());
+        assert_eq!(restarts.load(Ordering::SeqCst), 1);
+
+        assert!(!apply_runtime_change(
+            true,
+            async { Err("Xray stopped".into()) },
+            || false,
+            || async { panic!("must not start an intentionally stopped Xray") },
+        ).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn unavailable_api_uses_restart_without_polling_api_future() {
+        assert!(apply_runtime_change(
+            false,
+            async { panic!("disabled API must not be used") },
+            || true,
+            || async { Ok(()) },
+        ).await.unwrap());
     }
 
     #[test]

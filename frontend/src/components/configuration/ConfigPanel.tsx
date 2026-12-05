@@ -169,6 +169,8 @@ function ConfigTab({
 }: ConfigTabProps) {
   const [dialogData, setDialogData] = useState<DialogState>(null)
   const [popoverOpen, setPopoverOpen] = useState(false)
+  const [deletingFile, setDeletingFile] = useState(false)
+  const deletingFileRef = useRef(false)
   const [sectionMenuOpen, setSectionMenuOpen] = useState(false)
   const contextMenuOpenRef = useRef(false)
   const sectionMenuCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -196,6 +198,7 @@ function ConfigTab({
     <TabsTrigger
       ref={setTabTriggerRef}
       value={config.file}
+      aria-busy={deletingFile}
       className="dark:data-[state=active]:bg-input-background! relative data-[state=active]:bg-white!"
       onPointerEnter={(event) => {
         if (event.pointerType === 'mouse' && isActive) {
@@ -222,6 +225,7 @@ function ConfigTab({
       }}
     >
       {tabLabel}
+      {deletingFile && <IconRefresh aria-hidden className="size-3.5 shrink-0 animate-spin" />}
       {availableSections.length > 0 && (
         <IconChevronDown
           aria-hidden
@@ -319,7 +323,7 @@ function ConfigTab({
   }, [dialogData, isCoreMihomo])
 
   async function commitDialog() {
-    if (!dialogData) return
+    if (!dialogData || deletingFileRef.current) return
     const val = inputValue.trim()
     const ext = fileExt
 
@@ -336,17 +340,31 @@ function ConfigTab({
       req = { method: 'DELETE', body: { file: dialogData.file }, msg: `Файл "${dialogData.file.split('/').pop()}" удалён` }
     }
 
-    const result = await apiCall<{ success: boolean; error?: string }>(req.method, 'configs', req.body)
-
-    if (result.success) {
+    const deleting = req.method === 'DELETE'
+    if (deleting) {
+      deletingFileRef.current = true
+      setDeletingFile(true)
+      closeDialog()
+    }
+    try {
+      const result = await apiCall<{ success: boolean; error?: string }>(req.method, 'configs', req.body)
+      if (!result.success) {
+        showToast(`Ошибка: ${result.error || 'Не удалось изменить файл'}`, 'error')
+        return
+      }
       showToast(req.msg)
       await onRefreshConfigs()
-      if (req.method === 'DELETE' && !isCoreMihomo) {
+      if (deleting && !isCoreMihomo) {
         window.dispatchEvent(new Event(MANAGED_XRAY_SUBSCRIPTIONS_CHANGED))
       }
-      closeDialog()
-    } else {
-      showToast(`Ошибка: ${result.error}`, 'error')
+      if (!deleting) closeDialog()
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Не удалось выполнить операцию с файлом', 'error')
+    } finally {
+      if (deleting) {
+        deletingFileRef.current = false
+        setDeletingFile(false)
+      }
     }
   }
 
@@ -420,7 +438,11 @@ function ConfigTab({
             </ContextMenuItem>
           )}
           <ContextMenuSeparator />
-          <ContextMenuItem disabled={isProtected} variant="destructive" onSelect={() => openDialog({ type: 'delete', file: config.file })}>
+          <ContextMenuItem
+            disabled={isProtected || deletingFile}
+            variant="destructive"
+            onSelect={() => openDialog({ type: 'delete', file: config.file })}
+          >
             <IconTrash /> Удалить файл
           </ContextMenuItem>
         </ContextMenuContent>
@@ -439,7 +461,7 @@ function ConfigTab({
               <Button size="sm" variant="outline" onClick={closeDialog}>
                 Отмена
               </Button>
-              <Button size="sm" variant="destructive" onClick={commitDialog}>
+              <Button size="sm" variant="destructive" disabled={deletingFile} onClick={commitDialog}>
                 Удалить
               </Button>
             </div>
