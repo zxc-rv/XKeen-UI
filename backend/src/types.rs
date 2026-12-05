@@ -439,68 +439,10 @@ pub struct RemoteRouter {
     pub name: String,
 }
 
-const XRAY_API_FILE: &str = "/opt/etc/xray/configs/00_api.json";
-
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct UiSettings {
     pub hidden_files: Vec<String>,
-    pub xray_api_visibility_set: bool,
-}
-
-impl Default for UiSettings {
-    fn default() -> Self {
-        Self {
-            hidden_files: vec![XRAY_API_FILE.into()],
-            xray_api_visibility_set: false,
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for UiSettings {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        #[derive(Deserialize, Default)]
-        #[serde(default)]
-        struct RawUiSettings {
-            hidden_files: Vec<String>,
-            xray_api_visibility_set: bool,
-        }
-
-        let mut raw = RawUiSettings::deserialize(deserializer)?;
-        if !raw.xray_api_visibility_set && !raw.hidden_files.iter().any(|file| file == XRAY_API_FILE) {
-            raw.hidden_files.push(XRAY_API_FILE.into());
-        }
-        Ok(Self {
-            hidden_files: raw.hidden_files,
-            xray_api_visibility_set: raw.xray_api_visibility_set,
-        })
-    }
-}
-
-#[cfg(test)]
-mod ui_settings_tests {
-    use super::*;
-
-    #[test]
-    fn api_file_is_hidden_by_default_and_for_existing_settings() {
-        assert_eq!(UiSettings::default().hidden_files, vec![XRAY_API_FILE]);
-        let settings: UiSettings =
-            serde_json::from_value(serde_json::json!({"hidden_files": ["/custom.json"]})).unwrap();
-        assert_eq!(settings.hidden_files, vec!["/custom.json", XRAY_API_FILE]);
-    }
-
-    #[test]
-    fn explicit_api_visibility_survives_reload() {
-        let settings: UiSettings = serde_json::from_value(serde_json::json!({
-            "hidden_files": ["/custom.json"],
-            "xray_api_visibility_set": true
-        }))
-        .unwrap();
-        let reloaded: UiSettings = serde_json::from_value(serde_json::to_value(settings).unwrap()).unwrap();
-        assert_eq!(reloaded.hidden_files, vec!["/custom.json"]);
-    }
 }
 
 pub const DEFAULT_CONFIG_HISTORY_MAX_SNAPSHOTS: usize = 0;

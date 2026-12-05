@@ -5,7 +5,7 @@ use crate::types::{AppState, XRAY_CONF_DIR};
 use crate::xray_subscription_nodes::{FINGERPRINTS, is_service_outbound, migrate_split_identities, reconcile};
 use crate::xray_subscription_transaction::{SubscriptionFiles, read_optional, remove_if_present, write_atomic};
 use crate::xray_subscriptions::{FetchSubscription, Validators, fetch_with_validators, load_preview, prune_previews};
-use axum::extract::Path as RoutePath;
+use axum::extract::{Path as RoutePath, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -316,7 +316,7 @@ struct EditRequest {
     settings: Settings,
 }
 
-async fn add(Json(mut settings): Json<Settings>) -> Json<Value> {
+async fn add(State(state): State<AppState>, Json(mut settings): Json<Settings>) -> Json<Value> {
     let Ok(_guard) = UPDATE.try_lock() else {
         return reply(Err(SUBSCRIPTION_BUSY.into()));
     };
@@ -364,10 +364,10 @@ async fn add(Json(mut settings): Json<Settings>) -> Json<Value> {
         validators: Validators::default(),
         service_outbounds_filtered: false,
     };
-    reply(update(saved, &mut 300).await.map(|record| json!(record)))
+    reply(update(Some(&state), saved, &mut 300).await.map(|record| json!(record)))
 }
 
-async fn edit(RoutePath(id): RoutePath<String>, Json(request): Json<EditRequest>) -> Json<Value> {
+async fn edit(State(state): State<AppState>, RoutePath(id): RoutePath<String>, Json(request): Json<EditRequest>) -> Json<Value> {
     let Ok(_guard) = UPDATE.try_lock() else {
         return reply(Err(SUBSCRIPTION_BUSY.into()));
     };
@@ -389,7 +389,7 @@ async fn edit(RoutePath(id): RoutePath<String>, Json(request): Json<EditRequest>
             }
             if saved.settings.interval_seconds == 0 && settings.interval_seconds > 0 {
                 let _writer = CONFIG_WRITER.lock().await;
-                ensure_subscription_api().await?;
+                ensure_subscription_api(&state).await?;
             }
             saved.settings = settings;
             write_atomic(
@@ -406,7 +406,7 @@ async fn edit(RoutePath(id): RoutePath<String>, Json(request): Json<EditRequest>
         saved.settings = settings;
         saved.hwid = hwid;
         saved.validators = Validators::default();
-        update(saved, &mut 300).await.map(|record| json!(record))
+        update(Some(&state), saved, &mut 300).await.map(|record| json!(record))
     }
     .await;
     reply(result)
@@ -448,21 +448,25 @@ async fn remove(RoutePath(id): RoutePath<String>) -> Json<Value> {
     reply(remove_target(RemoveTarget::Id(&id)).await)
 }
 
-async fn refresh(RoutePath(id): RoutePath<String>) -> Json<Value> {
+async fn refresh(State(state): State<AppState>, RoutePath(id): RoutePath<String>) -> Json<Value> {
+    refresh_inner(Some(&state), &id).await
+}
+
+async fn refresh_inner(state: Option<&AppState>, id: &str) -> Json<Value> {
     let Ok(_guard) = UPDATE.try_lock() else {
         return reply(Err(SUBSCRIPTION_BUSY.into()));
     };
     if let Err(error) = recover().await {
         return reply(Err(error));
     }
-    reply(refresh_saved(&id).await)
+    reply(refresh_saved(state, id).await)
 }
 
-async fn refresh_saved(id: &str) -> Result<Value, String> {
+async fn refresh_saved(state: Option<&AppState>, id: &str) -> Result<Value, String> {
     let mut saved = read_saved(id).await?;
     clear_preview_revision(&mut saved.settings);
     let mut retry_seconds = 300;
-    match update(saved.clone(), &mut retry_seconds).await {
+    match update(state, saved.clone(), &mut retry_seconds).await {
         Ok(record) => Ok(json!(record)),
         Err(error) => {
             if matches!(files(id).read_journal().await, Ok(None)) {
@@ -484,7 +488,7 @@ async fn refresh_saved(id: &str) -> Result<Value, String> {
     }
 }
 
-pub async fn scheduler() {
+pub async fn scheduler(state: AppState) {
     let mut interval = tokio::time::interval(Duration::from_secs(30));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last_recovery_error = None;
@@ -504,13 +508,14 @@ pub async fn scheduler() {
             *RECOVERY_ERROR.lock().await = None;
         }
         let Ok(records) = read_all().await else { continue };
+        let state = &state;
         run_due(records, now(), async |id| {
             let _guard = UPDATE.lock().await;
             // Another request may have edited, removed, or refreshed this subscription.
             if let Ok(current) = read_saved(&id).await
                 && is_due(&current, now())
             {
-                let _ = refresh_saved(&id).await;
+                let _ = refresh_saved(Some(state), &id).await;
             }
         })
         .await;
@@ -601,7 +606,7 @@ fn should_log_recovery_error(last_error: &mut Option<String>, current_error: &st
     }
 }
 
-async fn update(mut saved: Saved, retry_seconds: &mut i64) -> Result<Saved, String> {
+async fn update(state: Option<&AppState>, mut saved: Saved, retry_seconds: &mut i64) -> Result<Saved, String> {
     validate_settings(&saved.settings)?;
     let response = if let Some(id) = &saved.settings.preview_revision {
         load_preview(
@@ -641,6 +646,7 @@ async fn update(mut saved: Saved, retry_seconds: &mut i64) -> Result<Saved, Stri
         }
     }
     let result = apply_downloaded(
+        state,
         saved,
         response,
         &paths,
@@ -765,7 +771,7 @@ fn configured_subscription_api(files: &[ConfigReq]) -> Result<Option<bool>, Stri
     Ok(None)
 }
 
-async fn ensure_subscription_api() -> Result<bool, String> {
+async fn ensure_subscription_api(state: &AppState) -> Result<bool, String> {
     let dir = Path::new(XRAY_CONF_DIR);
     let path = dir.join("00_api.json");
     let mut files = crate::configs::read_xray_validation_files(dir, Path::new("")).await?;
@@ -795,6 +801,9 @@ async fn ensure_subscription_api() -> Result<bool, String> {
             .map_err(|_| "Не удалось откатить 00_api.json")?;
         restart_xray_verified().await?;
         return Err("Не удалось запустить Xray API".into());
+    }
+    if let Err(error) = crate::settings::hide_config_file(state, path.to_string_lossy().as_ref()).await {
+        log("WARN", format!("Не удалось скрыть 00_api.json: {error}"));
     }
     Ok(true)
 }
@@ -918,7 +927,7 @@ async fn download_saved(saved: &Saved, retry_seconds: &mut i64) -> Result<Value,
 }
 
 async fn apply_downloaded<F, R>(
-    mut saved: Saved, mut response: Value, paths: &SubscriptionFiles, config_dir: &Path, is_running: impl Fn() -> bool,
+    state: Option<&AppState>, mut saved: Saved, mut response: Value, paths: &SubscriptionFiles, config_dir: &Path, is_running: impl Fn() -> bool,
     restart: F,
 ) -> Result<Saved, String>
 where
@@ -1032,7 +1041,11 @@ where
     fs::create_dir_all(paths.metadata.parent().ok_or("Каталог подписок недоступен")?)
         .await
         .map_err(|_| "Ошибка создания каталога подписок")?;
-    let use_api = hot_apply_safe && ensure_subscription_api().await?;
+    let use_api = if hot_apply_safe {
+        ensure_subscription_api(state.ok_or("Настройки панели недоступны")?).await?
+    } else {
+        false
+    };
     let running = changed && is_running();
     let journal = paths
         .prepare(running)
@@ -1376,7 +1389,7 @@ mod tests {
     #[tokio::test]
     async fn manual_refresh_reports_busy_before_touching_files() {
         let _guard = UPDATE.lock().await;
-        let result = tokio::time::timeout(Duration::from_secs(1), refresh(RoutePath("unused-test-id".into())))
+        let result = tokio::time::timeout(Duration::from_secs(1), refresh_inner(None, "unused-test-id"))
             .await
             .expect("manual refresh must not wait behind the active operation");
         assert_eq!(result.0["success"], false);
@@ -1791,6 +1804,7 @@ mod tests {
             let input: Saved = serde_json::from_str(&fs::read_to_string(&paths.metadata).await.unwrap()).unwrap();
             let response = download_saved(&input, &mut 300).await.expect("HTTPS fixture parsed");
             apply_downloaded(
+                None,
                 input,
                 response,
                 &paths,
@@ -1915,6 +1929,7 @@ mod tests {
             "servers":[{"address":"127.0.0.1","port":1080}]
         }}]});
         let saved = apply_downloaded(
+            None,
             saved,
             first.clone(),
             &paths,
@@ -1933,6 +1948,7 @@ mod tests {
         let commented_config = format!("// managed by XKeen\n{before_config}");
         fs::write(&paths.config, &commented_config).await.unwrap();
         let saved = apply_downloaded(
+            None,
             saved,
             first,
             &paths,
@@ -1945,6 +1961,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), commented_config);
         let unchanged_content = fs::read_to_string(&paths.config).await.unwrap();
         let removed_dependency = apply_downloaded(
+            None,
             saved.clone(),
             json!({"nodes":[{"tag":"replacement","protocol":"socks","settings":{
                 "servers":[{"address":"127.0.0.1","port":1081}]
@@ -1968,6 +1985,7 @@ mod tests {
             "servers":[{"address":"127.0.0.1","port":1080}]
         },"streamSettings":{"network":"tcp"}}]});
         let failure = apply_downloaded(
+            None,
             saved,
             next,
             &paths,
@@ -1998,6 +2016,7 @@ mod tests {
         }))
         .unwrap();
         let saved = apply_downloaded(
+            None,
             saved,
             json!({
                 "not_modified": true,
@@ -2025,6 +2044,7 @@ mod tests {
         assert_eq!(validators["last_modified"], "current-date");
         assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), unchanged_content);
         let saved = apply_downloaded(
+            None,
             saved,
             json!({"not_modified": true}),
             &paths,
@@ -2044,6 +2064,7 @@ mod tests {
         let manual_content = r#"{"outbounds":[{"tag":"manual","protocol":"freedom"}]}"#;
         fs::write(&paths.config, manual_content).await.unwrap();
         let conflict = apply_downloaded(
+            None,
             saved.clone(),
             json!({"not_modified": true}),
             &paths,
@@ -2060,6 +2081,7 @@ mod tests {
         fs::write(&paths.config, &unchanged_content).await.unwrap();
         paths.prepare(false).await.unwrap();
         let blocked = apply_downloaded(
+            None,
             saved,
             json!({"not_modified": true}),
             &paths,

@@ -178,6 +178,9 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
             if (current.currentCore !== core || current.configs.some((config) => config.isDirty)) return []
           }
           const configs: Config[] = result.configs.map((c: any) => ({ ...c, savedContent: c.content, isDirty: false }))
+          if (Array.isArray(result.hidden_files)) {
+            dispatch({ type: 'SET_SETTINGS', settings: { hiddenConfigFiles: result.hidden_files } })
+          }
           dispatch({ type: 'SET_CONFIGS', configs })
           const yamlConfig = configs.find((c: any) => c.file.endsWith('/config.yaml') || c.file === 'config.yaml')
           const { port, secret, unix } = yamlConfig

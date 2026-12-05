@@ -488,7 +488,7 @@ async fn main() {
     }
 
     #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
-    tokio::spawn(xray_managed_subscriptions::scheduler());
+    tokio::spawn(xray_managed_subscriptions::scheduler(state.clone()));
 
     let secure_api = Router::new()
         .route("/api/xray/subscriptions/fetch", post(xray_subscriptions::fetch))

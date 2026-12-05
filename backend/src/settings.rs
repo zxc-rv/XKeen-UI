@@ -19,11 +19,7 @@ pub async fn patch_settings(State(state): State<AppState>, Json(patch): Json<ser
 
     let patch_sets_tz = patch.get("log").and_then(|l| l.get("timezone")).is_some();
 
-    let patch_sets_hidden_files = patch.pointer("/ui/hidden_files").is_some();
     json_merge(&mut file_json, patch);
-    if patch_sets_hidden_files {
-        file_json["ui"]["xray_api_visibility_set"] = true.into();
-    }
 
     if let serde_json::Value::Object(ref mut map) = file_json
         && let Some(legacy) = map.remove("timezoneOffset")
@@ -91,19 +87,37 @@ pub async fn patch_settings(State(state): State<AppState>, Json(patch): Json<ser
 
     *state.settings.write().unwrap() = settings;
 
-    if let Err(e) = tokio::fs::create_dir_all(XKEEN_CONF_DIR).await {
-        return Json(serde_json::json!({"success": false, "error": e.to_string()}));
-    }
-
-    let serialized = serde_json::to_string_pretty(&file_json).unwrap();
-    let tmp = format!("{}.tmp", APP_CONFIG);
-    match tokio::fs::write(&tmp, &serialized).await {
-        Ok(_) => match tokio::fs::rename(&tmp, APP_CONFIG).await {
-            Ok(_) => Json(serde_json::json!({"success": true})),
-            Err(e) => Json(serde_json::json!({"success": false, "error": e.to_string()})),
-        },
+    match write_settings(&file_json).await {
+        Ok(_) => Json(serde_json::json!({"success": true})),
         Err(e) => Json(serde_json::json!({"success": false, "error": e.to_string()})),
     }
+}
+
+async fn write_settings(file_json: &serde_json::Value) -> std::io::Result<()> {
+    tokio::fs::create_dir_all(XKEEN_CONF_DIR).await?;
+    let serialized = serde_json::to_string_pretty(file_json).unwrap();
+    let tmp = format!("{}.tmp", APP_CONFIG);
+    tokio::fs::write(&tmp, &serialized).await?;
+    tokio::fs::rename(&tmp, APP_CONFIG).await
+}
+
+#[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
+pub(crate) async fn hide_config_file(state: &AppState, file: &str) -> Result<(), String> {
+    let _guard = state.app_config_lock.lock().await;
+    let mut hidden = state.settings.read().unwrap().ui.hidden_files.clone();
+    if hidden.iter().any(|entry| entry == file) {
+        return Ok(());
+    }
+    hidden.push(file.to_owned());
+    let mut file_json = match tokio::fs::read_to_string(APP_CONFIG).await {
+        Ok(content) => serde_json::from_str::<serde_json::Value>(&content).map_err(|e| e.to_string())?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
+        Err(e) => return Err(e.to_string()),
+    };
+    json_merge(&mut file_json, serde_json::json!({"ui": {"hidden_files": hidden}}));
+    write_settings(&file_json).await.map_err(|e| e.to_string())?;
+    state.settings.write().unwrap().ui.hidden_files = hidden;
+    Ok(())
 }
 
 fn json_merge(a: &mut serde_json::Value, b: serde_json::Value) {
