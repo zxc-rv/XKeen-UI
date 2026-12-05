@@ -19,6 +19,15 @@ mod types;
 mod updater;
 mod version;
 mod websocket;
+#[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
+mod xray_managed_subscriptions;
+#[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
+mod xray_subscription_generator;
+#[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
+mod xray_subscription_nodes;
+#[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
+mod xray_subscription_transaction;
+mod xray_subscriptions;
 use crate::logger::{log, ts};
 use crate::types::*;
 use axum::http::StatusCode;
@@ -478,7 +487,13 @@ async fn main() {
         }
     }
 
+    #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
+    tokio::spawn(xray_managed_subscriptions::scheduler(state.clone()));
+
     let secure_api = Router::new()
+        .route("/api/xray/subscriptions/fetch", post(xray_subscriptions::fetch))
+        .merge(xray_subscriptions::preview_routes())
+        .merge(xray_subscriptions::managed_routes())
         .route(
             "/api/control",
             get(controller::get_control).post(controller::post_control),

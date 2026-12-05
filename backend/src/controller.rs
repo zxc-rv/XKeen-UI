@@ -120,6 +120,51 @@ pub fn get_pid(name: &str) -> Vec<i32> {
         .collect()
 }
 
+fn is_temporary_xray(cmdline: &[u8]) -> bool {
+    cmdline.split(|byte| *byte == 0).any(|arg| {
+        arg == b"-test"
+            || arg == b"version"
+            || arg.starts_with(b"@healthcheck-")
+            || arg.starts_with(b"@xkeen-ui-test-cfg-")
+    })
+}
+
+fn is_managed_xray_process(cmdline: &[u8], environ: &[u8], state: Option<char>) -> bool {
+    let arguments: Vec<_> = cmdline.split(|byte| *byte == 0).filter(|arg| !arg.is_empty()).collect();
+    if arguments.is_empty() || matches!(state, Some('Z' | 'X')) || is_temporary_xray(cmdline) {
+        return false;
+    }
+    if !arguments.iter().any(|arg| *arg == b"run") {
+        return false;
+    }
+    let has_environment = |key: &[u8], expected: &[u8]| {
+        environ
+            .split(|byte| *byte == 0)
+            .any(|entry| entry.strip_prefix(key).is_some_and(|value| value == expected))
+    };
+    has_environment(b"XRAY_LOCATION_CONFDIR=", XRAY_CONF_DIR.as_bytes())
+        && has_environment(b"XRAY_LOCATION_ASSET=", XRAY_ASSET_DIR.as_bytes())
+}
+
+fn process_state(stat: &str) -> Option<char> {
+    stat.rsplit_once(") ")?.1.chars().next()
+}
+
+/// Xray subprocesses used for pings and config validation are not the managed core.
+pub fn get_main_xray_pids() -> Vec<i32> {
+    get_pid("xray")
+        .into_iter()
+        .filter(|pid| {
+            let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+            let environ = std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
+            let state = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .ok()
+                .and_then(|stat| process_state(&stat));
+            is_managed_xray_process(&cmdline, &environ, state)
+        })
+        .collect()
+}
+
 fn running_cores() -> HashSet<&'static str> {
     let Ok(entries) = std::fs::read_dir("/proc") else {
         return HashSet::new();
@@ -132,7 +177,12 @@ fn running_cores() -> HashSet<&'static str> {
 }
 
 pub async fn soft_restart(core: &str) -> Result<(), String> {
-    for pid in get_pid(core) {
+    let pids = if core == "xray" {
+        get_main_xray_pids()
+    } else {
+        get_pid(core)
+    };
+    for pid in pids {
         _ = kill(Pid::from_raw(pid), Signal::SIGKILL);
     }
 
@@ -186,6 +236,12 @@ pub async fn soft_restart(core: &str) -> Result<(), String> {
 
 pub async fn get_control(State(state): State<AppState>) -> impl IntoResponse {
     let running = tokio::task::spawn_blocking(running_cores).await.unwrap_or_default();
+    let mut running = running;
+    if get_main_xray_pids().is_empty() {
+        running.remove("xray");
+    } else {
+        running.insert("xray");
+    }
     let mut current_core = state.core.read().unwrap().clone();
 
     if !running.contains(current_core.name.as_str()) {
@@ -280,6 +336,7 @@ pub async fn wait_mihomo_ready(start_offset: usize) -> Result<(), String> {
 }
 
 pub async fn post_control(State(state): State<AppState>, Json(req): Json<ControlReq>) -> impl IntoResponse {
+    let _writer = crate::configs::CONFIG_WRITER.lock().await;
     match req.action.as_str() {
         "switchCore" => {
             let old = state.core.read().unwrap().name.clone();
@@ -287,6 +344,17 @@ pub async fn post_control(State(state): State<AppState>, Json(req): Json<Control
                 return Json(ApiResponse {
                     success: true,
                     error: None,
+                    data: None,
+                });
+            }
+
+            #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
+            if old == "xray"
+                && let Err(error) = crate::xray_managed_subscriptions::record_manual_xray_stop().await
+            {
+                return Json(ApiResponse {
+                    success: false,
+                    error: Some(error),
                     data: None,
                 });
             }
@@ -383,6 +451,18 @@ pub async fn post_control(State(state): State<AppState>, Json(req): Json<Control
                 _ = fs::write(error_log_path(), b"").await;
             }
 
+            #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
+            if a == "stop"
+                && cur_name == "xray"
+                && let Err(error) = crate::xray_managed_subscriptions::record_manual_xray_stop().await
+            {
+                return Json(ApiResponse {
+                    success: false,
+                    error: Some(error),
+                    data: None,
+                });
+            }
+
             let args: &[&str] = match a {
                 "start" => &["start", "on"],
                 "hardRestart" => &["restart", "on"],
@@ -422,4 +502,35 @@ pub async fn post_control(State(state): State<AppState>, Json(req): Json<Control
         error: None,
         data: None,
     })
+}
+
+#[cfg(test)]
+mod xray_process_tests {
+    use super::{is_managed_xray_process, is_temporary_xray, process_state};
+
+    #[test]
+    fn distinguishes_healthchecks_and_validations_from_main_xray() {
+        assert!(is_temporary_xray(b"xray\0-format\0json\0-c\0@healthcheck-12-34\0"));
+        assert!(is_temporary_xray(b"xray\0run\0-test\0-format\0json\0"));
+        assert!(!is_temporary_xray(b"xray\0run\0"));
+    }
+
+    #[test]
+    fn identifies_only_live_xkeen_xray_with_expected_config_environment() {
+        let args = b"xray\0run\0";
+        let environment =
+            b"PATH=/opt/bin\0XRAY_LOCATION_CONFDIR=/opt/etc/xray/configs\0XRAY_LOCATION_ASSET=/opt/etc/xray/dat\0";
+        assert!(is_managed_xray_process(args, environment, Some('S')));
+        assert!(!is_managed_xray_process(b"", environment, Some('S')));
+        assert!(!is_managed_xray_process(args, b"", Some('S')));
+        assert!(!is_managed_xray_process(
+            args,
+            b"XRAY_LOCATION_CONFDIR=/tmp/xray\0XRAY_LOCATION_ASSET=/tmp/dat\0",
+            Some('S')
+        ));
+        assert!(!is_managed_xray_process(args, environment, Some('Z')));
+        assert!(!is_managed_xray_process(b"xray\0run\0-test\0", environment, Some('S')));
+        assert_eq!(process_state("315 (xray) S 1 2 3"), Some('S'));
+        assert_eq!(process_state("invalid"), None);
+    }
 }

@@ -407,10 +407,12 @@ const parseHysteria2Xray = (uri) => {
   }
 }
 
-function generateConfigForCore(uri, core = 'xray', existingConfig = '') {
+function generateConfigForCore(uri, core = 'xray', existingConfig = '', nextIndexes) {
+  const hasTag = typeof existingConfig === 'function' ? existingConfig : (tag) => existingConfig.includes(tag)
   const generateName = (base) => {
-    let index = 1
-    while (existingConfig.includes(`${base}_${index}`)) index++
+    let index = nextIndexes?.[base] ?? 1
+    while (hasTag(`${base}_${index}`)) index++
+    if (nextIndexes) nextIndexes[base] = index + 1
     return `${base}_${index}`
   }
 
@@ -450,13 +452,13 @@ function generateConfigForCore(uri, core = 'xray', existingConfig = '') {
   if (core !== 'mihomo' && uri.startsWith('http')) throw new Error('Подписки в Xray не поддерживаются')
   if (core !== 'mihomo' && (uri.startsWith('hysteria2') || uri.startsWith('hy2'))) {
     const config = parseHysteria2Xray(uri)
-    if (config.tag === 'PROXY' || existingConfig.includes(config.tag)) config.tag = generateName('hysteria')
+    if (config.tag === 'PROXY' || hasTag(config.tag)) config.tag = generateName('hysteria')
     config.streamSettings.sockopt = { mark: 255 }
     return { type: 'outbound', content: JSON.stringify(config, null, 2) }
   }
 
   const config = parseProxyUri(uri)
-  if (config.tag === 'PROXY' || existingConfig.includes(config.tag)) config.tag = generateName(config.protocol)
+  if (config.tag === 'PROXY' || hasTag(config.tag)) config.tag = generateName(config.protocol)
   if (core !== 'mihomo') config.streamSettings = { ...config.streamSettings, sockopt: { mark: 255 } }
 
   return core === 'mihomo'

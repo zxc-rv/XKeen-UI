@@ -12,6 +12,8 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 use tokio::net::UnixListener;
 
+pub(crate) static CONFIG_WRITER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[derive(Serialize)]
 struct ConfigItem {
     file: String,
@@ -19,8 +21,8 @@ struct ConfigItem {
 }
 #[derive(Deserialize)]
 pub struct ConfigReq {
-    file: String,
-    content: String,
+    pub(crate) file: String,
+    pub(crate) content: String,
 }
 #[derive(Deserialize)]
 pub struct DeleteReq {
@@ -132,7 +134,8 @@ pub async fn get_configs(
     lst_configs.sort_by(|a, b| a.file.cmp(&b.file));
     core_configs.append(&mut lst_configs);
 
-    Json(serde_json::json!({ "success": true, "configs": core_configs }))
+    let hidden_files = state.settings.read().unwrap().ui.hidden_files.clone();
+    Json(serde_json::json!({ "success": true, "configs": core_configs, "hidden_files": hidden_files }))
 }
 
 fn get_allowed_prefixes(state: &AppState, is_lst: bool) -> Vec<String> {
@@ -180,9 +183,42 @@ pub(crate) fn check_access(file: &str, state: &AppState) -> Result<bool, &'stati
     Ok(file.ends_with(".lst"))
 }
 
+fn is_managed_xray_subscription_file(file: &str) -> bool {
+    #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
+    return crate::xray_managed_subscriptions::owns_config(Path::new(file));
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "mips")))]
+    {
+        let _ = file;
+        false
+    }
+}
+
+pub(crate) async fn read_xray_validation_files(dir: &Path, excluded: &Path) -> Result<Vec<ConfigReq>, String> {
+    let mut entries = tokio::fs::read_dir(dir).await.map_err(|error| error.to_string())?;
+    let mut files = Vec::new();
+    while let Some(entry) = entries.next_entry().await.map_err(|error| error.to_string())? {
+        let path = entry.path();
+        if path != excluded
+            && path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("jsonc"))
+        {
+            files.push(ConfigReq {
+                file: path.to_string_lossy().into_owned(),
+                content: tokio::fs::read_to_string(&path)
+                    .await
+                    .map_err(|error| error.to_string())?,
+            });
+        }
+    }
+    Ok(files)
+}
+
 pub async fn put_config(
     State(state): State<AppState>, Query(params): Query<HashMap<String, String>>, Json(req): Json<ConfigReq>,
 ) -> impl IntoResponse {
+    let _writer = CONFIG_WRITER.lock().await;
     let is_lst = match check_access(&req.file, &state) {
         Ok(val) => val,
         Err(error) => return api_error(error),
@@ -202,37 +238,15 @@ pub async fn put_config(
             return apply_mihomo_hot_reload(&state, &req.file, &content, close_conns).await;
         }
         if core_type == "xray" {
-            let mut validate_files = Vec::new();
-            if let Ok(mut entries) = tokio::fs::read_dir(XRAY_CONF_DIR).await {
-                let mut found_current = false;
-                while let Ok(Some(entry)) = entries.next_entry().await {
-                    let path = entry.path();
-                    if path.extension().is_some_and(|e| e == "json") {
-                        let path_str = path.to_string_lossy().into_owned();
-                        let file_content = if path_str == req.file {
-                            found_current = true;
-                            content.clone()
-                        } else {
-                            tokio::fs::read_to_string(&path).await.unwrap_or_default()
-                        };
-                        validate_files.push(ConfigReq {
-                            file: path_str,
-                            content: file_content,
-                        });
-                    }
-                }
-                if !found_current {
-                    validate_files.push(ConfigReq {
-                        file: req.file.clone(),
-                        content: content.clone(),
-                    });
-                }
-            } else {
-                validate_files.push(ConfigReq {
-                    file: req.file.clone(),
-                    content: content.clone(),
-                });
-            }
+            let mut validate_files =
+                match read_xray_validation_files(Path::new(XRAY_CONF_DIR), Path::new(&req.file)).await {
+                    Ok(files) => files,
+                    Err(error) => return api_error(error),
+                };
+            validate_files.push(ConfigReq {
+                file: req.file.clone(),
+                content: content.clone(),
+            });
 
             if let Err(err_msg) = validate_core(&validate_files).await {
                 log("ERROR", err_msg);
@@ -248,6 +262,10 @@ pub async fn put_config(
 }
 
 pub async fn post_config(State(state): State<AppState>, Json(req): Json<ConfigReq>) -> impl IntoResponse {
+    let _writer = CONFIG_WRITER.lock().await;
+    if is_managed_xray_subscription_file(&req.file) {
+        return api_error("Имя зарезервировано для файлов подписок Xray");
+    }
     let is_lst = match check_access(&req.file, &state) {
         Ok(val) => val,
         Err(error) => return api_error(error),
@@ -267,8 +285,19 @@ pub async fn post_config(State(state): State<AppState>, Json(req): Json<ConfigRe
 }
 
 pub async fn delete_config(State(state): State<AppState>, Json(req): Json<DeleteReq>) -> impl IntoResponse {
+    let _writer = CONFIG_WRITER.lock().await;
     if let Err(e) = check_access(&req.file, &state) {
         return api_error(e);
+    }
+    #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
+    if is_managed_xray_subscription_file(&req.file) {
+        // Subscription operations acquire UPDATE before CONFIG_WRITER.
+        // Release this guard before delegating to the normal removal transaction.
+        drop(_writer);
+        return match crate::xray_managed_subscriptions::remove_by_config(Path::new(&req.file)).await {
+            Ok(_) => api_ok(),
+            Err(error) => api_error(error),
+        };
     }
     if fs::remove_file(&req.file).is_err() {
         return api_error("Delete error");
@@ -277,6 +306,10 @@ pub async fn delete_config(State(state): State<AppState>, Json(req): Json<Delete
 }
 
 pub async fn patch_config(State(state): State<AppState>, Json(req): Json<RenameReq>) -> impl IntoResponse {
+    let _writer = CONFIG_WRITER.lock().await;
+    if is_managed_xray_subscription_file(&req.file) || is_managed_xray_subscription_file(&req.new_file) {
+        return api_error("Имя файла связано с подпиской Xray и не может быть изменено через редактор");
+    }
     if let Err(e) = check_access(&req.file, &state) {
         return api_error(e);
     }
@@ -313,7 +346,7 @@ const VALIDATION_TIMEOUT: Duration = Duration::from_secs(30);
 /// (`DecodeJSONConfigStrict`, infra/conf/serial) — конфиги с комментариями
 /// (JSON5/JSONC) будут отклонены. Это фундаментальное ограничение remote-лоадера,
 /// а не баг.
-async fn validate_core(files: &[ConfigReq]) -> Result<(), String> {
+pub(crate) async fn validate_core(files: &[ConfigReq]) -> Result<(), String> {
     // Валидируем только json/jsonc — ровно такой набор xray отбирает из
     // конфигдиректории при формате json (`getRegepxByFormat`).
     let mut sorted: Vec<&ConfigReq> = files
@@ -678,6 +711,38 @@ mod tests {
             ),
             req("/opt/etc/xray/00-log.json", r#"{"log":{"loglevel":"none"}}"#),
             req("/opt/etc/xray/20-in.json", r#"{"inbounds":[]}"#),
+        ];
+        assert_eq!(validate_core(&files).await, Ok(()));
+    }
+
+    // Убедиться, что основной Outbound, несколько subscription tail-файлов и routing
+    // валидируются одним набором в том же порядке, что Xray читает -confdir.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn multiple_subscription_tail_files_resolve_routing_tags() {
+        if !xray_available().await {
+            return;
+        }
+        let files = vec![
+            req(
+                "/opt/etc/xray/configs/05_routing.json",
+                r#"{"routing":{"rules":[
+                    {"type":"field","domain":["domain:one.example"],"outboundTag":"subscription-one"},
+                    {"type":"field","domain":["domain:two.example"],"outboundTag":"subscription-two"},
+                    {"type":"field","network":"tcp,udp","outboundTag":"direct"}
+                ]}}"#,
+            ),
+            req(
+                "/opt/etc/xray/configs/04_outbounds_00000000000000000000000000000001_tail.json",
+                r#"{"outbounds":[{"tag":"subscription-one","protocol":"freedom","settings":{}}]}"#,
+            ),
+            req(
+                "/opt/etc/xray/configs/04_outbounds.json",
+                r#"{"outbounds":[{"tag":"direct","protocol":"freedom","settings":{}}]}"#,
+            ),
+            req(
+                "/opt/etc/xray/configs/04_outbounds_00000000000000000000000000000002_tail.json",
+                r#"{"outbounds":[{"tag":"subscription-two","protocol":"freedom","settings":{}}]}"#,
+            ),
         ];
         assert_eq!(validate_core(&files).await, Ok(()));
     }

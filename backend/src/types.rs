@@ -143,7 +143,9 @@ pub struct UpdateEvent {
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum UpdateEventData {
-    Stage { stage: String },
+    Stage {
+        stage: String,
+    },
     Log {
         ts: String,
         ts_utc: i64,
@@ -152,8 +154,15 @@ pub enum UpdateEventData {
         #[serde(skip_serializing_if = "Option::is_none")]
         append: Option<bool>,
     },
-    Progress { downloaded: u64, total: u64, speed: f64 },
-    Done { success: bool, error: Option<String> },
+    Progress {
+        downloaded: u64,
+        total: u64,
+        speed: f64,
+    },
+    Done {
+        success: bool,
+        error: Option<String>,
+    },
 }
 
 /// Команда управляющих кнопок окна обновления.
