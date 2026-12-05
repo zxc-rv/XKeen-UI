@@ -1126,20 +1126,7 @@ async fn delete_saved(saved: &Saved, paths: &SubscriptionFiles, config_dir: &Pat
         if !matches_config_hash(Some(content), saved.config_hash.as_deref()) {
             return Err("Файл подписки изменён вручную".into());
         }
-        let document = parse_xray_json(content).map_err(|_| "Не удалось разобрать Outbounds подписки")?;
-        let (remaining, _, dependencies, _) = other_configs(config_dir, &paths.config).await?;
-        if document["outbounds"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|node| node["tag"].as_str())
-            .any(|tag| dependencies.references(tag))
-        {
-            return Err(
-                "Узлы подписки используются правилами или другими подключениями. Удалите ссылки на них и повторите."
-                    .into(),
-            );
-        }
+        let remaining = crate::configs::read_xray_validation_files(config_dir, &paths.config).await?;
         validate_core(&remaining).await.map_err(|error| {
             log("ERROR", error);
             "Xray отклонил конфигурацию без подписки. Подробности в журнале".to_owned()
