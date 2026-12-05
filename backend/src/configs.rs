@@ -134,7 +134,8 @@ pub async fn get_configs(
     lst_configs.sort_by(|a, b| a.file.cmp(&b.file));
     core_configs.append(&mut lst_configs);
 
-    Json(serde_json::json!({ "success": true, "configs": core_configs }))
+    let hidden_files = state.settings.read().unwrap().ui.hidden_files.clone();
+    Json(serde_json::json!({ "success": true, "configs": core_configs, "hidden_files": hidden_files }))
 }
 
 fn get_allowed_prefixes(state: &AppState, is_lst: bool) -> Vec<String> {
