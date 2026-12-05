@@ -508,17 +508,15 @@ pub async fn scheduler(state: AppState) {
             *RECOVERY_ERROR.lock().await = None;
         }
         let Ok(records) = read_all().await else { continue };
-        let state = &state;
-        run_due(records, now(), async |id| {
+        for id in due_ids(records, now()) {
             let _guard = UPDATE.lock().await;
             // Another request may have edited, removed, or refreshed this subscription.
             if let Ok(current) = read_saved(&id).await
                 && is_due(&current, now())
             {
-                let _ = refresh_saved(Some(state), &id).await;
+                let _ = refresh_saved(Some(&state), &id).await;
             }
-        })
-        .await;
+        }
     }
 }
 
@@ -543,12 +541,8 @@ fn retry_delay(attempt: u32, provider_retry_after: i64) -> i64 {
     backoff.max(provider_retry_after.clamp(30, 86_400))
 }
 
-async fn run_due(records: Vec<Saved>, at: i64, mut refresh: impl AsyncFnMut(String)) {
-    for record in records {
-        if is_due(&record, at) {
-            refresh(record.id).await;
-        }
-    }
+fn due_ids(records: Vec<Saved>, at: i64) -> impl Iterator<Item = String> {
+    records.into_iter().filter(move |record| is_due(record, at)).map(|record| record.id)
 }
 
 async fn recover() -> Result<(), String> {
@@ -1800,7 +1794,7 @@ mod tests {
         write_atomic(&paths.metadata, &serde_json::to_string(&saved).unwrap())
             .await
             .unwrap();
-        run_due(vec![saved], now(), async |_| {
+        for _ in due_ids(vec![saved], now()) {
             let input: Saved = serde_json::from_str(&fs::read_to_string(&paths.metadata).await.unwrap()).unwrap();
             let response = download_saved(&input, &mut 300).await.expect("HTTPS fixture parsed");
             apply_downloaded(
@@ -1814,8 +1808,7 @@ mod tests {
             )
             .await
             .expect("applied subscription");
-        })
-        .await;
+        }
         let saved: Saved = serde_json::from_str(&fs::read_to_string(&paths.metadata).await.unwrap()).unwrap();
         assert!(saved.last_success.is_some() && saved.next_update > now());
         let installed: Value = serde_json::from_str(&fs::read_to_string(&paths.config).await.unwrap()).unwrap();
@@ -1861,8 +1854,7 @@ mod tests {
             validators: Validators::default(),
             service_outbounds_filtered: false,
         };
-        let mut attempted = Vec::new();
-        run_due(
+        let attempted: Vec<_> = due_ids(
             vec![
                 saved("disabled", 0, 0),
                 saved("retry-later", 86_400, 101),
@@ -1870,9 +1862,8 @@ mod tests {
                 saved("also-due", 3_600, 100),
             ],
             100,
-            async |id| attempted.push(id),
         )
-        .await;
+        .collect();
         assert_eq!(attempted, ["overdue", "also-due"]);
     }
 
