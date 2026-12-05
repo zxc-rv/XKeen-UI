@@ -110,6 +110,22 @@ export function planXraySubscription<T extends { tag?: unknown }>(
     displayNames.set(tag, baseTag)
     nodes.push({ ...outbound, tag })
   }
+  // A collision may rename both an outbound and its local dependencies.
+  const renamed = new Map<string, string>()
+  const ambiguous = new Set<string>()
+  for (const [tag, sourceTag] of displayNames) {
+    if (renamed.has(sourceTag)) ambiguous.add(sourceTag)
+    else renamed.set(sourceTag, tag)
+  }
+  for (let i = 0; i < nodes.length; i++) {
+    const node = structuredClone(nodes[i])
+    for (const [parent, key] of subscriptionReferenceFields(node)) {
+      const reference = parent[key]
+      const tag = typeof reference === 'string' && !ambiguous.has(reference) ? renamed.get(reference) : undefined
+      if (tag) parent[key] = tag
+    }
+    nodes[i] = node
+  }
   return { nodes, skipped, identities, displayNames, replacements }
 }
 
@@ -240,4 +256,34 @@ export const MANAGED_XRAY_SUBSCRIPTIONS_CHANGED = 'xkeen:xray-managed-subscripti
 
 export function isSubscriptionProxy({ protocol }: Outbound) {
   return typeof protocol === 'string' && !['freedom', 'dns', 'blackhole', 'loopback'].includes(protocol.toLowerCase())
+}
+
+function subscriptionReferenceFields(node: Outbound): [Outbound, string][] {
+  const fields: [Outbound | undefined, string][] = [
+    [node.proxySettings, 'tag'],
+    [node.streamSettings?.sockopt, 'dialerProxy'],
+    [node.streamSettings?.xhttpSettings?.extra?.downloadSettings?.sockopt, 'dialerProxy'],
+    [node.streamSettings?.xhttpSettings?.downloadSettings?.sockopt, 'dialerProxy'],
+  ]
+  return fields.filter((field): field is [Outbound, string] => !!field[0] && typeof field[0] === 'object')
+}
+
+export function selectSubscriptionOutbounds<T extends Outbound>(nodes: T[], excludedTags: ReadonlySet<string>): T[] {
+  const byTag = new Map(nodes.map((node) => [String(node.tag), node]))
+  const selected = new Set(nodes.filter((node) => isSubscriptionProxy(node) && !excludedTags.has(node.tag)).map((node) => String(node.tag)))
+  const pending = [...selected]
+  while (pending.length) {
+    const node = byTag.get(pending.pop()!)
+    if (!node) continue
+    for (const [parent, key] of subscriptionReferenceFields(node)) {
+      const reference = parent[key]
+      if (typeof reference !== 'string' || selected.has(reference)) continue
+      const dependency = byTag.get(reference)
+      if (dependency && !isSubscriptionProxy(dependency)) {
+        selected.add(reference)
+        pending.push(reference)
+      }
+    }
+  }
+  return nodes.filter((node) => selected.has(String(node.tag)))
 }
