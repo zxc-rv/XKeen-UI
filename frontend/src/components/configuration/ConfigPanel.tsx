@@ -1290,7 +1290,17 @@ export function ConfigPanel({
             <span
               aria-hidden="true"
               ref={navIndicatorRef}
-              className={cn('pointer-events-none absolute inset-y-0 left-0 rounded-full bg-accent/70 transition-transform duration-300 ease-out motion-reduce:transition-none', navDragging && 'duration-75')}
+              className={cn(
+                'pointer-events-none absolute inset-y-0 left-0 rounded-full transition-[transform,background-color] duration-300 ease-out motion-reduce:transition-none',
+                currentPanel === 'log'
+                  ? isRunning
+                    ? 'bg-emerald-500/15'
+                    : isServicePending
+                      ? 'bg-amber-500/15'
+                      : 'bg-red-500/15'
+                  : 'bg-accent/70',
+                navDragging && 'duration-75'
+              )}
               style={{ width: `${100 / panelNavItems.length}%`, transform: `translateX(${Math.max(0, panelNavItems.findIndex((item) => item.value === currentPanel)) * 100}%)` }}
             />
             {panelNavItems.map(({ value, label, icon: NavIcon, disabled }) => {
