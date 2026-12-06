@@ -555,6 +555,11 @@ export function ConfigPanel({
   const [mountedPanels, setMountedPanels] = useState<Set<string>>(() => new Set(['selectors']))
   const panelScrollRefs = useRef<Partial<Record<PanelTab, HTMLDivElement | null>>>({})
   const panelPointerDownRef = useRef<PanelTab | null>(null)
+  const navGesture = useRef<{ pointerId: number; startX: number; dragging: boolean; index: number } | null>(null)
+  const navIndicatorRef = useRef<HTMLSpanElement | null>(null)
+  const suppressNavClick = useRef(false)
+  const [navDragging, setNavDragging] = useState(false)
+  const [navKeyboardFocus, setNavKeyboardFocus] = useState(false)
   const scrollPanelToTop = useCallback((panel: PanelTab) => {
     panelScrollRefs.current[panel]?.querySelector<HTMLElement>('[data-panel-scroll]')?.scrollTo({ top: 0, behavior: 'smooth' })
   }, [])
@@ -1221,16 +1226,73 @@ export function ConfigPanel({
   const isServicePending = serviceStatus === 'pending' || serviceStatus === 'loading'
   const hasUpdate = isOutdatedCore || isOutdatedUI
   const statusTabTone = isRunning
-    ? 'text-emerald-500! dark:text-emerald-400! data-active:bg-emerald-500/15! data-active:text-emerald-400!'
+    ? 'text-emerald-500! dark:text-emerald-400! data-active:text-emerald-400!'
     : isServicePending
-      ? 'text-amber-500! dark:text-amber-400! data-active:bg-amber-500/15! data-active:text-amber-400!'
-      : 'text-red-500! dark:text-red-400! data-active:bg-red-500/15! data-active:text-red-400!'
+      ? 'text-amber-500! dark:text-amber-400! data-active:text-amber-400!'
+      : 'text-red-500! dark:text-red-400! data-active:text-red-400!'
 
   const mobilePanelNav = (
     <div className="absolute inset-x-3 bottom-3 z-20 md:hidden">
-      <div className="border-border/70 bg-card/70 rounded-full border p-1 shadow-lg backdrop-blur-xl backdrop-saturate-150">
+      <div className="border-border/70 bg-card/75 rounded-full border p-1 shadow-lg backdrop-blur-md backdrop-saturate-150">
         <Tabs value={currentPanel} onValueChange={(value) => changePanel(value as PanelTab)} className="w-full gap-0">
-          <TabsList variant="line" className="h-auto! w-full gap-0 rounded-full bg-transparent p-0">
+          <TabsList
+            variant="line"
+            className="relative h-auto! w-full touch-pan-y gap-0 rounded-full bg-transparent p-0"
+            onPointerDown={(event) => {
+              if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return
+              setNavKeyboardFocus(false)
+              suppressNavClick.current = false
+              navGesture.current = { pointerId: event.pointerId, startX: event.clientX, dragging: false, index: panelNavItems.findIndex((item) => item.value === currentPanel) }
+            }}
+            onPointerMove={(event) => {
+              const gesture = navGesture.current
+              if (!gesture || gesture.pointerId !== event.pointerId) return
+              if (!gesture.dragging && Math.abs(event.clientX - gesture.startX) < 6) return
+              if (!gesture.dragging) {
+                gesture.dragging = true
+                setNavDragging(true)
+                event.currentTarget.setPointerCapture(event.pointerId)
+              }
+              const rect = event.currentTarget.getBoundingClientRect()
+              const index = Math.max(0, Math.min(panelNavItems.length - 1, Math.floor(((event.clientX - rect.left) / rect.width) * panelNavItems.length)))
+              if (!panelNavItems[index]?.disabled) {
+                gesture.index = index
+                const position = Math.max(0, Math.min(panelNavItems.length - 1, ((event.clientX - rect.left) / rect.width) * panelNavItems.length - 0.5))
+                if (navIndicatorRef.current) navIndicatorRef.current.style.transform = `translateX(${position * 100}%)`
+              }
+            }}
+            onPointerUp={(event) => {
+              const gesture = navGesture.current
+              if (!gesture || gesture.pointerId !== event.pointerId) return
+              navGesture.current = null
+              setNavDragging(false)
+              if (gesture.dragging) {
+                suppressNavClick.current = true
+                const item = panelNavItems[gesture.index]
+                if (navIndicatorRef.current) navIndicatorRef.current.style.transform = `translateX(${Math.max(0, gesture.index) * 100}%)`
+                if (item && !item.disabled) changePanel(item.value)
+              }
+            }}
+            onPointerCancel={() => {
+              navGesture.current = null
+              setNavDragging(false)
+              if (navIndicatorRef.current) navIndicatorRef.current.style.transform = `translateX(${Math.max(0, panelNavItems.findIndex((item) => item.value === currentPanel)) * 100}%)`
+            }}
+            onClickCapture={(event) => {
+              if (suppressNavClick.current) {
+                suppressNavClick.current = false
+                event.preventDefault()
+                event.stopPropagation()
+              }
+            }}
+            onKeyDownCapture={() => setNavKeyboardFocus(true)}
+          >
+            <span
+              aria-hidden="true"
+              ref={navIndicatorRef}
+              className={cn('pointer-events-none absolute inset-y-0 left-0 rounded-full bg-accent/70 transition-transform duration-300 ease-out motion-reduce:transition-none', navDragging && 'duration-75')}
+              style={{ width: `${100 / panelNavItems.length}%`, transform: `translateX(${Math.max(0, panelNavItems.findIndex((item) => item.value === currentPanel)) * 100}%)` }}
+            />
             {panelNavItems.map(({ value, label, icon: NavIcon, disabled }) => {
               const isStatus = value === 'log'
               return (
@@ -1246,8 +1308,9 @@ export function ConfigPanel({
                     panelPointerDownRef.current = null
                   }}
                   className={cn(
-                    'text-muted-foreground h-auto! flex-1 flex-col gap-0.5 rounded-full px-1 py-2 text-[10px] font-medium after:hidden data-active:border-transparent!',
-                    isStatus ? statusTabTone : 'data-active:bg-blue-500/15! data-active:text-blue-400! dark:data-active:text-blue-400!'
+                    'text-muted-foreground relative h-auto! min-w-0 flex-1 flex-col gap-0.5 rounded-full border-0! px-1 py-2 text-[10px] font-medium shadow-none! focus:outline-none! after:hidden data-active:border-transparent! data-active:bg-transparent! data-[state=active]:border-transparent! data-[state=active]:bg-transparent!',
+                    navKeyboardFocus ? 'focus-visible:ring-2 focus-visible:ring-ring' : 'focus:ring-0! focus-visible:ring-0!',
+                    isStatus ? statusTabTone : 'data-active:text-primary'
                   )}
                 >
                   <span className="relative">
