@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const MAX_BYTES: usize = 1024 * 1024;
-const DEFAULT_USER_AGENT: &str = "XKeen-UI Subscription Fetcher";
+const DEFAULT_USER_AGENT: &str = "XKeen-UI";
 type FetchError = (StatusCode, Json<Value>);
 
 #[derive(Deserialize)]
@@ -610,6 +610,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn subscription_client_uses_xkeen_ui_as_the_default_user_agent() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                assert!(request.len() < 8192);
+                request.push(stream.read_u8().await.unwrap());
+            }
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                .await
+                .unwrap();
+            String::from_utf8(request).unwrap().to_ascii_lowercase()
+        });
+
+        subscription_client(Arc::new(Jar::default()))
+            .build()
+            .unwrap()
+            .get(format!("http://{address}/"))
+            .send()
+            .await
+            .unwrap();
+
+        assert!(server.await.unwrap().contains("user-agent: xkeen-ui\r\n"));
+    }
+
+    #[tokio::test]
     #[ignore = "requires a temporary TLS certificate for provider.example and other.example"]
     async fn cross_origin_https_redirect_strips_custom_headers() {
         use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
@@ -680,7 +712,7 @@ mod tests {
         let revision = |headers| subscription_revision("https://example.test/sub", headers, &Value::Null);
         assert_eq!(
             revision("X-HWID: test"),
-            revision("user-agent: XKeen-UI Subscription Fetcher\nx-hwid : test ")
+            revision("user-agent: XKeen-UI\nx-hwid : test ")
         );
         assert_eq!(
             revision("User-Agent: custom\nX-HWID: test"),
@@ -748,7 +780,7 @@ mod tests {
             .await
             .unwrap();
         let document: Value = serde_json::from_str(&default_ua.content.unwrap()).unwrap();
-        assert_eq!(document["headers"]["User-Agent"], "XKeen-UI Subscription Fetcher");
+        assert_eq!(document["headers"]["User-Agent"], "XKeen-UI");
 
         let mut headers = HeaderMap::new();
         headers.insert("user-agent", HeaderValue::from_static("fixture-agent/1.0"));

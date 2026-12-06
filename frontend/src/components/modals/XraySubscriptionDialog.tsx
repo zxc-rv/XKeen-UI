@@ -1,5 +1,5 @@
 import { GraveIcon } from '@/components/ui/ping-failed-icon'
-import { XRAY_USER_AGENTS } from './subscription-user-agents'
+import { DEFAULT_XRAY_USER_AGENT, XRAY_USER_AGENTS } from './subscription-user-agents'
 import { useLayoutEffect } from 'react'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
@@ -129,6 +129,7 @@ export function XraySubscriptionDialog({
 
   function requestHeaders() {
     const lines = subscriptionHeaders.split('\n').filter((line) => line.trim() && !hwidPattern.test(line.trim()))
+    if (!lines.some((line) => /^user-agent\s*:/i.test(line))) lines.push('User-Agent: ' + DEFAULT_XRAY_USER_AGENT)
     lines.push('x-hwid: ' + (hwid || defaultHwid))
     return lines.join('\n')
   }
@@ -175,7 +176,7 @@ export function XraySubscriptionDialog({
       const colon = line.indexOf(':')
       return { name: line.slice(0, colon).trim(), value: line.slice(colon + 1).trim() }
     })
-  const userAgent = headerPairs.find(({ name }) => name.toLowerCase() === 'user-agent')?.value ?? ''
+  const userAgent = headerPairs.find(({ name }) => name.toLowerCase() === 'user-agent')?.value ?? DEFAULT_XRAY_USER_AGENT
   const [customAgent, setCustomAgent] = useState(false)
   const showCustomAgent = customAgent || Boolean(userAgent && !XRAY_USER_AGENTS.includes(userAgent))
   const [headerName, setHeaderName] = useState('')
@@ -245,7 +246,10 @@ export function XraySubscriptionDialog({
     const parsed = parseXraySubscriptionResponse(payload)
     if (!parsed.ok) {
       setSubscriptionPreview(null)
-      setSubscriptionError(parsed.error)
+      const status = parsed.error.match(/\bHTTP\s+(\d{3})\b/i)?.[1]
+      const userAgentHint = status && status !== '429' ? ' Попробуйте выбрать другой User-Agent.' : ''
+      setSubscriptionError(parsed.error + userAgentHint)
+      if (userAgentHint) showToast(`Ответ провайдера HTTP ${status}. Попробуйте выбрать другой User-Agent.`, 'error')
       return
     }
 
@@ -338,9 +342,15 @@ export function XraySubscriptionDialog({
       .sort()
       .join('\n')
   const savedHeaders = savedSettings?.headers ?? ''
-  const previousHeaders = savedHeaders.split('\n').some((line) => hwidPattern.test(line.trim()))
-    ? savedHeaders
-    : savedHeaders + '\nx-hwid: ' + defaultHwid
+  const previousHeaders = [
+    savedHeaders,
+    ...(!savedHeaders.split('\n').some((line) => /^user-agent\s*:/i.test(line.trim()))
+      ? ['User-Agent: ' + DEFAULT_XRAY_USER_AGENT]
+      : []),
+    ...(!savedHeaders.split('\n').some((line) => hwidPattern.test(line.trim())) ? ['x-hwid: ' + defaultHwid] : []),
+  ]
+    .filter(Boolean)
+    .join('\n')
   const subscriptionChanged =
     !savedSettings ||
     metadataChanged ||
@@ -675,28 +685,25 @@ export function XraySubscriptionDialog({
                       <div className="grid content-start gap-1.5">
                         <Label className="flex h-4 items-center text-xs">User-Agent</Label>
                         <Select
-                          value={showCustomAgent ? 'custom' : userAgent || 'default'}
+                          value={showCustomAgent ? 'custom' : userAgent}
                           onValueChange={(value) => {
                             if (!value) return
                             setCustomAgent(value === 'custom')
-                            if (value !== 'custom') updateHeader('User-Agent', value === 'default' ? '' : value)
+                            if (value !== 'custom') updateHeader('User-Agent', value)
                           }}
                         >
                           <SelectTrigger size="sm" className="h-8 w-full text-xs" aria-label="User-Agent">
                             {showCustomAgent ? (
                               <span className="text-muted-foreground text-xs">Свой User-Agent...</span>
                             ) : (
-                              <SelectValue>{userAgent || 'По умолчанию'}</SelectValue>
+                              <SelectValue>{userAgent === DEFAULT_XRAY_USER_AGENT ? 'По умолчанию' : userAgent}</SelectValue>
                             )}
                           </SelectTrigger>
                           <SelectContent>
                             <SelectGroup>
-                              <SelectItem value="default">
-                                <span className="text-xs">По умолчанию</span>
-                              </SelectItem>
                               {XRAY_USER_AGENTS.map((value) => (
                                 <SelectItem key={value} value={value}>
-                                  <span className="text-xs">{value}</span>
+                                  <span className="text-xs">{value === DEFAULT_XRAY_USER_AGENT ? 'По умолчанию' : value}</span>
                                 </SelectItem>
                               ))}
                               <SelectItem value="custom">

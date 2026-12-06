@@ -151,9 +151,22 @@ pub fn subscription_identities(
         if group.len() > 1 && known_tags.contains_key(&base) {
             return Err("Появилось несколько узлов с прежним идентификатором; требуется повторный выбор");
         }
+        let mut transport_counts = BTreeMap::<String, usize>::new();
+        if group.len() > 1 || previously_split {
+            for (_, node) in &group {
+                *transport_counts
+                    .entry(transport_identity(&base, node)?)
+                    .or_default() += 1;
+            }
+        }
         for (tag, node) in &group {
             let identity = if group.len() > 1 || previously_split {
-                transport_identity(&base, node)?
+                let transport = transport_identity(&base, node)?;
+                if transport_counts.get(&transport).copied().unwrap_or_default() > 1 {
+                    format!("{transport}:tag:{:x}", md5::compute(tag.as_bytes()))
+                } else {
+                    transport
+                }
             } else {
                 base.clone()
             };
@@ -623,6 +636,23 @@ mod tests {
             assert_eq!(nodes[0]["tag"], "xhttp");
         }
         assert!(reconcile(vec![tcp], Some(&selection), &tags, &BTreeSet::new(), "inherit", &BTreeSet::new()).is_err());
+    }
+
+    #[test]
+    fn assigns_distinct_identities_to_same_transport_nodes_with_distinct_tags() {
+        let first = json!({
+            "tag":"node one",
+            "protocol":"vless",
+            "settings":{"vnext":[{"address":"edge.example","port":443,"users":[{"id":"uuid","encryption":"none"}]}]},
+            "streamSettings":{"network":"tcp","security":"tls","tlsSettings":{"serverName":"edge.example"}}
+        });
+        let mut second = first.clone();
+        second["tag"] = "node two".into();
+
+        let identities = subscription_identities(&[first, second], &BTreeMap::new()).unwrap();
+
+        assert_eq!(identities.len(), 2);
+        assert_ne!(identities["node one"], identities["node two"]);
     }
 
     #[test]

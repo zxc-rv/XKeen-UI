@@ -1,4 +1,12 @@
-export const XRAY_USER_AGENTS = ['Happ/5.6.0/ios/2608171408651', 'v2rayN/7.24.8', 'v2rayNG/2.2.6', 'INCY/4.0.4/Android']
+export const DEFAULT_XRAY_USER_AGENT = 'XKeen-UI'
+
+export const XRAY_USER_AGENTS = [
+  DEFAULT_XRAY_USER_AGENT,
+  'Happ/5.6.0/ios/2608171408651',
+  'v2rayN/7.24.8',
+  'v2rayNG/2.2.6',
+  'INCY/4.0.4/Android',
+]
 
 export const USER_AGENTS = [
   'ClashMeta/1.19.30; mihomo/1.19.30',
