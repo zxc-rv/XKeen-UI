@@ -1310,7 +1310,7 @@ export function ConfigPanel({
                   className={cn(
                     'text-muted-foreground relative h-auto! min-w-0 flex-1 flex-col gap-0.5 rounded-full border-0! px-1 py-2 text-[10px] font-medium shadow-none! focus:outline-none! after:hidden data-active:border-transparent! data-active:bg-transparent! data-[state=active]:border-transparent! data-[state=active]:bg-transparent!',
                     navKeyboardFocus ? 'focus-visible:ring-2 focus-visible:ring-ring' : 'focus:ring-0! focus-visible:ring-0!',
-                    isStatus ? statusTabTone : 'data-active:text-primary'
+                    isStatus ? statusTabTone : 'data-active:text-blue-400! dark:data-active:text-blue-400!'
                   )}
                 >
                   <span className="relative">
