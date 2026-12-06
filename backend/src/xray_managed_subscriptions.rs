@@ -1,3 +1,4 @@
+use crate::config_history;
 use crate::configs::{CONFIG_WRITER, ConfigReq, validate_core};
 use crate::controller::{get_main_xray_pids, soft_restart};
 use crate::logger::log;
@@ -11,6 +12,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
 use std::path::Path;
 use std::time::Duration;
 use tokio::fs;
@@ -437,7 +439,36 @@ async fn remove_target(target: RemoveTarget<'_>) -> Result<Value, String> {
             owner
         }
     };
-    delete_saved(&saved, &files(&saved.id), Path::new(XRAY_CONF_DIR)).await
+    let paths = files(&saved.id);
+    let config_path = paths.config.clone();
+    delete_subscription_and_history(
+        &config_path,
+        delete_saved(&saved, &paths, Path::new(XRAY_CONF_DIR)),
+        |file| async move { config_history::remove_history(&file).await },
+    )
+    .await
+}
+
+async fn delete_subscription_and_history<Fut, C, ClearFut>(
+    config_path: &Path, delete: Fut, clear_history: C,
+) -> Result<Value, String>
+where
+    Fut: Future<Output = Result<Value, String>>,
+    C: FnOnce(String) -> ClearFut,
+    ClearFut: Future<Output = std::io::Result<()>>,
+{
+    let result = delete.await?;
+    let file = config_path.to_string_lossy().into_owned();
+    if let Err(error) = clear_history(file).await {
+        log(
+            "WARN",
+            format!(
+                "Не удалось очистить историю удалённой подписки {}: {error}",
+                config_path.display()
+            ),
+        );
+    }
+    Ok(result)
 }
 
 pub(crate) async fn remove_by_config(file: &Path) -> Result<Value, String> {
@@ -618,28 +649,30 @@ async fn update(state: Option<&AppState>, mut saved: Saved, retry_seconds: &mut 
     if saved.creation_preview_id.is_some() && saved.last_success.is_none() && saved.config_name.is_none() {
         let config_dir = Path::new(XRAY_CONF_DIR);
         let occupied = owned_configs(Path::new(STORE), config_dir);
-        for index in 0..10000 {
-            let name = if index == 0 {
-                "04_subscription_tail.json".to_owned()
-            } else {
-                format!("04_subscription_{index}_tail.json")
-            };
-            let candidate = config_dir.join(&name);
-            if !occupied.contains(&candidate)
-                && !fs::try_exists(&candidate)
-                    .await
-                    .map_err(|_| "Не удалось проверить имя файла подписки")?
-            {
-                paths.config = candidate;
-                saved.config_name = Some(name);
-                break;
+        let candidate = select_subscription_config_path(config_dir, &occupied, |candidate| async move {
+            let file = candidate.to_string_lossy().into_owned();
+            match config_history::remove_history(&file).await {
+                Ok(()) => true,
+                Err(error) => {
+                    log(
+                        "WARN",
+                        format!(
+                            "Не удалось очистить старую историю перед созданием подписки {}: {error}",
+                            candidate.display()
+                        ),
+                    );
+                    false
+                }
             }
-        }
-        if saved.config_name.is_none() {
+        })
+        .await?;
+        let Some((candidate, name)) = candidate else {
             return Err("Не удалось подобрать имя файла подписки".into());
-        }
+        };
+        paths.config = candidate;
+        saved.config_name = Some(name);
     }
-    let result = apply_downloaded(
+    let result = apply_downloaded_with_revision(
         state,
         saved,
         response,
@@ -650,10 +683,55 @@ async fn update(state: Option<&AppState>, mut saved: Saved, retry_seconds: &mut 
     )
     .await;
     drop(writer);
+    if let Ok(applied) = &result
+        && let (Some(state), Some(revision)) = (state, applied.revision.as_ref())
+    {
+        let max_snapshots = state.settings.read().unwrap().config_history.max_snapshots;
+        if max_snapshots > 0
+            && let Some(previous) = revision.previous.as_deref()
+        {
+            let file = paths.config.to_string_lossy();
+            let date = chrono::Utc::now().to_rfc3339();
+            if let Err((_, error)) =
+                config_history::record_revision(&file, Some(previous), &revision.content, &date, max_snapshots).await
+            {
+                log(
+                    "ERROR",
+                    format!("Подписка Xray применена, но историю изменений сохранить не удалось: {error}"),
+                );
+            }
+        }
+    }
     if result.is_ok() && preview_id.is_some() {
         prune_previews(preview_id.as_deref()).await;
     }
-    result
+    result.map(|applied| applied.saved)
+}
+
+async fn select_subscription_config_path<F, Fut>(
+    config_dir: &Path, occupied: &BTreeSet<std::path::PathBuf>, mut clear_history: F,
+) -> Result<Option<(std::path::PathBuf, String)>, String>
+where
+    F: FnMut(std::path::PathBuf) -> Fut,
+    Fut: Future<Output = bool>,
+{
+    for index in 0..10000 {
+        let name = if index == 0 {
+            "04_subscription_tail.json".to_owned()
+        } else {
+            format!("04_subscription_{index}_tail.json")
+        };
+        let candidate = config_dir.join(&name);
+        if !occupied.contains(&candidate)
+            && !fs::try_exists(&candidate)
+                .await
+                .map_err(|_| "Не удалось проверить имя файла подписки")?
+            && clear_history(candidate.clone()).await
+        {
+            return Ok(Some((candidate, name)));
+        }
+    }
+    Ok(None)
 }
 
 fn validate_settings(settings: &Settings) -> Result<(), String> {
@@ -920,10 +998,20 @@ async fn download_saved(saved: &Saved, retry_seconds: &mut i64) -> Result<Value,
     })
 }
 
-async fn apply_downloaded<F, R>(
-    state: Option<&AppState>, mut saved: Saved, mut response: Value, paths: &SubscriptionFiles, config_dir: &Path, is_running: impl Fn() -> bool,
-    restart: F,
-) -> Result<Saved, String>
+struct SubscriptionFileRevision {
+    previous: Option<String>,
+    content: String,
+}
+
+struct AppliedDownload {
+    saved: Saved,
+    revision: Option<SubscriptionFileRevision>,
+}
+
+async fn apply_downloaded_with_revision<F, R>(
+    state: Option<&AppState>, mut saved: Saved, mut response: Value, paths: &SubscriptionFiles, config_dir: &Path,
+    is_running: impl Fn() -> bool, restart: F,
+) -> Result<AppliedDownload, String>
 where
     F: Fn() -> R,
     R: Future<Output = Result<(), String>>,
@@ -969,7 +1057,7 @@ where
         )
         .await
         .map_err(|_| "Ошибка записи настроек")?;
-        return Ok(saved);
+        return Ok(AppliedDownload { saved, revision: None });
     }
     let Value::Array(nodes) = response["nodes"].take() else {
         return Err("Подписка не содержит Outbounds".into());
@@ -1097,7 +1185,22 @@ where
         paths.commit().await.map_err(|_| "Ошибка завершения восстановления")?;
         return Err(error.into());
     }
-    Ok(saved)
+    let revision = changed.then_some(SubscriptionFileRevision { previous, content });
+    Ok(AppliedDownload { saved, revision })
+}
+
+#[cfg(test)]
+async fn apply_downloaded<F, R>(
+    state: Option<&AppState>, saved: Saved, response: Value, paths: &SubscriptionFiles, config_dir: &Path,
+    is_running: impl Fn() -> bool, restart: F,
+) -> Result<Saved, String>
+where
+    F: Fn() -> R,
+    R: Future<Output = Result<(), String>>,
+{
+    apply_downloaded_with_revision(state, saved, response, paths, config_dir, is_running, restart)
+        .await
+        .map(|applied| applied.saved)
 }
 
 async fn other_configs(
@@ -1379,6 +1482,76 @@ fn parse_managed_outbounds(content: &str) -> Result<Vec<Value>, String> {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex as StdMutex};
+
+    #[tokio::test]
+    async fn subscription_name_selection_skips_history_cleanup_failures() {
+        let config_dir = std::env::temp_dir().join(format!("xkeen-subscription-name-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&config_dir).await.unwrap();
+        let calls = Arc::new(StdMutex::new(Vec::new()));
+        let observed = calls.clone();
+        let selected = select_subscription_config_path(&config_dir, &BTreeSet::new(), move |candidate| {
+            let observed = observed.clone();
+            async move {
+                observed.lock().unwrap().push(candidate.clone());
+                candidate.file_name().unwrap() != "04_subscription_tail.json"
+            }
+        })
+        .await
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(selected.1, "04_subscription_1_tail.json");
+        assert_eq!(calls.lock().unwrap().len(), 2);
+        assert_eq!(
+            calls.lock().unwrap()[0].file_name().unwrap(),
+            "04_subscription_tail.json"
+        );
+        let _ = fs::remove_dir_all(config_dir).await;
+    }
+
+    #[tokio::test]
+    async fn failed_subscription_delete_does_not_attempt_history_cleanup() {
+        let cleaned = Arc::new(AtomicUsize::new(0));
+        let cleanup_counter = cleaned.clone();
+        let result = delete_subscription_and_history(
+            Path::new("/tmp/04_subscription_tail.json"),
+            async { Err("delete failed".to_owned()) },
+            move |_| {
+                let cleanup_counter = cleanup_counter.clone();
+                async move {
+                    cleanup_counter.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                }
+            },
+        )
+        .await;
+
+        assert_eq!(result.unwrap_err(), "delete failed");
+        assert_eq!(cleaned.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn successful_subscription_delete_cleans_history_after_file_transaction() {
+        let deleted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let delete_flag = deleted.clone();
+        let cleanup_flag = deleted.clone();
+        let result = delete_subscription_and_history(
+            Path::new("/tmp/04_subscription_tail.json"),
+            async move {
+                delete_flag.store(true, Ordering::SeqCst);
+                Ok(json!({ "success": true }))
+            },
+            move |_| async move {
+                assert!(cleanup_flag.load(Ordering::SeqCst));
+                Ok(())
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(result["success"], true);
+    }
 
     #[tokio::test]
     async fn manual_refresh_reports_busy_before_touching_files() {
