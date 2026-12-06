@@ -17,6 +17,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useAppContext } from '@/lib/store'
 import {
@@ -345,13 +346,14 @@ export function XraySubscriptions({
                       </Tooltip>
                     )}
                   </div>
-                  <ul className="divide-border divide-y">
+                  <ul className="flex flex-col gap-2 p-2">
                     {!rows.length && <li className="text-muted-foreground py-8 text-center text-sm">Нет совпадений</li>}
                     {rows.map((row) => {
                       const expiresAt = row.usage?.expire ? row.usage.expire * 1000 : undefined
                       return (
-                        <li key={row.key} className="flex min-w-0 flex-col gap-2 px-3 py-2.5">
-                          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                        <li key={row.key} className="min-w-0">
+                          <Card size="sm" className="gap-0 py-0">
+                            <CardHeader className="flex min-w-0 flex-row flex-wrap items-center justify-between gap-2 p-3">
                             <div className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold">
                               <span className="truncate" title={row.name}>
                                 {row.name}
@@ -432,8 +434,9 @@ export function XraySubscriptions({
                                 <TooltipContent>Удалить подписку</TooltipContent>
                               </Tooltip>
                             </div>
-                          </div>
-                          <dl className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 text-xs sm:grid-cols-4">
+                            </CardHeader>
+                            <CardContent className="border-t py-2.5">
+                              <dl className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 text-xs sm:grid-cols-4">
                             <div>
                               <dt className="text-muted-foreground">Трафик</dt>
                               <dd className="wrap-anywhere tabular-nums">
@@ -458,8 +461,10 @@ export function XraySubscriptions({
                               <dt className="text-muted-foreground">Следующее обновление</dt>
                               <dd className="tabular-nums">{row.nextUpdate ? dateLabel(row.nextUpdate) : 'Выключено'}</dd>
                             </div>
-                          </dl>
-                          {row.error && <p className="text-destructive text-xs wrap-anywhere">{row.error}</p>}
+                              </dl>
+                              {row.error && <p className="text-destructive mt-2 text-xs wrap-anywhere">{row.error}</p>}
+                            </CardContent>
+                          </Card>
                         </li>
                       )
                     })}
