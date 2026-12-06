@@ -115,7 +115,8 @@ fn parse_inner(body: &str) -> Result<Vec<serde_json::Value>, &'static str> {
         decoded = String::from_utf8(data).map_err(|_| invalid)?;
         source = clean(&decoded);
     }
-    let nodes = if source.starts_with(['{', '[']) {
+    let is_json = source.starts_with(['{', '[']);
+    let mut nodes = if is_json {
         let doc: Value = serde_json::from_str(source).map_err(|_| invalid)?;
         let doc = if doc.is_object() && doc.get("remarks").is_some() && doc.get("outbounds").is_some() {
             Value::Array(vec![doc])
@@ -206,6 +207,11 @@ fn parse_inner(body: &str) -> Result<Vec<serde_json::Value>, &'static str> {
             .map(|value| serde_json::from_str(&value).map_err(|_| invalid))
             .collect::<Result<Vec<_>, _>>()?
     };
+    if is_json {
+        for node in &mut nodes {
+            crate::xray_subscription_nodes::migrate_vless_vnext(node)?;
+        }
+    }
     if nodes.is_empty()
         || nodes.len() > 1000
         || nodes
@@ -415,6 +421,99 @@ mod tests {
             assert_eq!(parsed.len(), 1);
             assert_eq!(parsed.first(), Some(&node));
         }
+    }
+
+    #[test]
+    fn migrates_only_legacy_vless_outbounds_in_mixed_json_subscription() {
+        let legacy = json!({
+            "tag":"legacy-vless",
+            "protocol":"vless",
+            "settings":{
+                "vnext":[{"address":"edge.example","port":443,"users":[{
+                    "id":"11111111-2222-4333-8444-555555555555",
+                    "email":"legacy@example",
+                    "encryption":"none",
+                    "flow":"xtls-rprx-vision",
+                    "level":3
+                }]}],
+                "multiplex":{"enabled":true,"concurrency":8}
+            },
+            "streamSettings":{"network":"ws","security":"tls","tlsSettings":{"serverName":"front.example"}}
+        });
+        let flat = json!({
+            "tag":"already-flat",
+            "protocol":"vless",
+            "settings":{"address":"flat.example","port":8443,"id":"22222222-3333-4444-8555-666666666666","encryption":"none"}
+        });
+        let without_vnext = json!({"tag":"direct","protocol":"freedom","settings":{}});
+        let without_legacy_vnext = json!({
+            "tag":"already-flat-no-vnext",
+            "protocol":"vless",
+            "settings":{"address":"flat-no-vnext.example","port":443,"id":"33333333-4444-4555-8666-777777777777","encryption":"none"}
+        });
+        let expected = json!({
+            "tag":"legacy-vless",
+            "protocol":"vless",
+            "settings":{
+                "address":"edge.example",
+                "port":443,
+                "id":"11111111-2222-4333-8444-555555555555",
+                "email":"legacy@example",
+                "encryption":"none",
+                "flow":"xtls-rprx-vision",
+                "level":3,
+                "multiplex":{"enabled":true,"concurrency":8}
+            },
+            "streamSettings":{"network":"ws","security":"tls","tlsSettings":{"serverName":"front.example"}}
+        });
+        let parsed = parse_inner(
+            &json!({"outbounds":[legacy, flat.clone(), without_vnext.clone(), without_legacy_vnext.clone()]}).to_string(),
+        )
+        .unwrap();
+
+        assert_eq!(parsed[0], expected);
+        assert_eq!(parsed[1], flat);
+        assert_eq!(parsed[2], without_vnext);
+        assert_eq!(parsed[3], without_legacy_vnext);
+    }
+
+    #[test]
+    fn keeps_vless_identity_when_migrating_legacy_json() {
+        let legacy = json!({
+            "tag":"legacy",
+            "protocol":"vless",
+            "settings":{"vnext":[{"address":"edge.example","port":443,"users":[{
+                "id":"11111111-2222-4333-8444-555555555555","email":"legacy@example","encryption":"none","flow":"xtls-rprx-vision"
+            }]}]}
+        });
+        let migrated = parse_inner(&json!({"outbounds":[legacy.clone()]}).to_string()).unwrap().remove(0);
+
+        assert_eq!(
+            crate::xray_subscription_nodes::stable_identity(&legacy),
+            crate::xray_subscription_nodes::stable_identity(&migrated)
+        );
+    }
+
+    #[test]
+    fn rejects_legacy_vless_shapes_that_cannot_be_flattened_safely() {
+        let make = |vnext| {
+            json!({"outbounds":[{"tag":"legacy","protocol":"vless","settings":{"vnext":vnext}}]}).to_string()
+        };
+        let server = json!({"address":"edge.example","port":443,"users":[{"id":"uuid","encryption":"none"}]});
+        let multiple_servers = parse_inner(&make(json!([server.clone(), server.clone()]))).unwrap_err();
+        assert!(multiple_servers.contains("ровно один сервер"));
+
+        let multiple_users = parse_inner(&make(json!([{
+            "address":"edge.example","port":443,"users":[{"id":"one"},{"id":"two"}]
+        }]))).unwrap_err();
+        assert!(multiple_users.contains("ровно одного пользователя"));
+
+        let conflicting_fields = parse_inner(&json!({"outbounds":[{
+            "tag":"legacy","protocol":"vless","settings":{
+                "address":"other.example","vnext":[server]
+            }
+        }]}).to_string()).unwrap_err();
+        assert!(conflicting_fields.contains("конфликтующие плоские"));
     }
 
     #[test]

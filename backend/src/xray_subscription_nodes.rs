@@ -21,6 +21,74 @@ pub fn apply_fingerprint(node: &mut Value, fingerprint: &str) {
     }
 }
 
+/// Converts the legacy VLESS `settings.vnext` shape used by JSON subscriptions
+/// to the flat outbound format accepted by current Xray.
+pub(crate) fn migrate_vless_vnext(node: &mut Value) -> Result<(), &'static str> {
+    if node.get("protocol").and_then(Value::as_str) != Some("vless") {
+        return Ok(());
+    }
+
+    let Some(settings) = node.get_mut("settings").and_then(Value::as_object_mut) else {
+        return Ok(());
+    };
+    let Some(vnext) = settings.get("vnext").cloned() else {
+        return Ok(());
+    };
+    let servers = vnext
+        .as_array()
+        .ok_or("VLESS settings.vnext должен быть массивом серверов")?;
+    if servers.len() != 1 {
+        return Err(
+            "VLESS settings.vnext должен содержать ровно один сервер; для нескольких серверов нужны отдельные outbounds",
+        );
+    }
+
+    let server = servers[0]
+        .as_object()
+        .ok_or("VLESS settings.vnext содержит некорректный сервер")?;
+    let address = server
+        .get("address")
+        .and_then(Value::as_str)
+        .filter(|address| !address.trim().is_empty())
+        .ok_or("VLESS settings.vnext server требует address")?
+        .trim()
+        .to_owned();
+    let port = server
+        .get("port")
+        .and_then(Value::as_u64)
+        .filter(|port| (1..=u16::MAX as u64).contains(port))
+        .ok_or("VLESS settings.vnext server требует корректный port от 1 до 65535")?;
+    let users = server
+        .get("users")
+        .and_then(Value::as_array)
+        .ok_or("VLESS settings.vnext server требует одного пользователя")?;
+    if users.len() != 1 {
+        return Err(
+            "VLESS settings.vnext server должен содержать ровно одного пользователя; для нескольких пользователей нужны отдельные outbounds",
+        );
+    }
+    let user = users[0]
+        .as_object()
+        .ok_or("VLESS settings.vnext содержит некорректного пользователя")?
+        .clone();
+
+    let mut flat_fields = vec![("address", Value::String(address)), ("port", Value::from(port))];
+    for key in ["id", "encryption", "flow", "level", "email", "seed", "testpre", "testseed"] {
+        if let Some(value) = user.get(key) {
+            flat_fields.push((key, value.clone()));
+        }
+    }
+
+    for (key, value) in flat_fields {
+        if settings.get(key).is_some_and(|existing| existing != &value) {
+            return Err("VLESS settings содержит конфликтующие плоские и vnext-поля");
+        }
+        settings.entry(key.to_owned()).or_insert(value);
+    }
+    settings.remove("vnext");
+    Ok(())
+}
+
 fn set_stream_fingerprint(stream: &mut Value, fingerprint: &str) {
     let section = match stream.get("security").and_then(Value::as_str) {
         Some("tls") => "tlsSettings",
@@ -76,6 +144,15 @@ pub fn stable_identity(node: &Value) -> Option<String> {
             })
             .collect();
         (server, serde_json::Value::Array(auth))
+    } else if protocol == "vless" && settings.get("address").is_some() && settings.get("port").is_some() {
+        let auth = serde_json::Value::Array(vec![serde_json::json!({
+            "id": settings.get("id"),
+            "email": settings.get("email"),
+            "flow": settings.get("flow"),
+            "encryption": settings.get("encryption"),
+            "alterId": settings.get("alterId"),
+        })]);
+        (settings, auth)
     } else if let Some(server) = settings.pointer("/servers/0") {
         let auth = serde_json::json!({
             "method": server.get("method"),
