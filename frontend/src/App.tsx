@@ -29,6 +29,7 @@ import {
   syncClashApiPort,
   useAppActions,
   useCurrentCore,
+  useCoreRuntimeState,
   useModalContext,
   useSettings,
 } from './lib/store'
@@ -125,6 +126,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const multiRouter = useSettings((s) => s.multiRouter)
   const guiOutbounds = useSettings((s) => s.guiOutbounds)
   const activeCore = useCurrentCore()
+  const { serviceStatus } = useCoreRuntimeState()
   const [activePanel, setActivePanel] = useState<PanelTab>('selectors')
   const editorRef = useRef<CodeMirrorRef | null>(null)
   const configActionsRef = useRef<{ switchTab: (index: number) => void; getActiveIndex: () => number }>({
@@ -564,7 +566,9 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
               openModal('showUpdateModal')
             }}
             onLogout={logout}
-            className={activePanel === 'log' ? undefined : 'max-md:hidden'}
+            className={activeCore === 'mihomo'
+              ? activePanel === 'selectors' || (activePanel === 'log' && serviceStatus !== 'running') ? undefined : 'max-md:hidden'
+              : activePanel === 'log' ? undefined : 'max-md:hidden'}
           />
           <ConfigPanel
             editorRef={editorRef}
