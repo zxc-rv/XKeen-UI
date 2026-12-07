@@ -1097,14 +1097,6 @@ where
         &saved.settings.fingerprint,
         &required_services,
     )?;
-    let planned_tags: BTreeSet<_> = planned.iter().filter_map(|node| node["tag"].as_str()).collect();
-    if old_outbounds
-        .iter()
-        .filter_map(|node| node["tag"].as_str())
-        .any(|tag| dependencies.references(tag) && !planned_tags.contains(tag))
-    {
-        return Err("Outbounds подписки используются правилами или другими подключениями".into());
-    }
     let content =
         serde_json::to_string_pretty(&json!({"outbounds": planned})).map_err(|_| "Ошибка формирования конфигурации")?;
     let changed = previous.is_none() || planned != old_outbounds;
@@ -2124,25 +2116,6 @@ mod tests {
         .unwrap();
         assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), commented_config);
         let unchanged_content = fs::read_to_string(&paths.config).await.unwrap();
-        let removed_dependency = apply_downloaded(
-            None,
-            saved.clone(),
-            json!({"nodes":[{"tag":"replacement","protocol":"socks","settings":{
-                "servers":[{"address":"127.0.0.1","port":1081}]
-            }}]}),
-            &paths,
-            &config,
-            || panic!("a referenced outbound must not be replaced"),
-            || async { panic!("a referenced outbound must not be replaced") },
-        )
-        .await
-        .err()
-        .unwrap();
-        assert_eq!(
-            removed_dependency,
-            "Outbounds подписки используются правилами или другими подключениями"
-        );
-        assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), unchanged_content);
         let before_metadata = fs::read_to_string(&paths.metadata).await.unwrap();
         let calls = AtomicUsize::new(0);
         let next = json!({"nodes":[{"tag":"node","protocol":"socks","settings":{
