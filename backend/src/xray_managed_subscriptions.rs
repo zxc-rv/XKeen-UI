@@ -397,7 +397,7 @@ enum RemoveTarget<'a> {
     Config(&'a Path),
 }
 
-async fn remove_target(target: RemoveTarget<'_>) -> Result<Value, String> {
+async fn remove_target(target: RemoveTarget<'_>) -> Result<(), String> {
     let Ok(_guard) = UPDATE.try_lock() else {
         return Err(SUBSCRIPTION_BUSY.into());
     };
@@ -427,13 +427,13 @@ async fn remove_target(target: RemoveTarget<'_>) -> Result<Value, String> {
 
 async fn delete_subscription_and_history<Fut, C, ClearFut>(
     config_path: &Path, delete: Fut, clear_history: C,
-) -> Result<Value, String>
+) -> Result<(), String>
 where
-    Fut: Future<Output = Result<Value, String>>,
+    Fut: Future<Output = Result<(), String>>,
     C: FnOnce(String) -> ClearFut,
     ClearFut: Future<Output = std::io::Result<()>>,
 {
-    let result = delete.await?;
+    delete.await?;
     let file = config_path.to_string_lossy().into_owned();
     if let Err(error) = clear_history(file).await {
         log(
@@ -444,15 +444,15 @@ where
             ),
         );
     }
-    Ok(result)
+    Ok(())
 }
 
-pub(crate) async fn remove_by_config(file: &Path) -> Result<Value, String> {
+pub(crate) async fn remove_by_config(file: &Path) -> Result<(), String> {
     remove_target(RemoveTarget::Config(file)).await
 }
 
 async fn remove(RoutePath(id): RoutePath<String>) -> Json<Value> {
-    reply(remove_target(RemoveTarget::Id(&id)).await)
+    reply(remove_target(RemoveTarget::Id(&id)).await.map(|()| Value::Null))
 }
 
 async fn refresh(State(state): State<AppState>, RoutePath(id): RoutePath<String>) -> Json<Value> {
@@ -1254,7 +1254,7 @@ where
     Ok(())
 }
 
-async fn delete_saved(paths: &SubscriptionFiles) -> Result<Value, String> {
+async fn delete_saved(paths: &SubscriptionFiles) -> Result<(), String> {
     // Deletion is a file-only operation and has nothing to roll back, so there
     // is no reason to snapshot the config into a journal.
     remove_if_present(&paths.config)
@@ -1267,7 +1267,7 @@ async fn delete_saved(paths: &SubscriptionFiles) -> Result<Value, String> {
     remove_if_present(&paths.journal)
         .await
         .map_err(|_| "Не удалось удалить журнал подписки")?;
-    Ok(json!({ "restarted": false }))
+    Ok(())
 }
 
 #[derive(Default)]
@@ -1400,7 +1400,7 @@ mod tests {
         let cleanup_counter = cleaned.clone();
         let result = delete_subscription_and_history(
             Path::new("/tmp/04_subscription_tail.json"),
-            async { Err("delete failed".to_owned()) },
+            async { Err::<(), _>("delete failed".to_owned()) },
             move |_| {
                 let cleanup_counter = cleanup_counter.clone();
                 async move {
@@ -1424,17 +1424,16 @@ mod tests {
             Path::new("/tmp/04_subscription_tail.json"),
             async move {
                 delete_flag.store(true, Ordering::SeqCst);
-                Ok(json!({ "success": true }))
+                Ok(())
             },
             move |_| async move {
                 assert!(cleanup_flag.load(Ordering::SeqCst));
                 Ok(())
             },
         )
-        .await
-        .unwrap();
+        .await;
 
-        assert_eq!(result["success"], true);
+        assert!(result.is_ok());
     }
 
     #[tokio::test]
