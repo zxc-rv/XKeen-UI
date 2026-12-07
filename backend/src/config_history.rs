@@ -228,11 +228,13 @@ pub(crate) async fn remove_history(file: &str) -> std::io::Result<()> {
     remove_history_in(Path::new(HISTORY_DIR), file).await
 }
 
+#[cfg(any(test, target_arch = "aarch64", target_arch = "mips"))]
 async fn remove_history_in(root: &Path, file: &str) -> std::io::Result<()> {
     let _guard = HISTORY_LOCK.lock().await;
     remove_history_dir(&history_dir_in(root, file)).await
 }
 
+#[cfg(any(test, target_arch = "aarch64", target_arch = "mips"))]
 async fn remove_history_dir(path: &Path) -> std::io::Result<()> {
     match tokio::fs::remove_dir_all(path).await {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
