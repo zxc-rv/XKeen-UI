@@ -196,18 +196,6 @@ fn hash_config(content: &str) -> String {
     format!("json-v1:{:x}", md5::compute(normalized))
 }
 
-fn matches_config_hash(content: Option<&str>, expected: Option<&str>) -> bool {
-    match (content, expected) {
-        (None, None) => true,
-        (Some(content), Some(expected)) if expected.starts_with("json-v1:") => hash_config(content) == expected,
-        (Some(content), Some(expected)) => {
-            format!("{:x}", md5::compute(content)) == expected
-                || hash_config(content).strip_prefix("json-v1:") == Some(expected)
-        }
-        _ => false,
-    }
-}
-
 async fn read_all() -> Result<Vec<Saved>, String> {
     let mut list = Vec::new();
     let mut entries = match fs::read_dir(STORE).await {
@@ -443,7 +431,7 @@ async fn remove_target(target: RemoveTarget<'_>) -> Result<Value, String> {
     let config_path = paths.config.clone();
     delete_subscription_and_history(
         &config_path,
-        delete_saved(&saved, &paths, Path::new(XRAY_CONF_DIR)),
+        delete_saved(&paths, Path::new(XRAY_CONF_DIR)),
         |file| async move { config_history::remove_history(&file).await },
     )
     .await
@@ -1033,11 +1021,6 @@ where
     let previous = read_optional(&paths.config)
         .await
         .map_err(|_| "Не удалось прочитать Outbounds подписки")?;
-    if !matches_config_hash(previous.as_deref(), saved.config_hash.as_deref()) {
-        return Err(
-            "Файл подписки изменён вручную. Чтобы возобновить обновления, восстановите прежнее содержимое.".into(),
-        );
-    }
     if response["not_modified"] == true {
         saved.last_success = Some(now());
         saved.next_update = next_update(saved.settings.interval_seconds);
@@ -1317,14 +1300,11 @@ where
     Ok(true)
 }
 
-async fn delete_saved(saved: &Saved, paths: &SubscriptionFiles, config_dir: &Path) -> Result<Value, String> {
+async fn delete_saved(paths: &SubscriptionFiles, config_dir: &Path) -> Result<Value, String> {
     let previous = read_optional(&paths.config)
         .await
         .map_err(|_| "Не удалось прочитать Outbounds подписки")?;
     let old_outbounds = if let Some(content) = previous.as_deref() {
-        if !matches_config_hash(Some(content), saved.config_hash.as_deref()) {
-            return Err("Файл подписки изменён вручную".into());
-        }
         let remaining = crate::configs::read_xray_validation_files(config_dir, &paths.config).await?;
         // Never provision a new API just to remove a subscription. If the
         // existing API/config cannot be used, retain the normal restart path.
@@ -2224,24 +2204,22 @@ mod tests {
         );
         assert_eq!(serde_json::to_value(&saved.validators).unwrap()["etag"], "current-etag");
         assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), unchanged_content);
-        let metadata_after_304 = fs::read_to_string(&paths.metadata).await.unwrap();
+        // Manual edits are allowed; a 304 must not revert or block them.
         let manual_content = r#"{"outbounds":[{"tag":"manual","protocol":"freedom"}]}"#;
         fs::write(&paths.config, manual_content).await.unwrap();
-        let conflict = apply_downloaded(
+        apply_downloaded(
             None,
             saved.clone(),
             json!({"not_modified": true}),
             &paths,
             &config,
             || true,
-            || async { panic!("manual edit conflict must not restart Xray") },
+            || async { panic!("manual edits must not restart Xray") },
         )
         .await
-        .err()
         .unwrap();
-        assert!(conflict.contains("изменён вручную"));
         assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), manual_content);
-        assert_eq!(fs::read_to_string(&paths.metadata).await.unwrap(), metadata_after_304);
+        let metadata_after_manual = fs::read_to_string(&paths.metadata).await.unwrap();
         fs::write(&paths.config, &unchanged_content).await.unwrap();
         paths.prepare(false).await.unwrap();
         let blocked = apply_downloaded(
@@ -2257,7 +2235,7 @@ mod tests {
         .err()
         .unwrap();
         assert_eq!(blocked, "Предыдущее обновление требует восстановления");
-        assert_eq!(fs::read_to_string(&paths.metadata).await.unwrap(), metadata_after_304);
+        assert_eq!(fs::read_to_string(&paths.metadata).await.unwrap(), metadata_after_manual);
         assert!(paths.read_journal().await.unwrap().is_some());
         paths.commit().await.unwrap();
         for path in [
