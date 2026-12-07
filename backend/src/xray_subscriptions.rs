@@ -183,7 +183,7 @@ fn parse_request_headers(raw: &str) -> Result<HeaderMap, &'static str> {
             return Err("Этот заголовок нельзя установить вручную");
         }
         let value = HeaderValue::from_str(value.trim()).map_err(|_| "Некорректное значение заголовка")?;
-        if key.as_str() == "x-hwid" && headers.get(&key).is_some_and(|previous| previous != &value) {
+        if key.as_str() == "x-hwid" && headers.get(&key).is_some_and(|previous| previous != value) {
             return Err("Указаны конфликтующие значения x-hwid");
         }
         headers.insert(key, value);
