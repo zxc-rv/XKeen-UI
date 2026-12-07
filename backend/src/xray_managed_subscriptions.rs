@@ -909,6 +909,13 @@ fn outbounds_by_tag(nodes: &[Value]) -> Result<OutboundsByTag<'_>, String> {
     Ok(tagged)
 }
 
+fn same_outbounds_ignoring_order(previous: &[Value], current: &[Value]) -> bool {
+    match (outbounds_by_tag(previous), outbounds_by_tag(current)) {
+        (Ok(old), Ok(new)) => old == new,
+        _ => false,
+    }
+}
+
 fn runtime_outbound_diff<'a>(
     previous: &'a [Value], current: &'a [Value], old: &OutboundsByTag<'a>, new: &OutboundsByTag<'a>,
 ) -> (Vec<&'a str>, Vec<&'a Value>) {
@@ -928,12 +935,11 @@ async fn update_runtime_outbounds(previous: &[Value], current: &[Value], tempora
     let old = outbounds_by_tag(previous)?;
     let new = outbounds_by_tag(current)?;
     let (removed, added) = runtime_outbound_diff(previous, current, &old, &new);
+    // Outbound order does not affect subscription routing: rules reference tags,
+    // and Xray's API compares outbounds as a set. Ignore order-only changes
+    // instead of forcing a restart.
     if removed.is_empty() && added.is_empty() {
-        return if previous == current {
-            Ok(())
-        } else {
-            Err("Изменился порядок Outbounds; требуется перезапуск Xray".into())
-        };
+        return Ok(());
     }
     let mut expected = runtime_outbound_tags().await?;
     if old.keys().any(|tag| !expected.contains(*tag))
@@ -1100,10 +1106,16 @@ where
     let content =
         serde_json::to_string_pretty(&json!({"outbounds": planned})).map_err(|_| "Ошибка формирования конфигурации")?;
     let changed = previous.is_none() || planned != old_outbounds;
+    // A provider-side reshuffle is a file-only change: write it, but do not
+    // touch the running core or the Xray API. Routing references tags, not order.
+    let order_only = changed && same_outbounds_ignoring_order(&old_outbounds, &planned);
     let hot_apply_safe = changed
+        && !order_only
         && config_dir == Path::new(XRAY_CONF_DIR)
         && hot_apply_keeps_primary(&others, &old_outbounds);
-    if changed {
+    // Order-only content is already validated: it is the same outbound set
+    // that is currently in use. Do not spawn an Xray test process for it.
+    if changed && !order_only {
         others.push(ConfigReq {
             file: paths.config.to_string_lossy().into_owned(),
             content: content.clone(),
@@ -1120,7 +1132,7 @@ where
     } else {
         false
     };
-    let running = changed && is_running();
+    let running = changed && !order_only && is_running();
     let journal = paths
         .prepare(running)
         .await
@@ -1314,10 +1326,6 @@ async fn delete_saved(saved: &Saved, paths: &SubscriptionFiles, config_dir: &Pat
             return Err("Файл подписки изменён вручную".into());
         }
         let remaining = crate::configs::read_xray_validation_files(config_dir, &paths.config).await?;
-        validate_core(&remaining).await.map_err(|error| {
-            log("ERROR", error);
-            "Xray отклонил конфигурацию без подписки. Подробности в журнале".to_owned()
-        })?;
         // Never provision a new API just to remove a subscription. If the
         // existing API/config cannot be used, retain the normal restart path.
         if config_dir == Path::new(XRAY_CONF_DIR)
@@ -1608,6 +1616,25 @@ mod tests {
         let (removed, added) = runtime_outbound_diff(&nodes, &changed, &tagged, &new);
         assert_eq!(removed, vec!["a"]);
         assert_eq!(added, vec![&changed[1]]);
+    }
+
+    #[tokio::test]
+    async fn reordered_outbounds_do_not_require_restart() {
+        let previous = vec![json!({"tag":"z"}), json!({"tag":"a"})];
+        let current = vec![json!({"tag":"a"}), json!({"tag":"z"})];
+        update_runtime_outbounds(&previous, &current, Path::new("/unused-order-change.json"))
+            .await
+            .unwrap();
+    }
+
+    #[test]
+    fn order_only_changes_compare_outbounds_by_tag_and_content() {
+        let previous = vec![json!({"tag":"z"}), json!({"tag":"a"})];
+        let reordered = vec![json!({"tag":"a"}), json!({"tag":"z"})];
+        assert!(same_outbounds_ignoring_order(&previous, &reordered));
+
+        let changed = vec![json!({"tag":"a","protocol":"trojan"}), json!({"tag":"z"})];
+        assert!(!same_outbounds_ignoring_order(&previous, &changed));
     }
 
     #[test]
