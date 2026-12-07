@@ -16,19 +16,10 @@ import {
 } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { apiCall } from '@/lib/api'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Popover, PopoverContent } from '@/components/ui/popover'
 import { useAppContext } from '@/lib/store'
 import {
   isSubscriptionProxy,
@@ -68,6 +59,7 @@ export function XraySubscriptions({
   const [refreshing, setRefreshing] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
   const deletingRef = useRef(false)
+  const removeAnchorRef = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
     let disposed = false
     let loading = false
@@ -435,7 +427,10 @@ export function XraySubscriptions({
                                         className="hover:text-destructive hover:bg-transparent!"
                                         aria-label="Удалить подписку"
                                         disabled={deleting !== null}
-                                        onClick={row.remove}
+                                        onClick={(event) => {
+                                          removeAnchorRef.current = event.currentTarget
+                                          row.remove()
+                                        }}
                                       >
                                         {deleting === row.key ? <Spinner className="size-4" /> : <IconTrash className="size-4" />}
                                       </Button>
@@ -535,36 +530,34 @@ export function XraySubscriptions({
           </div>
         </DialogContent>
       </Dialog>
-      <AlertDialog
+      <Popover
         open={removing !== null}
         onOpenChange={(open) => {
           if (!open) setRemoving(null)
         }}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Удалить подписку из списка?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {removing && 'id' in removing
-                ? 'Узлы подписки будут удалены из конфигурации. При необходимости Xray будет перезапущен.'
-                : 'Импортированные узлы останутся в конфигурации.'}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Отмена</AlertDialogCancel>
-            <AlertDialogAction
+        <PopoverContent anchor={removeAnchorRef} align="end" sideOffset={6} className="w-auto min-w-64" initialFocus>
+          <p className="text-sm font-medium">Вы уверены, что хотите удалить подписку?</p>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button size="sm" variant="outline" onClick={() => setRemoving(null)}>
+              Отмена
+            </Button>
+            <Button
+              size="sm"
               variant="destructive"
               onClick={() => {
-                if (removing && 'id' in removing) void removeManaged(removing.id)
-                else if (removing) updateStoredSubscription(removing.file, removing.url)
+                if (!removing) return
+                const target = removing
                 setRemoving(null)
+                if ('id' in target) void removeManaged(target.id)
+                else updateStoredSubscription(target.file, target.url)
               }}
             >
               Удалить
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+            </Button>
+          </div>
+        </PopoverContent>
+      </Popover>
     </>
   )
 }

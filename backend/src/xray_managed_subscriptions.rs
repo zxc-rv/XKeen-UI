@@ -431,7 +431,7 @@ async fn remove_target(target: RemoveTarget<'_>) -> Result<Value, String> {
     let config_path = paths.config.clone();
     delete_subscription_and_history(
         &config_path,
-        delete_saved(&paths, Path::new(XRAY_CONF_DIR)),
+        delete_saved(&paths),
         |file| async move { config_history::remove_history(&file).await },
     )
     .await
@@ -1018,6 +1018,9 @@ where
     {
         return Err("Предыдущее обновление требует восстановления".into());
     }
+    // Initial creation only stores the file and provisions the API. Outbounds
+    // are installed into the running core on the next manual/scheduled update.
+    let apply_runtime = saved.creation_preview_id.is_none() || saved.last_success.is_some();
     let previous = read_optional(&paths.config)
         .await
         .map_err(|_| "Не удалось прочитать Outbounds подписки")?;
@@ -1093,6 +1096,7 @@ where
     // touch the running core or the Xray API. Routing references tags, not order.
     let order_only = changed && same_outbounds_ignoring_order(&old_outbounds, &planned);
     let hot_apply_safe = changed
+        && apply_runtime
         && !order_only
         && config_dir == Path::new(XRAY_CONF_DIR)
         && hot_apply_keeps_primary(&others, &old_outbounds);
@@ -1113,9 +1117,14 @@ where
     let use_api = if hot_apply_safe {
         ensure_subscription_api(state.ok_or("Настройки панели недоступны")?).await?
     } else {
+        if !apply_runtime {
+            // Adding a subscription only provisions the API file. The new
+            // outbounds are applied on the next manual or scheduled update.
+            ensure_subscription_api(state.ok_or("Настройки панели недоступны")?).await?;
+        }
         false
     };
-    let running = changed && !order_only && is_running();
+    let running = changed && apply_runtime && !order_only && is_running();
     let journal = paths
         .prepare(running)
         .await
@@ -1300,50 +1309,17 @@ where
     Ok(true)
 }
 
-async fn delete_saved(paths: &SubscriptionFiles, config_dir: &Path) -> Result<Value, String> {
-    let previous = read_optional(&paths.config)
-        .await
-        .map_err(|_| "Не удалось прочитать Outbounds подписки")?;
-    let old_outbounds = if let Some(content) = previous.as_deref() {
-        let remaining = crate::configs::read_xray_validation_files(config_dir, &paths.config).await?;
-        // Never provision a new API just to remove a subscription. If the
-        // existing API/config cannot be used, retain the normal restart path.
-        if config_dir == Path::new(XRAY_CONF_DIR)
-            && configured_subscription_api(&remaining).ok().flatten() == Some(true)
-        {
-            parse_managed_outbounds(content)
-                .ok()
-                .filter(|nodes| hot_apply_keeps_primary(&remaining, nodes))
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-    let is_running = || !get_main_xray_pids().is_empty();
-    let running = previous.is_some() && is_running();
+async fn delete_saved(paths: &SubscriptionFiles) -> Result<Value, String> {
+    // Deletion is a file-only operation. The running core keeps the old
+    // outbounds until the next subscription update or an explicit restart.
     let journal = paths
-        .prepare(running)
+        .prepare(false)
         .await
         .map_err(|_| "Не удалось создать журнал удаления")?;
-    let mut runtime_attempted = false;
-    let mut restarted = false;
     let applied = async {
         remove_if_present(&paths.config)
             .await
             .map_err(|_| "Не удалось удалить Outbounds подписки")?;
-        if running && is_running() {
-            runtime_attempted = true;
-            let temporary = paths.metadata.with_extension("api-update.json");
-            restarted = apply_runtime_change(
-                old_outbounds.is_some(),
-                update_runtime_outbounds(old_outbounds.as_deref().unwrap_or(&[]), &[], &temporary),
-                is_running,
-                restart_xray_verified,
-            )
-            .await
-            .map_err(|_| "Ошибка применения конфигурации")?;
-        }
         remove_if_present(&paths.metadata)
             .await
             .map_err(|_| "Не удалось удалить подписку")?;
@@ -1355,15 +1331,10 @@ async fn delete_saved(paths: &SubscriptionFiles, config_dir: &Path) -> Result<Va
             .restore_files(&journal)
             .await
             .map_err(|_| "Ошибка восстановления предыдущей конфигурации")?;
-        if runtime_attempted {
-            restart_xray_verified()
-                .await
-                .map_err(|_| "Ошибка восстановления Xray")?;
-        }
         paths.commit().await.map_err(|_| "Ошибка завершения восстановления")?;
         return Err(error.into());
     }
-    Ok(json!({ "restarted": restarted }))
+    Ok(json!({ "restarted": false }))
 }
 
 #[derive(Default)]
