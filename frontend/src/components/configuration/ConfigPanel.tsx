@@ -1,4 +1,4 @@
-import { MANAGED_XRAY_SUBSCRIPTIONS_CHANGED } from '@/lib/xray-subscription-config'
+import { MANAGED_XRAY_SUBSCRIPTIONS_CHANGED, type ManagedSubscription } from '@/lib/xray-subscription-config'
 import { findMihomoErrorLocation } from './editor/validation'
 import { Button } from '@/components/ui/button'
 import {
@@ -106,6 +106,7 @@ type ApiResult = { success: boolean; error?: string }
 const HOT_RELOAD_UNAVAILABLE = 'Hot reload unavailable'
 
 const isXkeenFile = (file: string) => file.startsWith('/opt/etc/xkeen')
+const fileBaseName = (file: string) => file.split(/[\\/]/).pop() ?? file
 
 const findNeighborFile = (configs: Config[], removedFile: string, isAvailable: (file: string) => boolean) => {
   const group = configs.filter((config) => isXkeenFile(config.file) === isXkeenFile(removedFile))
@@ -142,6 +143,7 @@ interface ConfigTabProps {
   config: Config
   currentCore: string
   isActive: boolean
+  subscriptionId?: string
   showToast: (msg: string, type?: 'success' | 'error') => void
   onRefreshConfigs: () => Promise<Config[]>
   withContextMenu?: boolean
@@ -160,6 +162,7 @@ function ConfigTab({
   config,
   currentCore,
   isActive,
+  subscriptionId,
   showToast,
   onRefreshConfigs,
   onHideFile,
@@ -171,6 +174,7 @@ function ConfigTab({
   const [popoverOpen, setPopoverOpen] = useState(false)
   const [deletingFile, setDeletingFile] = useState(false)
   const deletingFileRef = useRef(false)
+  const [refreshingSubscription, setRefreshingSubscription] = useState(false)
   const [sectionMenuOpen, setSectionMenuOpen] = useState(false)
   const contextMenuOpenRef = useRef(false)
   const sectionMenuCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -190,8 +194,8 @@ function ConfigTab({
   const isTouchDevice = typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches
   const isCoreMihomo = currentCore === 'mihomo'
   const fileName = config.file.split('/').pop() ?? config.file
-  const subscriptionId = currentCore === 'xray' ? /^04_outbounds_([0-9a-f]{32})_tail\.json$/.exec(fileName)?.[1] : undefined
-  const tabLabel = subscriptionId ? '04_outbounds-sub-' + subscriptionId.slice(0, 6) : fileName.replace(/\.[^.]+$/, '')
+  const legacySubscriptionId = currentCore === 'xray' ? /^04_outbounds_([0-9a-f]{32})_tail\.json$/.exec(fileName)?.[1] : undefined
+  const tabLabel = legacySubscriptionId ? '04_outbounds-sub-' + legacySubscriptionId.slice(0, 6) : fileName.replace(/\.[^.]+$/, '')
   const isMainMihomoConfig = fileName.toLowerCase() === 'config.yaml'
   const availableSections = isCoreMihomo && isMainMihomoConfig && !isXkeenFile(config.file) ? getMihomoSections(config.content) : []
   const tabsTrigger = (
@@ -199,7 +203,7 @@ function ConfigTab({
       ref={setTabTriggerRef}
       value={config.file}
       aria-busy={deletingFile}
-      className="dark:data-[state=active]:bg-input-background! relative data-[state=active]:bg-white!"
+      className={cn('dark:data-[state=active]:bg-input-background! relative data-[state=active]:bg-white!', subscriptionId && 'pr-7')}
       onPointerEnter={(event) => {
         if (event.pointerType === 'mouse' && isActive) {
           sectionHoverSessionRef.current = true
@@ -232,7 +236,9 @@ function ConfigTab({
           className={cn('size-3.5 shrink-0 opacity-70 transition-transform duration-200', sectionMenuOpen && 'rotate-180')}
         />
       )}
-      {config.isDirty && <span className="absolute top-0.75 right-0.75 h-1.5 w-1.5 rounded-full bg-amber-400" />}
+      {config.isDirty && (
+        <span className={cn('absolute top-0.75 h-1.5 w-1.5 rounded-full bg-amber-400', subscriptionId ? 'right-7' : 'right-0.75')} />
+      )}
     </TabsTrigger>
   )
 
@@ -368,17 +374,74 @@ function ConfigTab({
     }
   }
 
+  async function refreshSubscription() {
+    if (!subscriptionId || refreshingSubscription) return
+    if (config.isDirty) {
+      showToast('Сначала сохраните изменения', 'error')
+      return
+    }
+    setRefreshingSubscription(true)
+    try {
+      const result = await apiCall<{ success: boolean; error?: string }>(
+        'POST',
+        'xray/subscriptions/' + subscriptionId + '/refresh',
+        {},
+        { timeoutMs: 75000 }
+      )
+      if (!result.success) {
+        showToast(result.error || 'Не удалось обновить подписку', 'error')
+        return
+      }
+      showToast('Подписка обновлена', 'success')
+      window.dispatchEvent(new Event(MANAGED_XRAY_SUBSCRIPTIONS_CHANGED))
+    } catch {
+      showToast('Не удалось обновить подписку', 'error')
+    } finally {
+      setRefreshingSubscription(false)
+    }
+  }
+
+  const refreshButton = subscriptionId ? (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Обновить подписку"
+            disabled={refreshingSubscription || config.isDirty}
+            className="absolute top-1/2 right-0.5 z-10 -translate-y-1/2 hover:bg-transparent! hover:text-blue-400"
+            onClick={(event) => {
+              event.stopPropagation()
+              void refreshSubscription()
+            }}
+          >
+            <IconRefresh className={cn('size-3.5', refreshingSubscription && 'animate-spin')} />
+          </Button>
+        }
+      />
+      <TooltipContent>{config.isDirty ? 'Сначала сохраните изменения' : 'Обновить подписку'}</TooltipContent>
+    </Tooltip>
+  ) : null
+
+  const tabWithRefresh = (
+    <span className="relative inline-flex">
+      {availableSections.length > 0 ? (
+        sectionNavigation
+      ) : (
+        <Tooltip>
+          {sectionNavigation}
+          <TooltipContent className="text-[13px]">{config.file}</TooltipContent>
+        </Tooltip>
+      )}
+      {refreshButton}
+    </span>
+  )
+
   const isProtected = config.file.endsWith('/config.yaml') || config.file === 'config.yaml'
 
-  if (!withContextMenu)
-    return availableSections.length > 0 ? (
-      sectionNavigation
-    ) : (
-      <Tooltip>
-        {sectionNavigation}
-        <TooltipContent className="text-[13px]">{config.file}</TooltipContent>
-      </Tooltip>
-    )
+  if (!withContextMenu) return tabWithRefresh
 
   return (
     <Popover
@@ -393,16 +456,7 @@ function ConfigTab({
           if (open) setSectionMenuOpen(false)
         }}
       >
-        <ContextMenuTrigger className="contents">
-          {availableSections.length > 0 ? (
-            sectionNavigation
-          ) : (
-            <Tooltip>
-              {sectionNavigation}
-              <TooltipContent className="text-[13px]">{config.file}</TooltipContent>
-            </Tooltip>
-          )}
-        </ContextMenuTrigger>
+        <ContextMenuTrigger className="contents">{tabWithRefresh}</ContextMenuTrigger>
         <ContextMenuContent className="min-w-48" finalFocus={false}>
           <ContextMenuItem
             onSelect={() => {
@@ -564,6 +618,32 @@ export function ConfigPanel({
     const firstVisible = configs.findIndex((c) => !hiddenConfigFiles.includes(c.file))
     return firstVisible >= 0 ? firstVisible : 0
   }, [configs, activeConfigFile, hiddenConfigFiles])
+  const [subscriptionIdByFile, setSubscriptionIdByFile] = useState<Record<string, string>>({})
+  useEffect(() => {
+    if (currentCore !== 'xray') {
+      setSubscriptionIdByFile({})
+      return
+    }
+    let disposed = false
+    const load = () => {
+      void apiCall<{ success: boolean; data?: ManagedSubscription[] }>('GET', 'xray/subscriptions')
+        .then((result) => {
+          if (disposed || !result.success || !result.data) return
+          const next: Record<string, string> = {}
+          for (const record of result.data) {
+            next[record.config_name ?? `04_outbounds_${record.id}_tail.json`] = record.id
+          }
+          setSubscriptionIdByFile(next)
+        })
+        .catch(() => {})
+    }
+    load()
+    window.addEventListener(MANAGED_XRAY_SUBSCRIPTIONS_CHANGED, load)
+    return () => {
+      disposed = true
+      window.removeEventListener(MANAGED_XRAY_SUBSCRIPTIONS_CHANGED, load)
+    }
+  }, [currentCore])
   const [applyError, setApplyError] = useState<{
     file: string
     content: string
@@ -1433,6 +1513,7 @@ export function ConfigPanel({
                             config={config}
                             currentCore={currentCore}
                             isActive={config.file === activeConfigFile}
+                            subscriptionId={subscriptionIdByFile[fileBaseName(config.file)]}
                             showToast={showToast}
                             onRefreshConfigs={refreshConfigsAndEditor}
                             onOpenHistory={openConfigHistory}
@@ -1451,6 +1532,7 @@ export function ConfigPanel({
                             config={config}
                             currentCore={currentCore}
                             isActive={config.file === activeConfigFile}
+                            subscriptionId={subscriptionIdByFile[fileBaseName(config.file)]}
                             showToast={showToast}
                             onRefreshConfigs={refreshConfigsAndEditor}
                             onOpenHistory={openConfigHistory}
