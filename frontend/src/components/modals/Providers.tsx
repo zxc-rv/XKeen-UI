@@ -133,17 +133,17 @@ function formatRelativeTime(value?: string | number) {
   return relativeTimeFormatter.format(-Math.round(elapsedSeconds / unitSeconds), unit)
 }
 
-function formatBytes(bytes: number) {
+export function formatBytes(bytes: number) {
   const exponent = bytes > 0 ? Math.min(Math.floor(Math.log2(bytes) / 10), BYTE_UNITS.length - 1) : 0
   const value = bytes / 1024 ** exponent
   return `${value.toFixed(exponent === 0 || value >= 100 ? 0 : value >= 10 ? 1 : 2)} ${BYTE_UNITS[exponent]}`
 }
 
 export function formatTraffic(info?: Pick<ProxySubscriptionInfo, 'Upload' | 'Download' | 'Total'>) {
-  const used = (info?.Upload ?? 0) + (info?.Download ?? 0)
-  const total = info?.Total ?? 0
-  if (total > 0) return `${formatBytes(used)} / ${formatBytes(total)}`
-  return used > 0 ? formatBytes(used) : '—'
+  if (!info) return '—'
+  const used = (info.Upload ?? 0) + (info.Download ?? 0)
+  const total = info.Total ?? 0
+  return `${formatBytes(used)} / ${total > 0 ? formatBytes(total) : '∞'}`
 }
 
 function extractProxiesBlock(content: string) {

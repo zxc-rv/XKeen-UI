@@ -46,7 +46,7 @@ import {
   IconTrash,
 } from '@tabler/icons-react'
 import { type ComponentProps, useEffect, useRef, useState } from 'react'
-import { formatTraffic } from './Providers'
+import { formatBytes } from './Providers'
 import { SubscriptionJson, XraySubscriptionDialog } from './XraySubscriptionDialog'
 
 function dateLabel(ms?: number) {
@@ -392,6 +392,15 @@ export function XraySubscriptions({
                 <ul className="grid gap-3">
                   {rows.map((row) => {
                     const usage = { Upload: row.usage?.upload ?? 0, Download: row.usage?.download ?? 0, Total: row.usage?.total ?? 0 }
+                    const used = usage.Upload + usage.Download
+                    const progress = usage.Total > 0 ? Math.min(100, (used / usage.Total) * 100) : 0
+                    const progressTone =
+                      progress >= 90
+                        ? '[&_[data-slot=progress-indicator]]:bg-red-500'
+                        : progress >= 70
+                          ? '[&_[data-slot=progress-indicator]]:bg-amber-500'
+                          : undefined
+                    const totalLabel = usage.Total > 0 ? formatBytes(usage.Total) : '∞'
                     const expiresAt = row.usage?.expire ? row.usage.expire * 1000 : undefined
                     const expired = expiresAt !== undefined && expiresAt < Date.now()
                     return (
@@ -427,13 +436,12 @@ export function XraySubscriptions({
                           </CardHeader>
                           <CardContent className="flex flex-col gap-3">
                             <div className="flex flex-col gap-1.5">
-                              <div className="flex items-center justify-between gap-2 text-xs">
-                                <span className="text-muted-foreground">Трафик</span>
-                                <span className="tabular-nums">{formatTraffic(usage)}</span>
+                              <span className="text-muted-foreground text-xs">Трафик</span>
+                              <div className="flex items-center gap-2 text-xs">
+                                <span className="shrink-0 tabular-nums">{formatBytes(used)}</span>
+                                <Progress value={progress} className={cn('h-1.5 min-w-0 flex-1', progressTone)} />
+                                <span className="shrink-0 text-muted-foreground tabular-nums">{totalLabel}</span>
                               </div>
-                              {usage.Total > 0 && (
-                                <Progress value={Math.min(100, ((usage.Upload + usage.Download) / usage.Total) * 100)} className="h-1.5" />
-                              )}
                             </div>
                             <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                               <RowStat label="Истекает" value={dateLabel(expiresAt)} className={cn(expired && 'text-destructive')} />
