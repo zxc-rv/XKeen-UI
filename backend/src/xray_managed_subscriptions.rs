@@ -363,7 +363,7 @@ async fn edit(
         settings.headers = headers;
         validate_settings(&settings)?;
         if same_download_settings(&saved.settings, &settings) && saved.hwid == hwid {
-            clear_preview_revision(&mut settings);
+            settings.preview_revision = None;
             if saved.settings.interval_seconds != settings.interval_seconds {
                 saved.next_update = next_update(settings.interval_seconds);
             }
@@ -471,7 +471,7 @@ async fn refresh_inner(state: Option<&AppState>, id: &str) -> Json<Value> {
 
 async fn refresh_saved(state: Option<&AppState>, id: &str) -> Result<Value, String> {
     let mut saved = read_saved(id).await?;
-    clear_preview_revision(&mut saved.settings);
+    saved.settings.preview_revision = None;
     let mut retry_seconds = 300;
     match update(state, saved.clone(), &mut retry_seconds).await {
         Ok(record) => Ok(json!(record)),
@@ -536,10 +536,6 @@ fn same_download_settings(previous: &Settings, next: &Settings) -> bool {
         && previous.headers == next.headers
         && previous.fingerprint == next.fingerprint
         && previous.selection == next.selection
-}
-
-fn clear_preview_revision(settings: &mut Settings) {
-    settings.preview_revision = None;
 }
 
 fn retry_delay(attempt: u32, provider_retry_after: i64) -> i64 {
@@ -1030,7 +1026,7 @@ where
         if let Ok(validators) = serde_json::from_value(response["validators"].clone()) {
             saved.validators = validators;
         }
-        clear_preview_revision(&mut saved.settings);
+        saved.settings.preview_revision = None;
         write_atomic(
             &paths.metadata,
             &serde_json::to_string(&saved).map_err(|_| "Ошибка сохранения")?,
@@ -1131,7 +1127,7 @@ where
         saved.tags = tags;
         // A preview is only for the initial apply. Future manual/scheduled refreshes
         // must fetch the provider instead of replaying cached preview content.
-        clear_preview_revision(&mut saved.settings);
+        saved.settings.preview_revision = None;
         saved.config_hash = Some(hash_config(&content));
         saved.last_success = Some(now());
         saved.next_update = next_update(saved.settings.interval_seconds);
@@ -1742,7 +1738,7 @@ mod tests {
             selection: None,
             preview_revision: Some("initial-preview".into()),
         };
-        clear_preview_revision(&mut settings);
+        settings.preview_revision = None;
         assert!(settings.preview_revision.is_none());
     }
 
