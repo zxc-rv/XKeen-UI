@@ -346,7 +346,9 @@ async fn add(State(state): State<AppState>, Json(mut settings): Json<Settings>) 
     reply(update(Some(&state), saved, &mut 300).await.map(|record| json!(record)))
 }
 
-async fn edit(State(state): State<AppState>, RoutePath(id): RoutePath<String>, Json(request): Json<EditRequest>) -> Json<Value> {
+async fn edit(
+    State(state): State<AppState>, RoutePath(id): RoutePath<String>, Json(request): Json<EditRequest>,
+) -> Json<Value> {
     let Ok(_guard) = UPDATE.try_lock() else {
         return reply(Err(SUBSCRIPTION_BUSY.into()));
     };
@@ -417,11 +419,9 @@ async fn remove_target(target: RemoveTarget<'_>) -> Result<Value, String> {
     };
     let paths = files(&saved.id);
     let config_path = paths.config.clone();
-    delete_subscription_and_history(
-        &config_path,
-        delete_saved(&paths),
-        |file| async move { config_history::remove_history(&file).await },
-    )
+    delete_subscription_and_history(&config_path, delete_saved(&paths), |file| async move {
+        config_history::remove_history(&file).await
+    })
     .await
 }
 
@@ -549,7 +549,10 @@ fn retry_delay(attempt: u32, provider_retry_after: i64) -> i64 {
 }
 
 fn due_ids(records: Vec<Saved>, at: i64) -> impl Iterator<Item = String> {
-    records.into_iter().filter(move |record| is_due(record, at)).map(|record| record.id)
+    records
+        .into_iter()
+        .filter(move |record| is_due(record, at))
+        .map(|record| record.id)
 }
 
 async fn recover() -> Result<(), String> {
@@ -1478,10 +1481,7 @@ mod tests {
 
     #[test]
     fn runtime_diff_handles_initial_addition_deletion_and_update() {
-        let nodes = vec![
-            json!({"tag":"z","protocol":"socks"}),
-            json!({"tag":"a","protocol":"vless"}),
-        ];
+        let nodes = vec![json!({"tag":"z","protocol":"socks"}), json!({"tag":"a","protocol":"vless"})];
         let empty = outbounds_by_tag(&[]).unwrap();
         let tagged = outbounds_by_tag(&nodes).unwrap();
         let (removed, added) = runtime_outbound_diff(&[], &nodes, &empty, &tagged);
@@ -2116,7 +2116,10 @@ mod tests {
         .err()
         .unwrap();
         assert_eq!(blocked, "Предыдущее обновление требует восстановления");
-        assert_eq!(fs::read_to_string(&paths.metadata).await.unwrap(), metadata_after_manual);
+        assert_eq!(
+            fs::read_to_string(&paths.metadata).await.unwrap(),
+            metadata_after_manual
+        );
         assert!(paths.read_journal().await.unwrap().is_some());
         paths.commit().await.unwrap();
         for path in [
@@ -2184,12 +2187,10 @@ mod tests {
         .await
         .unwrap();
 
-        let (configs, tags, dependencies, has_primary) = other_configs(
-            &root,
-            &root.join("04_subscription_3_tail.json"),
-        )
-        .await
-        .unwrap();
+        let (configs, tags, dependencies, has_primary) =
+            other_configs(&root, &root.join("04_subscription_3_tail.json"))
+                .await
+                .unwrap();
         assert!(has_primary);
         assert!(tags.contains("direct"));
         assert!(tags.contains("subscription-one"));

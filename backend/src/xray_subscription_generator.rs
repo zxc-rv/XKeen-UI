@@ -467,7 +467,8 @@ mod tests {
             "streamSettings":{"network":"ws","security":"tls","tlsSettings":{"serverName":"front.example"}}
         });
         let parsed = parse_inner(
-            &json!({"outbounds":[legacy, flat.clone(), without_vnext.clone(), without_legacy_vnext.clone()]}).to_string(),
+            &json!({"outbounds":[legacy, flat.clone(), without_vnext.clone(), without_legacy_vnext.clone()]})
+                .to_string(),
         )
         .unwrap();
 
@@ -486,7 +487,9 @@ mod tests {
                 "id":"11111111-2222-4333-8444-555555555555","email":"legacy@example","encryption":"none","flow":"xtls-rprx-vision"
             }]}]}
         });
-        let migrated = parse_inner(&json!({"outbounds":[legacy.clone()]}).to_string()).unwrap().remove(0);
+        let migrated = parse_inner(&json!({"outbounds":[legacy.clone()]}).to_string())
+            .unwrap()
+            .remove(0);
 
         assert_eq!(
             crate::xray_subscription_nodes::stable_identity(&legacy),
@@ -496,23 +499,27 @@ mod tests {
 
     #[test]
     fn rejects_legacy_vless_shapes_that_cannot_be_flattened_safely() {
-        let make = |vnext| {
-            json!({"outbounds":[{"tag":"legacy","protocol":"vless","settings":{"vnext":vnext}}]}).to_string()
-        };
+        let make =
+            |vnext| json!({"outbounds":[{"tag":"legacy","protocol":"vless","settings":{"vnext":vnext}}]}).to_string();
         let server = json!({"address":"edge.example","port":443,"users":[{"id":"uuid","encryption":"none"}]});
         let multiple_servers = parse_inner(&make(json!([server.clone(), server.clone()]))).unwrap_err();
         assert!(multiple_servers.contains("ровно один сервер"));
 
         let multiple_users = parse_inner(&make(json!([{
             "address":"edge.example","port":443,"users":[{"id":"one"},{"id":"two"}]
-        }]))).unwrap_err();
+        }])))
+        .unwrap_err();
         assert!(multiple_users.contains("ровно одного пользователя"));
 
-        let conflicting_fields = parse_inner(&json!({"outbounds":[{
-            "tag":"legacy","protocol":"vless","settings":{
-                "address":"other.example","vnext":[server]
-            }
-        }]}).to_string()).unwrap_err();
+        let conflicting_fields = parse_inner(
+            &json!({"outbounds":[{
+                "tag":"legacy","protocol":"vless","settings":{
+                    "address":"other.example","vnext":[server]
+                }
+            }]})
+            .to_string(),
+        )
+        .unwrap_err();
         assert!(conflicting_fields.contains("конфликтующие плоские"));
     }
 

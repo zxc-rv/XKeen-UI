@@ -231,9 +231,7 @@ pub fn subscription_identities(
         let mut transport_counts = BTreeMap::<String, usize>::new();
         if group.len() > 1 || previously_split {
             for (_, node) in &group {
-                *transport_counts
-                    .entry(transport_identity(&base, node)?)
-                    .or_default() += 1;
+                *transport_counts.entry(transport_identity(&base, node)?).or_default() += 1;
             }
         }
         for (tag, node) in &group {
@@ -366,7 +364,9 @@ pub fn reconcile(
         if let Some(node) = by_tag.get(tag.as_str()) {
             for path in OUTBOUND_REFERENCE_PATHS {
                 if let Some(reference) = node.pointer(path).and_then(Value::as_str)
-                    && by_tag.get(reference).is_some_and(|dependency| is_service_outbound(dependency))
+                    && by_tag
+                        .get(reference)
+                        .is_some_and(|dependency| is_service_outbound(dependency))
                     && available.insert(reference.to_owned())
                 {
                     pending.push(reference.to_owned());
@@ -554,7 +554,15 @@ mod tests {
         let nodes = vec![json!({"tag":"node-1","protocol":"vless"})];
         let selected = BTreeSet::from(["removed-node".to_owned()]);
 
-        let error = reconcile(nodes, Some(&selected), &BTreeMap::new(), &BTreeSet::new(), "inherit", &BTreeSet::new()).unwrap_err();
+        let error = reconcile(
+            nodes,
+            Some(&selected),
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+            "inherit",
+            &BTreeSet::new(),
+        )
+        .unwrap_err();
 
         assert!(error.contains("предыдущая конфигурация сохранена"));
     }
@@ -701,18 +709,44 @@ mod tests {
         assert_eq!(migrated.len(), 1);
         assert_eq!(migrated[0]["tag"], "installed-tcp");
         assert_eq!(migrated[0]["streamSettings"]["network"], "tcp");
-        let (nodes, tags) = reconcile(pair.to_vec(), None, &BTreeMap::new(), &BTreeSet::new(), "inherit", &BTreeSet::new()).unwrap();
+        let (nodes, tags) = reconcile(
+            pair.to_vec(),
+            None,
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+            "inherit",
+            &BTreeSet::new(),
+        )
+        .unwrap();
         assert_eq!(nodes.len(), 2);
         assert_eq!(tags.len(), 2);
         let ids = subscription_identities(&pair, &BTreeMap::new()).unwrap();
         let selection = BTreeSet::from([ids["xhttp"].clone()]);
         xhttp["tag"] = "renamed".into();
         for update in [vec![xhttp.clone(), tcp.clone()], vec![xhttp]] {
-            let (nodes, _) = reconcile(update, Some(&selection), &tags, &BTreeSet::new(), "inherit", &BTreeSet::new()).unwrap();
+            let (nodes, _) = reconcile(
+                update,
+                Some(&selection),
+                &tags,
+                &BTreeSet::new(),
+                "inherit",
+                &BTreeSet::new(),
+            )
+            .unwrap();
             assert_eq!(nodes.len(), 1);
             assert_eq!(nodes[0]["tag"], "xhttp");
         }
-        assert!(reconcile(vec![tcp], Some(&selection), &tags, &BTreeSet::new(), "inherit", &BTreeSet::new()).is_err());
+        assert!(
+            reconcile(
+                vec![tcp],
+                Some(&selection),
+                &tags,
+                &BTreeSet::new(),
+                "inherit",
+                &BTreeSet::new()
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -750,7 +784,15 @@ mod tests {
         let known = BTreeMap::from([(identity.clone(), "user-stable-tag".to_owned())]);
         let selection = BTreeSet::from([identity.clone()]);
 
-        let (updated, tags) = reconcile(vec![renamed], Some(&selection), &known, &BTreeSet::new(), "inherit", &BTreeSet::new()).unwrap();
+        let (updated, tags) = reconcile(
+            vec![renamed],
+            Some(&selection),
+            &known,
+            &BTreeSet::new(),
+            "inherit",
+            &BTreeSet::new(),
+        )
+        .unwrap();
 
         assert_eq!(updated[0]["tag"], "user-stable-tag");
         assert_eq!(tags.get(&identity).map(String::as_str), Some("user-stable-tag"));
