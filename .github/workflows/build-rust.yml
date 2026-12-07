@@ -106,8 +106,6 @@ jobs:
             mips-*) musl_target=mips-linux-muslsf ;;
           esac
           cat >> Cross.toml <<EOF
-          [target.$RUST_TARGET]
-          pre-build = ["apt-get update && apt-get install -y --no-install-recommends clang libclang-dev"]
           [target.$RUST_TARGET.env]
           passthrough = ["BINDGEN_EXTRA_CLANG_ARGS=--sysroot=/usr/local/$musl_target -isystem /usr/local/$musl_target/include"]
           EOF
