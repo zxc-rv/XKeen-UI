@@ -1310,30 +1310,18 @@ where
 }
 
 async fn delete_saved(paths: &SubscriptionFiles) -> Result<Value, String> {
-    // Deletion is a file-only operation. The running core keeps the old
-    // outbounds until the next subscription update or an explicit restart.
-    let journal = paths
-        .prepare(false)
+    // Deletion is a file-only operation and has nothing to roll back, so there
+    // is no reason to snapshot the config into a journal.
+    remove_if_present(&paths.config)
         .await
-        .map_err(|_| "Не удалось создать журнал удаления")?;
-    let applied = async {
-        remove_if_present(&paths.config)
-            .await
-            .map_err(|_| "Не удалось удалить Outbounds подписки")?;
-        remove_if_present(&paths.metadata)
-            .await
-            .map_err(|_| "Не удалось удалить подписку")?;
-        paths.commit().await.map_err(|_| "Ошибка завершения удаления")
-    }
-    .await;
-    if let Err(error) = applied {
-        paths
-            .restore_files(&journal)
-            .await
-            .map_err(|_| "Ошибка восстановления предыдущей конфигурации")?;
-        paths.commit().await.map_err(|_| "Ошибка завершения восстановления")?;
-        return Err(error.into());
-    }
+        .map_err(|_| "Не удалось удалить Outbounds подписки")?;
+    remove_if_present(&paths.metadata)
+        .await
+        .map_err(|_| "Не удалось удалить подписку")?;
+    // A stale journal would make the next recover() restore the subscription.
+    remove_if_present(&paths.journal)
+        .await
+        .map_err(|_| "Не удалось удалить журнал подписки")?;
     Ok(json!({ "restarted": false }))
 }
 

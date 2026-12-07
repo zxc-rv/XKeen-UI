@@ -27,16 +27,6 @@ pub async fn read_optional(path: &Path) -> io::Result<Option<String>> {
     }
 }
 
-async fn sync_directory(path: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    if let Some(parent) = path.parent() {
-        fs::File::open(parent).await?.sync_all().await?;
-    }
-    #[cfg(not(unix))]
-    let _ = path;
-    Ok(())
-}
-
 pub async fn write_atomic(path: &Path, content: &str) -> io::Result<()> {
     let temporary = path.with_extension("pending");
     let mut options = fs::OpenOptions::new();
@@ -48,15 +38,13 @@ pub async fn write_atomic(path: &Path, content: &str) -> io::Result<()> {
     remove_if_present(&temporary).await?;
     let mut file = options.open(&temporary).await?;
     file.write_all(content.as_bytes()).await?;
-    file.sync_all().await?;
     drop(file);
-    fs::rename(&temporary, path).await?;
-    sync_directory(path).await
+    fs::rename(&temporary, path).await
 }
 
 pub(super) async fn remove_if_present(path: &Path) -> io::Result<()> {
     match fs::remove_file(path).await {
-        Ok(()) => sync_directory(path).await,
+        Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
     }
