@@ -236,7 +236,7 @@ function ConfigTab({
         />
       )}
       {config.isDirty && (
-        <span className={cn('absolute top-0.75 h-1.5 w-1.5 rounded-full bg-amber-400', subscriptionId ? 'right-7' : 'right-0.75')} />
+        <span className={cn('absolute top-0.75 h-1.5 w-1.5 rounded-full bg-amber-400', subscriptionId ? 'right-5.5' : 'right-0.75')} />
       )}
     </TabsTrigger>
   )
@@ -410,13 +410,13 @@ function ConfigTab({
             size="icon-xs"
             aria-label="Обновить подписку"
             disabled={refreshingSubscription || config.isDirty}
-            className="absolute top-1/2 right-0.5 z-10 -translate-y-1/2 hover:bg-transparent! hover:text-blue-400"
+            className="absolute inset-y-0 right-0.5 z-10 my-auto hover:bg-transparent! hover:text-blue-400 active:translate-y-0"
             onClick={(event) => {
               event.stopPropagation()
               void refreshSubscription()
             }}
           >
-            <IconRefresh className={cn('size-3.5', refreshingSubscription && 'animate-spin')} />
+            <IconRefresh className={cn('size-3.75', refreshingSubscription && 'animate-spin')} />
           </Button>
         }
       />
