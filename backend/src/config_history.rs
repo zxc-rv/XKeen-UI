@@ -223,6 +223,7 @@ async fn record_revision_in(
     Ok(id)
 }
 
+#[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
 pub(crate) async fn remove_history(file: &str) -> std::io::Result<()> {
     remove_history_in(Path::new(HISTORY_DIR), file).await
 }

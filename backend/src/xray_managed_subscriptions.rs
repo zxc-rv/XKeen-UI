@@ -1108,7 +1108,7 @@ where
         && apply_runtime
         && !order_only
         && config_dir == Path::new(XRAY_CONF_DIR)
-        && hot_apply_keeps_primary(&others, &old_outbounds);
+        && hot_apply_keeps_primary(&reserved, has_primary_outbound, &old_outbounds);
     // Order-only content is already validated: it is the same outbound set
     // that is currently in use. Do not spawn an Xray test process for it.
     if changed && !order_only {
@@ -1229,8 +1229,11 @@ async fn other_configs(
         let document =
             parse_xray_json(&content).map_err(|_| "Для безопасного обновления необходим разбор всех файлов Xray")?;
         if let Some(outbounds) = document["outbounds"].as_array() {
-            let is_managed_subscription = owned.contains(&path);
-            if !is_managed_subscription && !outbounds.is_empty() {
+            let is_tail = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.to_ascii_lowercase().contains("tail"));
+            if !owned.contains(&path) && !is_tail && !outbounds.is_empty() {
                 has_primary_outbound = true;
             }
             reserved.extend(
@@ -1251,33 +1254,12 @@ async fn other_configs(
 // Managed files use Xray's tail merge semantics. Without a separate primary
 // outbound, rmo could remove Xray's default handler. A shared tag can also be
 // overwritten by another config and must not be removed from its runtime.
-fn hot_apply_keeps_primary(remaining: &[ConfigReq], previous: &[Value]) -> bool {
-    let old_tags: BTreeSet<_> = previous.iter().filter_map(|node| node["tag"].as_str()).collect();
-    let mut has_primary = false;
-    for file in remaining {
-        let Ok(document) = parse_xray_json(&file.content) else {
-            return false;
-        };
-        let Some(nodes) = document["outbounds"].as_array() else {
-            continue;
-        };
-        if nodes
+fn hot_apply_keeps_primary(reserved: &BTreeSet<String>, has_primary: bool, previous: &[Value]) -> bool {
+    has_primary
+        && previous
             .iter()
             .filter_map(|node| node["tag"].as_str())
-            .any(|tag| old_tags.contains(tag))
-        {
-            return false;
-        }
-        if !nodes.is_empty()
-            && Path::new(&file.file)
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| !name.to_ascii_lowercase().contains("tail"))
-        {
-            has_primary = true;
-        }
-    }
-    has_primary
+            .all(|tag| !reserved.contains(tag))
 }
 
 // Returns whether a full restart was required. A failed or partial API
@@ -1572,26 +1554,11 @@ mod tests {
     #[test]
     fn hot_apply_preserves_a_separate_primary_and_refuses_shared_tags() {
         let subscription = vec![json!({"tag":"proxy","protocol":"socks"})];
-        let primary = ConfigReq {
-            file: "04_outbounds.json".into(),
-            content: json!({"outbounds":[{"tag":"direct","protocol":"freedom"}]}).to_string(),
-        };
-        assert!(hot_apply_keeps_primary(&[primary], &subscription));
-        assert!(!hot_apply_keeps_primary(&[], &subscription));
-        assert!(!hot_apply_keeps_primary(
-            &[ConfigReq {
-                file: "04_other_tail.json".into(),
-                content: json!({"outbounds":[{"tag":"other","protocol":"freedom"}]}).to_string(),
-            }],
-            &subscription,
-        ));
-        assert!(!hot_apply_keeps_primary(
-            &[ConfigReq {
-                file: "04_outbounds.json".into(),
-                content: json!({"outbounds":[{"tag":"proxy","protocol":"freedom"}]}).to_string(),
-            }],
-            &subscription,
-        ));
+        let mut reserved = BTreeSet::from(["direct".to_owned()]);
+        assert!(hot_apply_keeps_primary(&reserved, true, &subscription));
+        assert!(!hot_apply_keeps_primary(&reserved, false, &subscription));
+        reserved.insert("proxy".into());
+        assert!(!hot_apply_keeps_primary(&reserved, true, &subscription));
     }
 
     #[tokio::test]
