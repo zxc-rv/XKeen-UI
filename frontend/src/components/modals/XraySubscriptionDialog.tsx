@@ -1,10 +1,7 @@
 import { GraveIcon } from '@/components/ui/ping-failed-icon'
 import { DEFAULT_XRAY_USER_AGENT, XRAY_USER_AGENTS } from './subscription-user-agents'
 import { useLayoutEffect } from 'react'
-import { EditorState } from '@codemirror/state'
-import { EditorView } from '@codemirror/view'
-import { syntaxHighlighting } from '@codemirror/language'
-import { editorHighlight, editorTheme, getLanguageExtension } from '@/components/configuration/editor/highlighting'
+import { ProviderEditor } from '@/components/configuration/editor/ProviderEditor'
 import { SubscriptionInterval } from './SubscriptionInterval'
 import {
   parseXraySubscriptionResponse,
@@ -40,24 +37,18 @@ const CLIENT_FINGERPRINTS = ['chrome', 'firefox', 'safari', 'iOS', 'android', 'e
 type Outbound = Record<string, any>
 
 export function SubscriptionJson({ code }: { code: string }) {
-  const parent = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    if (!parent.current) return
-    const view = new EditorView({
-      parent: parent.current,
-      doc: code,
-      extensions: [
-        getLanguageExtension('json'),
-        syntaxHighlighting(editorHighlight),
-        editorTheme(false, document.documentElement.classList.contains('dark')),
-        EditorState.readOnly.of(true),
-        EditorView.editable.of(false),
-        EditorView.contentAttributes.of({ tabindex: '0', 'aria-label': 'Предпросмотр JSON' }),
-      ],
-    })
-    return () => view.destroy()
-  }, [code])
-  return <div ref={parent} className="h-full min-h-0" />
+  return (
+    <ProviderEditor
+      key={code}
+      content={code}
+      language="json"
+      lineWrap={false}
+      readOnly
+      onChange={() => {}}
+      onSave={() => {}}
+      onValidationChange={() => {}}
+    />
+  )
 }
 
 export function XraySubscriptionDialog({
@@ -344,9 +335,7 @@ export function XraySubscriptionDialog({
   const savedHeaders = savedSettings?.headers ?? ''
   const previousHeaders = [
     savedHeaders,
-    ...(!savedHeaders.split('\n').some((line) => /^user-agent\s*:/i.test(line.trim()))
-      ? ['User-Agent: ' + DEFAULT_XRAY_USER_AGENT]
-      : []),
+    ...(!savedHeaders.split('\n').some((line) => /^user-agent\s*:/i.test(line.trim())) ? ['User-Agent: ' + DEFAULT_XRAY_USER_AGENT] : []),
     ...(!savedHeaders.split('\n').some((line) => hwidPattern.test(line.trim())) ? ['x-hwid: ' + defaultHwid] : []),
   ]
     .filter(Boolean)
@@ -817,12 +806,14 @@ export function XraySubscriptionDialog({
                   </fieldset>
                 </div>
               </TabsContent>
-              <TabsContent value="json" className="bg-input-background min-h-0 flex-1 overflow-auto p-3">
-                {subscriptionPreview ? (
-                  <SubscriptionJson code={JSON.stringify({ outbounds: selectedNodes }, null, 2)} />
-                ) : (
-                  <p className="text-muted-foreground text-sm">Сначала загрузите подписку.</p>
-                )}
+              <TabsContent value="json" className="min-h-0 flex-1 p-3">
+                <div className="border-border bg-input-background relative h-full overflow-hidden rounded-xl border">
+                  {subscriptionPreview ? (
+                    <SubscriptionJson code={JSON.stringify({ outbounds: selectedNodes }, null, 2)} />
+                  ) : (
+                    <p className="text-muted-foreground p-4 text-sm">Сначала загрузите подписку.</p>
+                  )}
+                </div>
               </TabsContent>
             </Tabs>
             <div className="border-border bg-muted/10 flex w-full shrink-0 gap-2 border-t p-2">
