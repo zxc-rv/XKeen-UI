@@ -59,8 +59,6 @@ struct Saved {
     usage: Option<Value>,
     #[serde(default)]
     validators: Validators,
-    #[serde(default)]
-    service_outbounds_filtered: bool,
 }
 
 fn files(id: &str) -> SubscriptionFiles {
@@ -344,7 +342,6 @@ async fn add(State(state): State<AppState>, Json(mut settings): Json<Settings>) 
         hwid,
         usage: None,
         validators: Validators::default(),
-        service_outbounds_filtered: false,
     };
     reply(update(Some(&state), saved, &mut 300).await.map(|record| json!(record)))
 }
@@ -969,13 +966,7 @@ async fn download_saved(saved: &Saved, retry_seconds: &mut i64) -> Result<Value,
             url: saved.settings.url.clone(),
             headers,
         },
-        // Older files may contain redundant service outbounds. Fetch once
-        // without validators so a 304 cannot prevent the cleanup.
-        if saved.service_outbounds_filtered {
-            saved.validators.clone()
-        } else {
-            Validators::default()
-        },
+        saved.validators.clone(),
     )
     .await
     .map_err(|(_, Json(error))| {
@@ -1061,14 +1052,6 @@ where
         .filter(|node| is_service_outbound(node))
         .filter_map(|node| node["tag"].as_str())
         .collect();
-    // Previous UI builds persisted hidden service nodes as explicit selections.
-    // They now follow the selected proxies' dependencies instead.
-    if let Some(selected) = &mut saved.settings.selection {
-        selected.retain(|identity| {
-            !old_services.contains(identity.as_str())
-                && !saved.tags.get(identity).is_some_and(|tag| old_services.contains(tag.as_str()))
-        });
-    }
     let required_services = old_services
         .into_iter()
         .filter(|tag| dependencies.references(tag))
@@ -1143,7 +1126,6 @@ where
             }
         }
         saved.tags = tags;
-        saved.service_outbounds_filtered = true;
         // A preview is only for the initial apply. Future manual/scheduled refreshes
         // must fetch the provider instead of replaying cached preview content.
         clear_preview_revision(&mut saved.settings);
@@ -1673,7 +1655,6 @@ mod tests {
             hwid: "fixed".into(),
             usage: None,
             validators: Validators::default(),
-            service_outbounds_filtered: false,
         };
         let records = [saved];
 
@@ -1791,7 +1772,6 @@ mod tests {
             hwid: "fixed".into(),
             usage: None,
             validators: Validators::default(),
-            service_outbounds_filtered: false,
         };
         let opened_revision = edit_revision(&saved);
         saved.last_success = Some(now());
@@ -1867,7 +1847,6 @@ mod tests {
             hwid: "test-hwid".into(),
             usage: None,
             validators: Validators::default(),
-            service_outbounds_filtered: false,
         };
         write_atomic(&paths.metadata, &serde_json::to_string(&saved).unwrap())
             .await
@@ -1929,7 +1908,6 @@ mod tests {
             hwid: "fixed".into(),
             usage: None,
             validators: Validators::default(),
-            service_outbounds_filtered: false,
         };
         let attempted: Vec<_> = due_ids(
             vec![
@@ -1990,7 +1968,6 @@ mod tests {
             hwid: "fixed".into(),
             usage: None,
             validators: Validators::default(),
-            service_outbounds_filtered: false,
         };
         let first = json!({"nodes":[{"tag":"node","protocol":"socks","settings":{
             "servers":[{"address":"127.0.0.1","port":1080}]
