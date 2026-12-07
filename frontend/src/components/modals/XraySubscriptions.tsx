@@ -1,26 +1,27 @@
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogMedia,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
+import { Progress } from '@/components/ui/progress'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
-import { cn, copyText } from '@/lib/utils'
-import {
-  IconBellKey,
-  IconCodeDots,
-  IconCopy,
-  IconEye,
-  IconFilter,
-  IconLetterCase,
-  IconRefresh,
-  IconSettings,
-  IconTrash,
-} from '@tabler/icons-react'
-import { useEffect, useRef, useState } from 'react'
 import { apiCall } from '@/lib/api'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Popover, PopoverContent } from '@/components/ui/popover'
 import { useAppContext } from '@/lib/store'
+import { cn, copyText } from '@/lib/utils'
 import {
   isSubscriptionProxy,
   MANAGED_XRAY_SUBSCRIPTIONS_CHANGED,
@@ -29,12 +30,61 @@ import {
   readXrayOutbounds,
   XRAY_SUBSCRIPTION_PREFIX,
 } from '@/lib/xray-subscription-config'
+import {
+  IconAlertTriangle,
+  IconBellKey,
+  IconBellOff,
+  IconCodeDots,
+  IconCopy,
+  IconEye,
+  IconFilter,
+  IconFilterOff,
+  IconLetterCase,
+  IconPlus,
+  IconRefresh,
+  IconSettings,
+  IconTrash,
+} from '@tabler/icons-react'
+import { type ComponentProps, useEffect, useRef, useState } from 'react'
 import { formatTraffic } from './Providers'
 import { SubscriptionJson, XraySubscriptionDialog } from './XraySubscriptionDialog'
 
 function dateLabel(ms?: number) {
   const date = new Date(ms ?? NaN)
   return Number.isFinite(date.getTime()) ? date.toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' }) : 'Нет данных'
+}
+
+function ConnectionsBadge({ count }: { count: number }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<Badge variant="sky" className="shrink-0 cursor-default tabular-nums">{count}</Badge>} />
+      <TooltipContent>Подключений: {count}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+function RowAction({ label, className, children, ...props }: ComponentProps<typeof Button> & { label: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button variant="ghost" size="icon-xs" className={cn('hover:bg-transparent! hover:text-blue-400 [&_svg]:size-4!', className)} aria-label={label} {...props}>
+            {children}
+          </Button>
+        }
+      />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+function RowStat({ label, value, className }: { label: string; value: string; className?: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <dt className="text-muted-foreground text-xs">{label}</dt>
+      <dd className={cn('text-xs tabular-nums', className)}>{value}</dd>
+    </div>
+  )
 }
 
 export function XraySubscriptions({
@@ -59,7 +109,6 @@ export function XraySubscriptions({
   const [refreshing, setRefreshing] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
   const deletingRef = useRef(false)
-  const removeAnchorRef = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
     if (!open) return
 
@@ -187,6 +236,7 @@ export function XraySubscriptions({
         .filter((tag) => installedTags.has(tag))
       return {
         key: record.id,
+        managed: true,
         name: record.settings.name,
         nodes,
         json: managedConfig?.savedContent,
@@ -205,6 +255,7 @@ export function XraySubscriptions({
       const outbounds = readXrayOutbounds(config.savedContent)?.filter(({ tag }) => owned.has(tag)) ?? []
       return {
         key: JSON.stringify(selection),
+        managed: false,
         name: URL.canParse(subscription.url) ? new URL(subscription.url).hostname : config.file,
         nodes: outbounds.filter(isSubscriptionProxy).map(({ tag }) => String(tag)),
         json: JSON.stringify({ outbounds }, null, 2),
@@ -240,6 +291,14 @@ export function XraySubscriptions({
     }
   }
 
+  function confirmRemoval() {
+    if (!removing) return
+    const target = removing
+    setRemoving(null)
+    if ('id' in target) void removeManaged(target.id)
+    else updateStoredSubscription(target.file, target.url)
+  }
+
   return (
     <>
       {managedEditing && (
@@ -268,216 +327,152 @@ export function XraySubscriptions({
           if (!open) onClose()
         }}
       >
-        <DialogContent initialFocus={false} className="w-full max-w-[95vw]! md:w-[min(80vw,850px)]">
-          <div className="flex max-h-[88dvh] flex-col gap-4 overflow-hidden md:max-h-[55dvh]">
-            <DialogHeader className="shrink-0">
-              <DialogTitle className="flex items-center gap-2 pr-8 pb-3">
-                <IconBellKey size={22} className="text-chart-2" /> Подписки Xray
-              </DialogTitle>
-            </DialogHeader>
-            {recoveryError && (
-              <p role="alert" className="text-destructive text-sm">
-                Автообновление приостановлено до восстановления. {recoveryError}
-              </p>
-            )}
-            <InputGroup className="shrink-0">
-              <InputGroupInput
-                aria-label="Фильтр подписок"
-                placeholder="Фильтр"
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-              />
-              <InputGroupAddon>
-                <IconFilter />
-              </InputGroupAddon>
-              <InputGroupAddon align="inline-end" className="gap-0">
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <InputGroupButton
-                        className="hover:bg-transparent! active:translate-y-0 aria-pressed:text-blue-400 aria-pressed:hover:text-blue-400"
-                        aria-label="Учитывать регистр"
-                        aria-pressed={caseSensitive}
-                        onClick={() => setCaseSensitive((previous) => !previous)}
-                      >
-                        <IconLetterCase size={16} />
-                      </InputGroupButton>
-                    }
-                  />
-                  <TooltipContent>Учитывать регистр</TooltipContent>
-                </Tooltip>
-              </InputGroupAddon>
-            </InputGroup>
-            <div className="border-border bg-input-background min-h-0 overflow-x-hidden overflow-y-auto rounded-xl border">
-              {managed.length + entries.length === 0 ? (
-                <Empty className="min-h-48 border-none">
-                  <EmptyHeader>
-                    <EmptyTitle className="text-base tracking-normal">Нет добавленных подписок</EmptyTitle>
-                    <EmptyDescription>Добавьте подписку по HTTPS-ссылке.</EmptyDescription>
-                  </EmptyHeader>
+        <DialogContent initialFocus={false} className="flex h-[75dvh]! max-w-3xl! flex-col overflow-hidden p-4 sm:p-5 md:h-144!">
+          <DialogHeader className="pr-10">
+            <DialogTitle className="flex items-center gap-2">
+              <IconBellKey size={27} className="text-chart-2" /> Подписки Xray
+            </DialogTitle>
+            <DialogDescription>Управление подписками Xray и их подключениями.</DialogDescription>
+          </DialogHeader>
+          {recoveryError && (
+            <Alert variant="destructive">
+              <IconAlertTriangle />
+              <AlertDescription>Автообновление приостановлено до восстановления. {recoveryError}</AlertDescription>
+            </Alert>
+          )}
+          <InputGroup className="shrink-0">
+            <InputGroupInput
+              aria-label="Фильтр подписок"
+              placeholder="Фильтр"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            />
+            <InputGroupAddon>
+              <IconFilter />
+            </InputGroupAddon>
+            <InputGroupAddon align="inline-end">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <InputGroupButton
+                      className="hover:bg-transparent! active:translate-y-0 aria-pressed:text-blue-400 aria-pressed:hover:text-blue-400"
+                      aria-label="Учитывать регистр"
+                      aria-pressed={caseSensitive}
+                      onClick={() => setCaseSensitive((previous) => !previous)}
+                    >
+                      <IconLetterCase />
+                    </InputGroupButton>
+                  }
+                />
+                <TooltipContent>Учитывать регистр</TooltipContent>
+              </Tooltip>
+            </InputGroupAddon>
+          </InputGroup>
+          {!rows.length ? (
+            <Empty className="min-h-0 flex-1 border">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">{managed.length + entries.length === 0 ? <IconBellOff /> : <IconFilterOff />}</EmptyMedia>
+                <EmptyTitle>{managed.length + entries.length === 0 ? 'Нет добавленных подписок' : 'Нет совпадений'}</EmptyTitle>
+                <EmptyDescription>
+                  {managed.length + entries.length === 0 ? 'Добавьте подписку по HTTPS-ссылке.' : 'Попробуйте изменить фильтр'}
+                </EmptyDescription>
+              </EmptyHeader>
+              {managed.length + entries.length === 0 && (
+                <EmptyContent>
                   <Button variant="outline" onClick={onAdd}>
+                    <IconPlus data-icon="inline-start" />
                     Добавить подписку
                   </Button>
-                </Empty>
-              ) : (
-                <div className="min-w-0">
-                  <div className="border-border flex items-center justify-between gap-2 border-b px-3 py-2">
-                    <span className="text-sm font-medium">Подписки</span>
-                    {managed.length > 0 && (
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              variant="ghost"
-                              size="icon-xs"
-                              className="hover:bg-transparent! hover:text-blue-400"
-                              aria-label="Обновить все подписки"
-                              disabled={refreshing !== null}
-                              onClick={() =>
-                                void refreshManaged(
-                                  managed.map(({ id }) => id),
-                                  true
-                                )
-                              }
-                            >
-                              {refreshing === 'all' ? <Spinner className="size-4" /> : <IconRefresh className="size-4" />}
-                            </Button>
-                          }
-                        />
-                        <TooltipContent>Обновить все серверные подписки</TooltipContent>
-                      </Tooltip>
-                    )}
-                  </div>
-                  <ul className="flex flex-col gap-2 p-2">
-                    {!rows.length && <li className="text-muted-foreground py-8 text-center text-sm">Нет совпадений</li>}
-                    {rows.map((row) => {
-                      const expiresAt = row.usage?.expire ? row.usage.expire * 1000 : undefined
-                      return (
-                        <li key={row.key} className="min-w-0">
-                          <Card size="sm" className="gap-0 py-0">
-                            <CardHeader className="flex min-w-0 flex-row flex-wrap items-center justify-between gap-2 p-3">
-                              <div className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold">
-                                <span className="truncate" title={row.name}>
-                                  {row.name}
-                                </span>
-                                <span className="bg-primary/10 text-chart-2 shrink-0 rounded-full px-2 text-xs">{row.nodes.length}</span>
-                                <span className="shrink-0 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-500">HTTPS</span>
-                              </div>
-                              <div className="flex items-center justify-end gap-0.5">
-                                <Tooltip>
-                                  <TooltipTrigger
-                                    render={
-                                      <Button
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        className="hover:bg-transparent! hover:text-blue-400"
-                                        aria-label="Показать JSON подписки"
-                                        aria-haspopup="dialog"
-                                        onClick={() => setViewing(row.key)}
-                                      >
-                                        <IconEye className="size-4" />
-                                      </Button>
-                                    }
-                                  />
-                                  <TooltipContent>Показать JSON подписки</TooltipContent>
-                                </Tooltip>
-                                <Tooltip>
-                                  <TooltipTrigger
-                                    render={
-                                      <Button
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        className="hover:bg-transparent! hover:text-blue-400"
-                                        aria-label="Обновить подписку"
-                                        disabled={refreshing !== null}
-                                        onClick={row.refresh}
-                                      >
-                                        {refreshing === row.key || (refreshing === 'all' && managed.some(({ id }) => id === row.key)) ? (
-                                          <Spinner className="size-4" />
-                                        ) : (
-                                          <IconRefresh className="size-4" />
-                                        )}
-                                      </Button>
-                                    }
-                                  />
-                                  <TooltipContent>Обновить подписку</TooltipContent>
-                                </Tooltip>
-                                <Tooltip>
-                                  <TooltipTrigger
-                                    render={
-                                      <Button
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        className="hover:bg-transparent! hover:text-blue-400"
-                                        aria-label="Настройки подписки"
-                                        onClick={row.edit}
-                                      >
-                                        <IconSettings className="size-4" />
-                                      </Button>
-                                    }
-                                  />
-                                  <TooltipContent>Настройки подписки</TooltipContent>
-                                </Tooltip>
-                                <Tooltip>
-                                  <TooltipTrigger
-                                    render={
-                                      <Button
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        className="hover:text-destructive hover:bg-transparent!"
-                                        aria-label="Удалить подписку"
-                                        disabled={deleting !== null}
-                                        onClick={(event) => {
-                                          removeAnchorRef.current = event.currentTarget
-                                          row.remove()
-                                        }}
-                                      >
-                                        {deleting === row.key ? <Spinner className="size-4" /> : <IconTrash className="size-4" />}
-                                      </Button>
-                                    }
-                                  />
-                                  <TooltipContent>Удалить подписку</TooltipContent>
-                                </Tooltip>
-                              </div>
-                            </CardHeader>
-                            <CardContent className="border-t py-2.5">
-                              <dl className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 text-xs sm:grid-cols-4">
-                                <div>
-                                  <dt className="text-muted-foreground">Трафик</dt>
-                                  <dd className="wrap-anywhere tabular-nums">
-                                    {formatTraffic({
-                                      Upload: row.usage?.upload ?? 0,
-                                      Download: row.usage?.download ?? 0,
-                                      Total: row.usage?.total ?? 0,
-                                    })}
-                                  </dd>
-                                </div>
-                                <div>
-                                  <dt className="text-muted-foreground">Истекает</dt>
-                                  <dd className={cn('tabular-nums', expiresAt && expiresAt < Date.now() && 'text-destructive')}>
-                                    {dateLabel(expiresAt)}
-                                  </dd>
-                                </div>
-                                <div>
-                                  <dt className="text-muted-foreground">Обновлено</dt>
-                                  <dd className="tabular-nums">{dateLabel(row.updated)}</dd>
-                                </div>
-                                <div>
-                                  <dt className="text-muted-foreground">Следующее обновление</dt>
-                                  <dd className="tabular-nums">{row.nextUpdate ? dateLabel(row.nextUpdate) : 'Выключено'}</dd>
-                                </div>
-                              </dl>
-                              {row.error && <p className="text-destructive mt-2 text-xs wrap-anywhere">{row.error}</p>}
-                            </CardContent>
-                          </Card>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </div>
+                </EmptyContent>
               )}
+            </Empty>
+          ) : (
+            <ScrollArea className="-mx-1 -mt-2.5 min-h-0 flex-1">
+              <div className="px-1 pt-0.5 pb-1">
+                <ul className="grid gap-3">
+                  {rows.map((row) => {
+                    const usage = { Upload: row.usage?.upload ?? 0, Download: row.usage?.download ?? 0, Total: row.usage?.total ?? 0 }
+                    const expiresAt = row.usage?.expire ? row.usage.expire * 1000 : undefined
+                    const expired = expiresAt !== undefined && expiresAt < Date.now()
+                    return (
+                      <li key={row.key} className="min-w-0">
+                        <Card size="sm" className="bg-input-background">
+                          <CardHeader className="border-b">
+                            <CardTitle className="flex min-w-0 items-center gap-2 text-sm sm:text-base">
+                              <span className="truncate" title={row.name}>
+                                {row.name}
+                              </span>
+                              <ConnectionsBadge count={row.nodes.length} />
+                              {expired && <Badge variant="rose">Истекла</Badge>}
+                            </CardTitle>
+                            <CardAction className="flex items-center gap-0.5">
+                              <RowAction label="Показать JSON подписки" aria-haspopup="dialog" onClick={() => setViewing(row.key)}>
+                                <IconEye />
+                              </RowAction>
+                              <RowAction label="Обновить подписку" disabled={refreshing !== null} onClick={row.refresh}>
+                                {refreshing === row.key || (refreshing === 'all' && row.managed) ? <Spinner /> : <IconRefresh />}
+                              </RowAction>
+                              <RowAction label="Настройки подписки" onClick={row.edit}>
+                                <IconSettings />
+                              </RowAction>
+                              <RowAction
+                                label="Удалить подписку"
+                                className="hover:text-destructive"
+                                disabled={deleting !== null}
+                                onClick={row.remove}
+                              >
+                                {deleting === row.key ? <Spinner /> : <IconTrash />}
+                              </RowAction>
+                            </CardAction>
+                          </CardHeader>
+                          <CardContent className="flex flex-col gap-3">
+                            <div className="flex flex-col gap-1.5">
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <span className="text-muted-foreground">Трафик</span>
+                                <span className="tabular-nums">{formatTraffic(usage)}</span>
+                              </div>
+                              {usage.Total > 0 && (
+                                <Progress value={Math.min(100, ((usage.Upload + usage.Download) / usage.Total) * 100)} className="h-1.5" />
+                              )}
+                            </div>
+                            <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                              <RowStat label="Истекает" value={dateLabel(expiresAt)} className={cn(expired && 'text-destructive')} />
+                              <RowStat label="Обновлено" value={dateLabel(row.updated)} />
+                              <RowStat label="Следующее обновление" value={row.nextUpdate ? dateLabel(row.nextUpdate) : 'Выключено'} />
+                            </dl>
+                            {row.error && <p className="text-destructive text-xs wrap-anywhere">{row.error}</p>}
+                          </CardContent>
+                        </Card>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            </ScrollArea>
+          )}
+          {managed.length + entries.length > 0 && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {managed.length > 0 && (
+                <Button
+                  variant="outline"
+                  disabled={refreshing !== null}
+                  onClick={() =>
+                    void refreshManaged(
+                      managed.map(({ id }) => id),
+                      true
+                    )
+                  }
+                >
+                  {refreshing === 'all' ? <Spinner data-icon="inline-start" /> : <IconRefresh data-icon="inline-start" />}
+                  Обновить все
+                </Button>
+              )}
+              <Button onClick={onAdd}>
+                <IconPlus data-icon="inline-start" />
+                Добавить подписку
+              </Button>
             </div>
-          </div>
+          )}
         </DialogContent>
       </Dialog>
       <Dialog
@@ -486,78 +481,73 @@ export function XraySubscriptions({
           if (!open) setViewing(null)
         }}
       >
-        <DialogContent className="w-full max-w-[95vw]! md:w-[min(80vw,700px)]">
-          <div className="flex h-[54dvh] flex-col gap-4 overflow-hidden md:h-[50dvh]">
-            <DialogHeader className="shrink-0">
-              <DialogTitle className="flex items-center gap-2 pr-8">
-                <IconCodeDots size={24} className="text-chart-2" />
-                <span className="truncate">{viewedRow?.name}</span>
-                <span className="bg-primary/10 text-chart-2 shrink-0 rounded-full px-2 text-xs">{viewedRow?.nodes.length}</span>
-                <span className="text-muted-foreground bg-muted shrink-0 rounded-full px-2 text-xs">только чтение</span>
-              </DialogTitle>
-            </DialogHeader>
-            <div className="border-border bg-input-background relative min-h-0 flex-1 overflow-hidden rounded-xl border">
-              {viewedRow?.json ? (
-                <>
-                  <SubscriptionJson code={viewedRow.json} />
-                  <span className="absolute right-3 bottom-3 z-10">
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <Button
-                            size="icon-lg"
-                            variant="ghost"
-                            className="border-border/60 bg-background/40 hover:bg-background/70 rounded-lg backdrop-blur-md"
-                            aria-label="Копировать JSON"
-                            onClick={() =>
-                              void copyText(viewedRow.json ?? '').then((ok) =>
-                                showToast(ok ? 'JSON скопирован' : 'Не удалось скопировать JSON', ok ? 'success' : 'error')
-                              )
-                            }
-                          >
-                            <IconCopy className="size-5" />
-                          </Button>
-                        }
-                      />
-                      <TooltipContent side="top">Копировать JSON</TooltipContent>
-                    </Tooltip>
-                  </span>
-                </>
-              ) : (
-                <p className="text-muted-foreground p-4 text-sm">Файл подписки недоступен</p>
-              )}
-            </div>
+        <DialogContent className="flex h-[70dvh]! max-w-3xl! flex-col overflow-hidden p-4 sm:p-5 md:h-128!">
+          <DialogHeader className="pr-10">
+            <DialogTitle className="flex items-center gap-2">
+              <IconCodeDots size={27} className="text-chart-2 shrink-0" />
+              <span className="truncate">{viewedRow?.name}</span>
+              <ConnectionsBadge count={viewedRow?.nodes.length ?? 0} />
+              <Badge variant="outline">только чтение</Badge>
+            </DialogTitle>
+            <DialogDescription>JSON с узлами, которые добавила эта подписка.</DialogDescription>
+          </DialogHeader>
+          <div className="border-border bg-input-background relative min-h-0 flex-1 overflow-hidden rounded-xl border">
+            {viewedRow?.json ? (
+              <>
+                <SubscriptionJson code={viewedRow.json} />
+                <span className="absolute right-3 bottom-3 z-10">
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          size="icon-lg"
+                          variant="ghost"
+                          className="border-border/60 bg-background/40 hover:bg-background/70 rounded-lg backdrop-blur-md"
+                          aria-label="Копировать JSON"
+                          onClick={() =>
+                            void copyText(viewedRow.json ?? '').then((ok) =>
+                              showToast(ok ? 'JSON скопирован' : 'Не удалось скопировать JSON', ok ? 'success' : 'error')
+                            )
+                          }
+                        >
+                          <IconCopy />
+                        </Button>
+                      }
+                    />
+                    <TooltipContent side="top">Копировать JSON</TooltipContent>
+                  </Tooltip>
+                </span>
+              </>
+            ) : (
+              <p className="text-muted-foreground p-4 text-sm">Файл подписки недоступен</p>
+            )}
           </div>
         </DialogContent>
       </Dialog>
-      <Popover
+      <AlertDialog
         open={removing !== null}
         onOpenChange={(open) => {
           if (!open) setRemoving(null)
         }}
       >
-        <PopoverContent anchor={removeAnchorRef} align="end" sideOffset={6} className="w-auto min-w-64" initialFocus>
-          <p className="text-sm font-medium">Вы уверены, что хотите удалить подписку?</p>
-          <div className="flex justify-end gap-2 pt-1">
-            <Button size="sm" variant="outline" onClick={() => setRemoving(null)}>
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogMedia className="bg-destructive/10 text-destructive">
+              <IconTrash />
+            </AlertDialogMedia>
+            <AlertDialogTitle>Удалить подписку?</AlertDialogTitle>
+            <AlertDialogDescription>Подписка и её узлы будут удалены безвозвратно.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <Button variant="outline" onClick={() => setRemoving(null)}>
               Отмена
             </Button>
-            <Button
-              size="sm"
-              variant="destructive"
-              onClick={() => {
-                if (!removing) return
-                const target = removing
-                setRemoving(null)
-                if ('id' in target) void removeManaged(target.id)
-                else updateStoredSubscription(target.file, target.url)
-              }}
-            >
+            <AlertDialogAction variant="destructive" onClick={confirmRemoval}>
               Удалить
-            </Button>
-          </div>
-        </PopoverContent>
-      </Popover>
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   )
 }
