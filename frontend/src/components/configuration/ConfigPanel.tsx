@@ -194,8 +194,7 @@ function ConfigTab({
   const isTouchDevice = typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches
   const isCoreMihomo = currentCore === 'mihomo'
   const fileName = config.file.split('/').pop() ?? config.file
-  const legacySubscriptionId = currentCore === 'xray' ? /^04_outbounds_([0-9a-f]{32})_tail\.json$/.exec(fileName)?.[1] : undefined
-  const tabLabel = legacySubscriptionId ? '04_outbounds-sub-' + legacySubscriptionId.slice(0, 6) : fileName.replace(/\.[^.]+$/, '')
+  const tabLabel = fileName.replace(/\.[^.]+$/, '')
   const isMainMihomoConfig = fileName.toLowerCase() === 'config.yaml'
   const availableSections = isCoreMihomo && isMainMihomoConfig && !isXkeenFile(config.file) ? getMihomoSections(config.content) : []
   const tabsTrigger = (
@@ -631,7 +630,8 @@ export function ConfigPanel({
           if (disposed || !result.success || !result.data) return
           const next: Record<string, string> = {}
           for (const record of result.data) {
-            next[record.config_name ?? `04_outbounds_${record.id}_tail.json`] = record.id
+            if (!record.config_name) continue
+            next[record.config_name] = record.id
           }
           setSubscriptionIdByFile(next)
         })

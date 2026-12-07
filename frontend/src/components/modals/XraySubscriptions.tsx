@@ -172,9 +172,7 @@ export function XraySubscriptions({
   )
   const rows = [
     ...managedRows.map((record) => {
-      const managedConfig = configs.find(
-        ({ file }) => file.split(/[\\/]/).pop() === (record.config_name ?? `04_outbounds_${record.id}_tail.json`)
-      )
+      const managedConfig = record.config_name ? configs.find(({ file }) => file.split(/[\\/]/).pop() === record.config_name) : undefined
       const installedTags = new Set(
         readXrayOutbounds(managedConfig?.savedContent ?? '')
           ?.filter(isSubscriptionProxy)

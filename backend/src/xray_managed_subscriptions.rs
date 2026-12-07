@@ -94,7 +94,13 @@ fn files_in(config_dir: &Path, store: &Path, id: &str) -> SubscriptionFiles {
         })
         .filter(|name| valid_config_name(name));
     SubscriptionFiles {
-        config: config_dir.join(name.unwrap_or_else(|| format!("04_outbounds_{id}_tail.json"))),
+        // A subscription that has not been applied yet has no config file.
+        // Point at a path outside the config directory so it can never match
+        // a real Xray config.
+        config: match name {
+            Some(name) => config_dir.join(name),
+            None => store.join(format!("{id}.config")),
+        },
         metadata,
         journal,
     }
@@ -659,6 +665,9 @@ async fn update(state: Option<&AppState>, mut saved: Saved, retry_seconds: &mut 
         };
         paths.config = candidate;
         saved.config_name = Some(name);
+    }
+    if !saved.config_name.as_deref().is_some_and(valid_config_name) {
+        return Err("Не удалось определить файл конфигурации подписки".into());
     }
     let result = apply_downloaded_with_revision(
         state,
@@ -1237,22 +1246,6 @@ async fn other_configs(
         });
     }
     Ok((others, reserved, dependencies, has_primary_outbound))
-}
-
-#[cfg(test)]
-fn is_managed_tail_file(path: &Path, config_dir: &Path) -> bool {
-    if path.parent() != Some(config_dir) {
-        return false;
-    }
-    let Some(id) = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .and_then(|name| name.strip_prefix("04_outbounds_"))
-        .and_then(|name| name.strip_suffix("_tail.json"))
-    else {
-        return false;
-    };
-    uuid::Uuid::parse_str(id).is_ok_and(|value| value.simple().to_string() == id)
 }
 
 // Managed files use Xray's tail merge semantics. Without a separate primary
@@ -1892,7 +1885,7 @@ mod tests {
             .await
             .unwrap();
         let paths = SubscriptionFiles {
-            config: config.join("04_outbounds_fixture_tail.json"),
+            config: config.join("04_subscription_tail.json"),
             metadata: store.join("fixture.json"),
             journal: store.join("fixture.journal"),
         };
@@ -2017,7 +2010,7 @@ mod tests {
         .await
         .unwrap();
         let paths = SubscriptionFiles {
-            config: config.join("04_outbounds_fixture_tail.json"),
+            config: config.join("04_subscription_tail.json"),
             metadata: store.join("fixture.json"),
             journal: store.join("fixture.journal"),
         };
@@ -2220,31 +2213,6 @@ mod tests {
         assert!(parse_managed_outbounds("{\"routing\":{}} ").is_err());
     }
 
-    #[test]
-    fn managed_tail_detection_requires_a_uuid_and_exact_directory() {
-        let config = Path::new("/tmp/xray-configs");
-        let id = uuid::Uuid::parse_str("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
-            .unwrap()
-            .simple()
-            .to_string();
-        assert!(is_managed_tail_file(
-            &config.join(format!("04_outbounds_{id}_tail.json")),
-            config
-        ));
-        assert!(!is_managed_tail_file(
-            &config.join("04_outbounds_custom_tail.json"),
-            config
-        ));
-        assert!(!is_managed_tail_file(
-            &config.join(format!("04_outbounds_{}_tail.json", id.to_uppercase())),
-            config
-        ));
-        assert!(!is_managed_tail_file(
-            &Path::new("/tmp/other").join(format!("04_outbounds_{id}_tail.json")),
-            config
-        ));
-    }
-
     #[tokio::test]
     #[ignore = "requires an installed Xray executable"]
     async fn discovers_multiple_tail_files_and_validates_referenced_tags() {
@@ -2265,13 +2233,13 @@ mod tests {
         .await
         .unwrap();
         fs::write(
-            root.join("04_outbounds_00000000000000000000000000000001_tail.json"),
+            root.join("04_subscription_1_tail.json"),
             r#"{"outbounds":[{"tag":"subscription-one","protocol":"freedom","settings":{}}]}"#,
         )
         .await
         .unwrap();
         fs::write(
-            root.join("04_outbounds_00000000000000000000000000000002_tail.json"),
+            root.join("04_subscription_2_tail.json"),
             r#"{"outbounds":[{"tag":"subscription-two","protocol":"freedom","settings":{}}]}"#,
         )
         .await
@@ -2289,7 +2257,7 @@ mod tests {
 
         let (configs, tags, dependencies, has_primary) = other_configs(
             &root,
-            &root.join("04_outbounds_00000000000000000000000000000003_tail.json"),
+            &root.join("04_subscription_3_tail.json"),
         )
         .await
         .unwrap();

@@ -732,7 +732,7 @@ mod tests {
                 ]}}"#,
             ),
             req(
-                "/opt/etc/xray/configs/04_outbounds_00000000000000000000000000000001_tail.json",
+                "/opt/etc/xray/configs/04_subscription_1_tail.json",
                 r#"{"outbounds":[{"tag":"subscription-one","protocol":"freedom","settings":{}}]}"#,
             ),
             req(
@@ -740,7 +740,7 @@ mod tests {
                 r#"{"outbounds":[{"tag":"direct","protocol":"freedom","settings":{}}]}"#,
             ),
             req(
-                "/opt/etc/xray/configs/04_outbounds_00000000000000000000000000000002_tail.json",
+                "/opt/etc/xray/configs/04_subscription_2_tail.json",
                 r#"{"outbounds":[{"tag":"subscription-two","protocol":"freedom","settings":{}}]}"#,
             ),
         ];
