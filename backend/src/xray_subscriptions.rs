@@ -302,12 +302,7 @@ async fn download_with_client(
             add_origin_headers(request, &initial, &url, &headers)
         };
         let request_error = |_| error(&format!("Не удалось загрузить подписку с {host}"));
-        let mut response = request().send().await.map_err(request_error)?;
-        if matches!(response.status().as_u16(), 502..=504) {
-            drop(response);
-            tokio::time::sleep(Duration::from_millis(450)).await;
-            response = request().send().await.map_err(request_error)?;
-        }
+        let response = request().send().await.map_err(request_error)?;
         if response.status() == StatusCode::NOT_MODIFIED {
             if !conditional {
                 return Err(error("Сервер вернул 304 без кеш-валидатора"));
