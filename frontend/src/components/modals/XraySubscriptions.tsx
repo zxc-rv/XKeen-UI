@@ -61,6 +61,8 @@ export function XraySubscriptions({
   const deletingRef = useRef(false)
   const removeAnchorRef = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
+    if (!open) return
+
     let disposed = false
     let loading = false
     const load = (checkConfigRevision = false) => {
@@ -101,7 +103,7 @@ export function XraySubscriptions({
       window.removeEventListener('focus', refreshVisible)
       document.removeEventListener('visibilitychange', refreshVisible)
     }
-  }, [])
+  }, [open])
 
   async function refreshManaged(ids: string[], all = false) {
     setRefreshing(all ? 'all' : ids[0])
