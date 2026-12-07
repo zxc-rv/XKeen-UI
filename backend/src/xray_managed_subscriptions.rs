@@ -1262,26 +1262,26 @@ fn hot_apply_keeps_primary(reserved: &BTreeSet<String>, has_primary: bool, previ
             .all(|tag| !reserved.contains(tag))
 }
 
-// Returns whether a full restart was required. A failed or partial API
-// mutation must be reconciled with the already validated config on disk.
+// A failed or partial API mutation must be reconciled with the already
+// validated config on disk.
 async fn apply_runtime_change<F, R>(
     use_api: bool, hot_apply: impl Future<Output = Result<(), String>>, is_running: impl Fn() -> bool, restart: F,
-) -> Result<bool, String>
+) -> Result<(), String>
 where
     F: FnOnce() -> R,
     R: Future<Output = Result<(), String>>,
 {
     if use_api {
         match hot_apply.await {
-            Ok(()) => return Ok(false),
+            Ok(()) => return Ok(()),
             Err(error) => log("WARN", format!("Xray API: {error}; применение через перезапуск")),
         }
     }
     if !is_running() {
-        return Ok(false);
+        return Ok(());
     }
     restart().await?;
-    Ok(true)
+    Ok(())
 }
 
 async fn delete_saved(paths: &SubscriptionFiles) -> Result<Value, String> {
@@ -1563,15 +1563,17 @@ mod tests {
 
     #[tokio::test]
     async fn successful_hot_apply_never_restarts_and_failure_falls_back_once() {
-        assert!(!apply_runtime_change(
+        apply_runtime_change(
             true,
             async { Ok(()) },
             || true,
             || async { panic!("successful API application must preserve the Xray process") },
-        ).await.unwrap());
+        )
+        .await
+        .unwrap();
 
         let restarts = AtomicUsize::new(0);
-        assert!(apply_runtime_change(
+        apply_runtime_change(
             true,
             async { Err("simulated partial API failure".into()) },
             || true,
@@ -1579,25 +1581,31 @@ mod tests {
                 restarts.fetch_add(1, Ordering::SeqCst);
                 Ok(())
             },
-        ).await.unwrap());
+        )
+        .await
+        .unwrap();
         assert_eq!(restarts.load(Ordering::SeqCst), 1);
 
-        assert!(!apply_runtime_change(
+        apply_runtime_change(
             true,
             async { Err("Xray stopped".into()) },
             || false,
             || async { panic!("must not start an intentionally stopped Xray") },
-        ).await.unwrap());
+        )
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
     async fn unavailable_api_uses_restart_without_polling_api_future() {
-        assert!(apply_runtime_change(
+        apply_runtime_change(
             false,
             async { panic!("disabled API must not be used") },
             || true,
             || async { Ok(()) },
-        ).await.unwrap());
+        )
+        .await
+        .unwrap();
     }
 
     #[test]
