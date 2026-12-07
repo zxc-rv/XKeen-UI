@@ -162,8 +162,6 @@ export type SavedSubscription = {
   url: string
   headers: string
   intervalSeconds?: number
-  /** @deprecated Older browser-local subscriptions stored the interval in hours. */
-  intervalHours?: number
   refreshedAt?: number
   usage?: SubscriptionUsage
   previewRevision?: string
@@ -180,12 +178,7 @@ export function readSubscriptions(key: string): SavedSubscription[] {
           )
           .map((entry) => ({
             ...entry,
-            intervalSeconds:
-              typeof entry.intervalSeconds === 'number'
-                ? entry.intervalSeconds
-                : typeof entry.intervalHours === 'number'
-                  ? entry.intervalHours * 3600
-                  : 0,
+            intervalSeconds: typeof entry.intervalSeconds === 'number' ? entry.intervalSeconds : 0,
           }))
       : []
   } catch {

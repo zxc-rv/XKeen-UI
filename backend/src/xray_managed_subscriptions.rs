@@ -31,9 +31,6 @@ struct Settings {
     headers: String,
     #[serde(default)]
     interval_seconds: u32,
-    // Kept only to read metadata/request payloads written by older UI builds.
-    #[serde(default, skip_serializing)]
-    interval_hours: Option<u16>,
     fingerprint: String,
     #[serde(default)]
     selection: Option<BTreeSet<String>>,
@@ -182,15 +179,6 @@ fn next_update(interval_seconds: u32) -> i64 {
     }
 }
 
-fn normalize_interval(settings: &mut Settings) {
-    if settings.interval_seconds == 0 {
-        if let Some(hours) = settings.interval_hours {
-            settings.interval_seconds = u32::from(hours).saturating_mul(3600);
-        }
-    }
-    settings.interval_hours = None;
-}
-
 fn valid_id(id: &str) -> bool {
     uuid::Uuid::parse_str(id).is_ok_and(|value| value.simple().to_string() == id)
 }
@@ -240,7 +228,6 @@ async fn read_saved(id: &str) -> Result<Saved, String> {
     if saved.id != id {
         return Err("Некорректные данные подписки".into());
     }
-    normalize_interval(&mut saved.settings);
     let (headers, hwid) = normalize_hwid(&saved.settings.headers, &saved.hwid)?;
     saved.settings.headers = headers;
     saved.hwid = hwid;
@@ -322,7 +309,6 @@ async fn add(State(state): State<AppState>, Json(mut settings): Json<Settings>) 
     let Some(preview_id) = settings.preview_revision.clone() else {
         return reply(Err("Сначала загрузите и проверьте предпросмотр подписки".into()));
     };
-    normalize_interval(&mut settings);
     let request_hash = creation_request_hash(&settings);
     if let Err(error) = validate_settings(&settings) {
         return reply(Err(error));
@@ -374,7 +360,6 @@ async fn edit(State(state): State<AppState>, RoutePath(id): RoutePath<String>, J
             return Err("Подписка изменилась. Откройте настройки заново.".into());
         }
         let mut settings = request.settings;
-        normalize_interval(&mut settings);
         let (headers, hwid) = normalize_hwid(&settings.headers, &saved.hwid)?;
         settings.headers = headers;
         validate_settings(&settings)?;
@@ -1642,7 +1627,6 @@ mod tests {
             url: "https://example.test/sub".into(),
             headers: "User-Agent: test".into(),
             interval_seconds: 86_400,
-            interval_hours: None,
             fingerprint: "inherit".into(),
             selection: None,
             preview_revision: None,
@@ -1669,7 +1653,6 @@ mod tests {
             url: "https://example.test/sub".into(),
             headers: "User-Agent: test".into(),
             interval_seconds: 86_400,
-            interval_hours: None,
             fingerprint: "inherit".into(),
             selection: None,
             preview_revision: Some("preview-1".into()),
@@ -1754,7 +1737,6 @@ mod tests {
             url: "https://example.test/sub".into(),
             headers: "User-Agent: test".into(),
             interval_seconds: 86_400,
-            interval_hours: None,
             fingerprint: "inherit".into(),
             selection: None,
             preview_revision: None,
@@ -1776,7 +1758,6 @@ mod tests {
             url: "https://example.test/sub".into(),
             headers: String::new(),
             interval_seconds: 3_600,
-            interval_hours: None,
             fingerprint: "inherit".into(),
             selection: None,
             preview_revision: Some("initial-preview".into()),
@@ -1795,7 +1776,6 @@ mod tests {
                 url: "https://example.test/sub".into(),
                 headers: "User-Agent: test".into(),
                 interval_seconds: 86_400,
-                interval_hours: None,
                 fingerprint: "inherit".into(),
                 selection: None,
                 preview_revision: None,
@@ -1872,7 +1852,6 @@ mod tests {
                 url,
                 headers: String::new(),
                 interval_seconds: 3_600,
-                interval_hours: None,
                 fingerprint: "firefox".into(),
                 selection: None,
                 preview_revision: None,
@@ -1935,7 +1914,6 @@ mod tests {
                 url: "https://example.test/fixture".into(),
                 headers: String::new(),
                 interval_seconds,
-                interval_hours: None,
                 fingerprint: "inherit".into(),
                 selection: None,
                 preview_revision: None,
@@ -1997,7 +1975,6 @@ mod tests {
                 url: "https://example.test/fixture".into(),
                 headers: String::new(),
                 interval_seconds: 3_600,
-                interval_hours: None,
                 fingerprint: "inherit".into(),
                 selection: None,
                 preview_revision: Some("initial-preview".into()),
