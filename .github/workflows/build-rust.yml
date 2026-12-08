@@ -32,7 +32,7 @@ jobs:
           - target: mipsel-unknown-linux-musl
             name: mips32le
             toolchain: nightly
-            rustflags: "-C target-feature=+crt-static -L /usr/local/mipsel-linux-muslsf/lib -L /usr/local/lib/gcc/mipsel-linux-muslsf/9.2.0"
+            rustflags: "-C target-feature=+crt-static -C relocation-model=static -C link-arg=-no-pie -L /usr/local/mipsel-linux-muslsf/lib -L /usr/local/lib/gcc/mipsel-linux-muslsf/9.2.0"
           - target: mips-unknown-linux-musl
             name: mips32
             toolchain: nightly
