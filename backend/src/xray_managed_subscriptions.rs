@@ -3,7 +3,9 @@ use crate::configs::{CONFIG_WRITER, ConfigReq, validate_core};
 use crate::controller::{get_main_xray_pids, soft_restart};
 use crate::logger::log;
 use crate::types::{AppState, XRAY_CONF_DIR};
-use crate::xray_subscription_nodes::{FINGERPRINTS, is_service_outbound, migrate_split_identities, reconcile};
+use crate::xray_subscription_nodes::{
+    FINGERPRINTS, is_service_outbound, migrate_split_identities, reconcile, subscription_identities,
+};
 use crate::xray_subscription_transaction::{SubscriptionFiles, read_optional, remove_if_present, write_atomic};
 use crate::xray_subscriptions::{FetchSubscription, Validators, fetch_with_validators, load_preview, prune_previews};
 use axum::extract::{Path as RoutePath, State};
@@ -33,9 +35,21 @@ struct Settings {
     interval_seconds: u32,
     fingerprint: String,
     #[serde(default)]
+    filter: SubscriptionFilter,
+    #[serde(default)]
     selection: Option<BTreeSet<String>>,
     #[serde(default, skip_serializing)]
     preview_revision: Option<String>,
+}
+
+#[derive(Clone, Default, Deserialize, Serialize, PartialEq)]
+struct SubscriptionFilter {
+    #[serde(default)]
+    include: String,
+    #[serde(default)]
+    exclude: String,
+    #[serde(default)]
+    exclude_type: String,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -364,6 +378,11 @@ async fn edit(
         validate_settings(&settings)?;
         if same_download_settings(&saved.settings, &settings) && saved.hwid == hwid {
             settings.preview_revision = None;
+            if saved.settings.filter != settings.filter {
+                saved.settings = settings;
+                saved.validators = Validators::default();
+                return update(Some(&state), saved, &mut 300).await.map(|record| json!(record));
+            }
             if saved.settings.interval_seconds != settings.interval_seconds {
                 saved.next_update = next_update(settings.interval_seconds);
             }
@@ -731,6 +750,17 @@ fn validate_settings(settings: &Settings) -> Result<(), String> {
     {
         return Err("Некорректные настройки подписки".into());
     }
+    if settings.filter.include.len() > 1024
+        || settings.filter.exclude.len() > 1024
+        || settings.filter.exclude_type.len() > 1024
+    {
+        return Err("Фильтр подключений слишком длинный".into());
+    }
+    for pattern in [&settings.filter.include, &settings.filter.exclude] {
+        for part in pattern.split('`').filter(|_| !pattern.is_empty()) {
+            compile_filter_regex(part)?;
+        }
+    }
     Ok(())
 }
 
@@ -976,6 +1006,75 @@ async fn download_saved(saved: &Saved, retry_seconds: &mut i64) -> Result<Value,
     })
 }
 
+fn compile_filter_regex(pattern: &str) -> Result<fancy_regex::Regex, String> {
+    fancy_regex::RegexBuilder::new(pattern)
+        .backtrack_limit(10_000)
+        .build()
+        .map_err(|_| "Некорректное регулярное выражение фильтра подключений".to_owned())
+}
+
+fn matches_any_filter(patterns: &[fancy_regex::Regex], value: &str) -> Result<bool, String> {
+    for pattern in patterns {
+        if pattern
+            .is_match(value)
+            .map_err(|_| "Превышен лимит сложности фильтра подключений")?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn filter_selection(
+    nodes: &[Value], known_tags: &BTreeMap<String, String>, selection: Option<&BTreeSet<String>>,
+    filter: &SubscriptionFilter,
+) -> Result<Option<BTreeSet<String>>, String> {
+    if filter.include.is_empty() && filter.exclude.is_empty() && filter.exclude_type.is_empty() {
+        return Ok(selection.cloned());
+    }
+    let compile = |pattern: &str| -> Result<Vec<fancy_regex::Regex>, String> {
+        pattern
+            .split('`')
+            .filter(|_| !pattern.is_empty())
+            .map(compile_filter_regex)
+            .collect()
+    };
+    let include = compile(&filter.include)?;
+    let exclude = compile(&filter.exclude)?;
+    let exclude_types: Vec<_> = filter
+        .exclude_type
+        .split('|')
+        .map(str::trim)
+        .filter(|kind| !kind.is_empty())
+        .collect();
+    let identities = subscription_identities(nodes, known_tags)?;
+    if let Some(selected) = selection
+        && selected
+            .iter()
+            .any(|id| !identities.contains_key(id) && !identities.values().any(|value| value == id))
+    {
+        return Err("Ранее выбранные узлы не найдены; предыдущая конфигурация сохранена".into());
+    }
+    let mut matched = BTreeSet::new();
+    for node in nodes.iter().filter(|node| !is_service_outbound(node)) {
+        let Some(tag) = node["tag"].as_str() else { continue };
+        let Some(identity) = identities.get(tag) else { continue };
+        let protocol = node["protocol"].as_str().unwrap_or_default();
+        if selection.is_none_or(|selected| selected.contains(identity) || selected.contains(tag))
+            && (include.is_empty() || matches_any_filter(&include, tag)?)
+            && !matches_any_filter(&exclude, tag)?
+            && !exclude_types.iter().any(|kind| {
+                kind.eq_ignore_ascii_case(protocol)
+                    || (kind.eq_ignore_ascii_case("ss") && protocol.eq_ignore_ascii_case("shadowsocks"))
+                    || (kind.eq_ignore_ascii_case("hy2") && protocol.eq_ignore_ascii_case("hysteria2"))
+            })
+        {
+            matched.insert(identity.clone());
+        }
+    }
+    Ok(Some(matched))
+}
+
 struct SubscriptionFileRevision {
     previous: Option<String>,
     content: String,
@@ -1057,9 +1156,15 @@ where
         .map(str::to_owned)
         .collect();
     migrate_split_identities(&nodes, &old_outbounds, &mut saved.tags, &mut saved.settings.selection)?;
+    let filtered_selection = filter_selection(
+        &nodes,
+        &saved.tags,
+        saved.settings.selection.as_ref(),
+        &saved.settings.filter,
+    )?;
     let (planned, tags) = reconcile(
         nodes,
-        saved.settings.selection.as_ref(),
+        filtered_selection.as_ref(),
         &saved.tags,
         &reserved,
         &saved.settings.fingerprint,
@@ -1588,6 +1693,109 @@ mod tests {
     }
 
     #[test]
+    fn filters_nodes_by_name_type_and_existing_selection() {
+        let nodes = vec![
+            json!({"tag":"🇫🇮 Finland", "protocol":"vless", "settings":{"address":"one", "port":443}}),
+            json!({"tag":"🇫🇮 Finland backup", "protocol":"trojan", "settings":{"address":"two", "port":443}}),
+            json!({"tag":"🇸🇪 Sweden", "protocol":"vless", "settings":{"address":"three", "port":443}}),
+            json!({"tag":"direct", "protocol":"freedom"}),
+        ];
+        let known = BTreeMap::new();
+        let identities = subscription_identities(&nodes, &known).unwrap();
+        let filter = SubscriptionFilter {
+            include: "🇫🇮".into(),
+            exclude: "(?i)BACKUP".into(),
+            exclude_type: "TROJAN|vmess".into(),
+        };
+        let selection = filter_selection(&nodes, &known, None, &filter).unwrap().unwrap();
+        assert_eq!(selection, BTreeSet::from([identities["🇫🇮 Finland"].clone()]));
+        let lookahead_filter = SubscriptionFilter {
+            include: "^(?!.*backup).*Finland".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            filter_selection(&nodes, &known, None, &lookahead_filter)
+                .unwrap()
+                .unwrap(),
+            BTreeSet::from([identities["🇫🇮 Finland"].clone()])
+        );
+        let alternative_filter = SubscriptionFilter {
+            include: "(?i)finland`Sweden".into(),
+            exclude: "backup".into(),
+            exclude_type: "vMeSs|Trojan".into(),
+        };
+        assert_eq!(
+            filter_selection(&nodes, &known, None, &alternative_filter)
+                .unwrap()
+                .unwrap(),
+            BTreeSet::from([identities["🇫🇮 Finland"].clone(), identities["🇸🇪 Sweden"].clone()])
+        );
+        let extra = vec![
+            json!({"tag":"ФИНЛЯНДИЯ", "protocol":"shadowsocks"}),
+            json!({"tag":"Финляндия 2", "protocol":"vless"}),
+        ];
+        let extra_identities = subscription_identities(&extra, &known).unwrap();
+        let unicode_filter = SubscriptionFilter {
+            include: "(?i)финляндия".into(),
+            exclude_type: "SS".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            filter_selection(&extra, &known, None, &unicode_filter)
+                .unwrap()
+                .unwrap(),
+            BTreeSet::from([extra_identities["Финляндия 2"].clone()])
+        );
+        let manual = BTreeSet::from([identities["🇸🇪 Sweden"].clone()]);
+        assert!(
+            filter_selection(&nodes, &known, Some(&manual), &filter)
+                .unwrap()
+                .unwrap()
+                .is_empty()
+        );
+        assert!(filter_selection(&nodes, &known, Some(&BTreeSet::from(["missing".into()])), &filter).is_err());
+        assert!(
+            filter_selection(
+                &nodes,
+                &known,
+                None,
+                &SubscriptionFilter {
+                    include: "[".into(),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn filtered_selection_keeps_required_service_outbound_and_new_matching_nodes() {
+        let known = BTreeMap::new();
+        let filter = SubscriptionFilter {
+            include: "Finland".into(),
+            ..Default::default()
+        };
+        let nodes = vec![
+            json!({"tag":"Finland 1", "protocol":"vless", "proxySettings":{"tag":"direct"}}),
+            json!({"tag":"Finland 2", "protocol":"trojan"}),
+            json!({"tag":"Sweden", "protocol":"vless"}),
+            json!({"tag":"direct", "protocol":"freedom"}),
+        ];
+        let selected = filter_selection(&nodes, &known, None, &filter).unwrap();
+        let (output, _) = reconcile(
+            nodes,
+            selected.as_ref(),
+            &known,
+            &BTreeSet::new(),
+            "inherit",
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        let tags: BTreeSet<_> = output.iter().map(|node| node["tag"].as_str().unwrap()).collect();
+        assert_eq!(tags, BTreeSet::from(["Finland 1", "Finland 2", "direct"]));
+    }
+
+    #[test]
     fn retry_backoff_grows_and_is_bounded() {
         assert_eq!(retry_delay(1, 0), 300);
         assert_eq!(retry_delay(2, 0), 600);
@@ -1605,6 +1813,7 @@ mod tests {
             headers: "User-Agent: test".into(),
             interval_seconds: 86_400,
             fingerprint: "inherit".into(),
+            filter: SubscriptionFilter::default(),
             selection: None,
             preview_revision: None,
         };
@@ -1631,6 +1840,7 @@ mod tests {
             headers: "User-Agent: test".into(),
             interval_seconds: 86_400,
             fingerprint: "inherit".into(),
+            filter: SubscriptionFilter::default(),
             selection: None,
             preview_revision: Some("preview-1".into()),
         };
@@ -1714,6 +1924,7 @@ mod tests {
             headers: "User-Agent: test".into(),
             interval_seconds: 86_400,
             fingerprint: "inherit".into(),
+            filter: SubscriptionFilter::default(),
             selection: None,
             preview_revision: None,
         };
@@ -1735,6 +1946,7 @@ mod tests {
             headers: String::new(),
             interval_seconds: 3_600,
             fingerprint: "inherit".into(),
+            filter: SubscriptionFilter::default(),
             selection: None,
             preview_revision: Some("initial-preview".into()),
         };
@@ -1753,6 +1965,7 @@ mod tests {
                 headers: "User-Agent: test".into(),
                 interval_seconds: 86_400,
                 fingerprint: "inherit".into(),
+                filter: SubscriptionFilter::default(),
                 selection: None,
                 preview_revision: None,
             },
@@ -1828,6 +2041,7 @@ mod tests {
                 headers: String::new(),
                 interval_seconds: 3_600,
                 fingerprint: "firefox".into(),
+                filter: SubscriptionFilter::default(),
                 selection: None,
                 preview_revision: None,
             },
@@ -1889,6 +2103,7 @@ mod tests {
                 headers: String::new(),
                 interval_seconds,
                 fingerprint: "inherit".into(),
+                filter: SubscriptionFilter::default(),
                 selection: None,
                 preview_revision: None,
             },
@@ -1949,6 +2164,7 @@ mod tests {
                 headers: String::new(),
                 interval_seconds: 3_600,
                 fingerprint: "inherit".into(),
+                filter: SubscriptionFilter::default(),
                 selection: None,
                 preview_revision: Some("initial-preview".into()),
             },

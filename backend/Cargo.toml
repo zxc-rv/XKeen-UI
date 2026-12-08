@@ -27,6 +27,7 @@ nix = { version = "0.31", default-features = false, features = [
 notify = "8"
 prost = "0.14"
 regex-lite = "0.1.9"
+fancy-regex = "0.21"
 reqwest = { version = "0.12", default-features = false, features = [
   "json",
   "rustls-tls",

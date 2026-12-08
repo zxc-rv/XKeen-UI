@@ -228,6 +228,7 @@ export type ManagedSubscriptionSettings = {
   headers: string
   interval_seconds: number
   fingerprint: string
+  filter?: { include: string; exclude: string; exclude_type: string }
   selection: string[] | null
 }
 

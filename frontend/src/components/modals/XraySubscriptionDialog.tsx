@@ -1,3 +1,7 @@
+import { compileXraySubscriptionFilter } from '@/lib/xray-subscription-filter'
+import { FlagPicker } from './SubscriptionFlagPicker'
+import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
+import { Switch } from '@/components/ui/switch'
 import { GraveIcon } from '@/components/ui/ping-failed-icon'
 import { DEFAULT_XRAY_USER_AGENT, XRAY_USER_AGENTS } from './subscription-user-agents'
 import { useLayoutEffect } from 'react'
@@ -70,6 +74,10 @@ export function XraySubscriptionDialog({
   const [dialogOpen, setDialogOpen] = useState(true)
   const [serverManaged, setServerManaged] = useState(Boolean(managedRecord))
   const [name, setName] = useState(managedRecord?.settings.name ?? '')
+  const [filterEnabled, setFilterEnabled] = useState(
+    Boolean(managedRecord?.settings.filter && Object.values(managedRecord.settings.filter).some(Boolean))
+  )
+  const [filter, setFilter] = useState(managedRecord?.settings.filter ?? { include: '', exclude: '', exclude_type: '' })
   const [fingerprint, setFingerprint] = useState(managedRecord?.settings.fingerprint ?? 'inherit')
   const [subscriptionPreview, setSubscriptionPreview] = useState<{
     nodes: Outbound[]
@@ -133,8 +141,26 @@ export function XraySubscriptionDialog({
     managedRecord?.settings.selection === null || managedRecord?.settings.selection === undefined ? 'all' : 'manual'
   )
   const previewNodes = subscriptionPreview?.nodes.map((node) => applyXraySubscriptionFingerprint(node, fingerprint)) ?? []
-  const selectedNodes = selectSubscriptionOutbounds(previewNodes, excludedTags)
-  const visibleNodes = previewNodes.filter(isSubscriptionProxy)
+  const activeFilter = filterEnabled ? filter : { include: '', exclude: '', exclude_type: '' }
+  let filterError = ''
+  let matchesFilter: (name: string, type: string) => boolean = () => true
+  try {
+    matchesFilter = compileXraySubscriptionFilter(activeFilter)
+  } catch {
+    filterError = 'Некорректное регулярное выражение фильтра подключений'
+  }
+  const visibleNodes = previewNodes.filter((node) => {
+    if (!isSubscriptionProxy(node)) return false
+    const name = subscriptionPreview?.displayNames?.get(String(node.tag)) ?? String(node.tag)
+    return matchesFilter(name, String(node.protocol))
+  })
+  const visibleTags = new Set(visibleNodes.map((node) => node.tag))
+  const filteredOut = new Set([
+    ...excludedTags,
+    ...previewNodes.filter((node) => isSubscriptionProxy(node) && !visibleTags.has(node.tag)).map((node) => node.tag),
+  ])
+  const selectedNodes = selectSubscriptionOutbounds(previewNodes, filteredOut)
+  const selectedBeforeFilter = selectSubscriptionOutbounds(previewNodes, excludedTags)
   const visibleSelectedCount = visibleNodes.filter((node) => !excludedTags.has(node.tag)).length
 
   const pingRevision = useRef(0)
@@ -310,10 +336,13 @@ export function XraySubscriptionDialog({
   }
 
   const savedSettings = managedRecord?.settings
+  const filterChanged =
+    JSON.stringify(activeFilter) !== JSON.stringify(savedSettings?.filter ?? { include: '', exclude: '', exclude_type: '' })
   const metadataChanged = Boolean(
-    savedSettings && (name.trim() !== savedSettings.name.trim() || intervalSeconds !== (savedSettings.interval_seconds ?? 0))
+    savedSettings &&
+    (name.trim() !== savedSettings.name.trim() || intervalSeconds !== (savedSettings.interval_seconds ?? 0) || filterChanged)
   )
-  const selectedIdentities = selectedNodes
+  const selectedIdentities = selectedBeforeFilter
     .filter(isSubscriptionProxy)
     .map((node) => subscriptionPreview?.identities?.get(node.tag) ?? node.tag)
   const selection = selectionMode === 'all' ? null : selectedIdentities
@@ -346,7 +375,8 @@ export function XraySubscriptionDialog({
     subscriptionUrl.trim() !== savedSettings.url.trim() ||
     fingerprint !== savedSettings.fingerprint ||
     normalizeHeaders(requestHeaders()) !== normalizeHeaders(previousHeaders) ||
-    selectionChanged
+    selectionChanged ||
+    filterChanged
 
   async function saveMetadata() {
     if (!managedRecord || subscriptionLoading || !metadataChanged || !name.trim()) return
@@ -360,6 +390,7 @@ export function XraySubscriptionDialog({
           ...managedRecord.settings,
           name: name.trim(),
           interval_seconds: intervalSeconds,
+          filter: activeFilter,
           edit_revision: managedRecord.edit_revision,
         },
         { timeoutMs: 60000 }
@@ -378,7 +409,7 @@ export function XraySubscriptionDialog({
   }
 
   async function importSubscription(atStart = false) {
-    if (!subscriptionPreview || !selectedNodes.length || !visibleSelectedCount) return
+    if (!subscriptionPreview || !selectedNodes.length || !visibleSelectedCount || filterError) return
     if (serverManaged && subscriptionPreview.source && !subscriptionChanged) return
     if (serverManaged && subscriptionPreview.source) {
       setSubscriptionLoading(true)
@@ -394,6 +425,7 @@ export function XraySubscriptionDialog({
             interval_seconds: intervalSeconds,
             edit_revision: managedRecord?.edit_revision,
             fingerprint,
+            filter: activeFilter,
             preview_revision: subscriptionPreview.source.previewRevision,
             selection,
           },
@@ -668,6 +700,52 @@ export function XraySubscriptionDialog({
                       </ul>
                     </fieldset>
                   )}
+                  <FieldSet className="border-border gap-2 rounded-lg border px-4 pt-1.5 pb-4">
+                    <FieldLegend variant="label" className="mb-0 flex items-center gap-2 px-1">
+                      Фильтр подключений
+                      <Switch size="sm" checked={filterEnabled} onCheckedChange={setFilterEnabled} aria-label="Фильтр подключений" />
+                    </FieldLegend>
+                    {filterEnabled && (
+                      <FieldGroup className="gap-2 pt-1">
+                        {(
+                          [
+                            ['include', 'По названию (включить)', 'my-good-proxy'],
+                            ['exclude', 'По названию (исключить)', 'my-bad-proxy'],
+                            ['exclude_type', 'По типу (исключить)', 'trojan|vmess'],
+                          ] as const
+                        ).map(([key, label, placeholder]) => (
+                          <Field key={key} className="gap-1.5">
+                            <FieldLabel htmlFor={`xray-filter-${key}`} className="text-xs">
+                              {label}
+                            </FieldLabel>
+                            <InputGroup className="h-8">
+                              <InputGroupInput
+                                id={`xray-filter-${key}`}
+                                value={filter[key]}
+                                placeholder={placeholder}
+                                onChange={(event) => setFilter((previous) => ({ ...previous, [key]: event.target.value }))}
+                                className="text-xs"
+                              />
+                              {key !== 'exclude_type' && (
+                                <InputGroupAddon align="inline-end" className="gap-1 px-2 py-1 text-xs has-[>button]:mr-0">
+                                  <FlagPicker
+                                    value={filter[key]}
+                                    onAdd={(value) => setFilter((previous) => ({ ...previous, [key]: value }))}
+                                  />
+                                  REGEX
+                                </InputGroupAddon>
+                              )}
+                            </InputGroup>
+                          </Field>
+                        ))}
+                      </FieldGroup>
+                    )}
+                  </FieldSet>
+                  {filterError && (
+                    <p role="alert" className="text-destructive text-sm">
+                      {filterError}
+                    </p>
+                  )}
                   <fieldset className="border-border rounded-lg border px-4 pt-1.5 pb-4">
                     <legend className="px-1 text-sm font-medium">Заголовки</legend>
                     <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
@@ -822,7 +900,7 @@ export function XraySubscriptionDialog({
                   size="sm"
                   variant="outline"
                   className="flex-1 text-xs"
-                  disabled={subscriptionLoading || !name.trim() || !metadataChanged}
+                  disabled={subscriptionLoading || !name.trim() || !metadataChanged || Boolean(filterError)}
                   onClick={saveMetadata}
                 >
                   <IconDeviceFloppy data-icon="inline-start" /> Сохранить
@@ -848,7 +926,8 @@ export function XraySubscriptionDialog({
                     subscriptionLoading ||
                     pinging ||
                     !visibleSelectedCount ||
-                    (serverManaged && Boolean(subscriptionPreview?.source) && !subscriptionChanged)
+                    (serverManaged && Boolean(subscriptionPreview?.source) && !subscriptionChanged) ||
+                    Boolean(filterError)
                   }
                   onClick={() => importSubscription()}
                 >
