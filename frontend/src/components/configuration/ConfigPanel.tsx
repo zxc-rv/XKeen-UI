@@ -1406,7 +1406,7 @@ export function ConfigPanel({
                     : isServicePending
                       ? 'bg-amber-500/15'
                       : 'bg-red-500/15'
-                  : 'bg-accent/70',
+                  : 'bg-blue-500/15',
                 navDragging && 'duration-75'
               )}
               style={{ width: `${100 / panelNavItems.length}%`, transform: `translateX(${Math.max(0, panelNavItems.findIndex((item) => item.value === currentPanel)) * 100}%)` }}
