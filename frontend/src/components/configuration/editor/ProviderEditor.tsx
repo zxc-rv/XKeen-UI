@@ -28,6 +28,8 @@ interface Props {
   onValidationChange: (error?: string) => void
   /** Перенос длинных строк в редакторе (по умолчанию включён). */
   lineWrap?: boolean
+  /** Режим просмотра: содержимое нельзя изменить с клавиатуры. */
+  readOnly?: boolean
 }
 
 /** Валидация через общую логику редактора (как в основном CodeMirror из ConfigPanel). */
@@ -38,14 +40,14 @@ function validateView(view: EditorView, language: ProviderEditorLanguage) {
 }
 
 export const ProviderEditor = forwardRef<ProviderEditorHandle, Props>(function ProviderEditor(
-  { content, language, onChange, onSave, onValidationChange, lineWrap = true },
+  { content, language, onChange, onSave, onValidationChange, lineWrap = true, readOnly = false },
   ref
 ) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const languageCompartmentRef = useRef(new Compartment())
-  const latestRef = useRef({ language, onChange, onSave, onValidationChange })
-  latestRef.current = { language, onChange, onSave, onValidationChange }
+  const latestRef = useRef({ language, onChange, onSave, onValidationChange, readOnly })
+  latestRef.current = { language, onChange, onSave, onValidationChange, readOnly }
   const [initialContent] = useState(content)
   const lineWrapCompartmentRef = useRef(new Compartment())
   const { searchPanel, bridge } = useEditorSearch(viewRef)
@@ -83,35 +85,39 @@ export const ProviderEditor = forwardRef<ProviderEditorHandle, Props>(function P
         doc: initialContent,
         extensions: [
           ...baseSetupNoFold,
-          Prec.highest(
-            keymap.of([
-              {
-                key: 'Mod-s',
-                scope: 'editor search-panel',
-                run: () => {
-                  latestRef.current.onSave()
-                  return true
-                },
-              },
-              {
-                key: 'Shift-Alt-f',
-                run: () => {
-                  void formatRef.current()
-                  return true
-                },
-              },
-            ])
-          ),
-          keymap.of([indentWithTab]),
+          ...(readOnly
+            ? [EditorState.readOnly.of(true), EditorView.editable.of(false)]
+            : [
+                Prec.highest(
+                  keymap.of([
+                    {
+                      key: 'Mod-s',
+                      scope: 'editor search-panel',
+                      run: () => {
+                        latestRef.current.onSave()
+                        return true
+                      },
+                    },
+                    {
+                      key: 'Shift-Alt-f',
+                      run: () => {
+                        void formatRef.current()
+                        return true
+                      },
+                    },
+                  ])
+                ),
+                keymap.of([indentWithTab]),
+              ]),
           lineWrapCompartmentRef.current.of(lineWrap ? EditorView.lineWrapping : []),
-          createSearchExtension(bridge),
+          createSearchExtension(bridge, readOnly ? { replace: false } : undefined),
           lineNumbers({ formatNumber: (lineNumber) => String(lineNumber).padStart(3, '\u00a0') }),
           indentationMarkers(),
           syntaxHighlighting(editorHighlight),
           languageCompartmentRef.current.of(getLanguageExtension(latestRef.current.language)),
           editorTheme(window.innerWidth < 768, document.documentElement.classList.contains('dark')),
           EditorView.updateListener.of((update) => {
-            if (!update.docChanged) return
+            if (!update.docChanged || latestRef.current.readOnly) return
             latestRef.current.onChange(update.state.doc.toString())
             latestRef.current.onValidationChange(validateView(update.view, latestRef.current.language))
           }),
@@ -125,7 +131,7 @@ export const ProviderEditor = forwardRef<ProviderEditorHandle, Props>(function P
       viewRef.current = null
       view.destroy()
     }
-  }, [initialContent, bridge])
+  }, [initialContent, bridge, readOnly])
 
   useEffect(() => {
     const view = viewRef.current
@@ -137,12 +143,12 @@ export const ProviderEditor = forwardRef<ProviderEditorHandle, Props>(function P
     const view = viewRef.current
     if (!view) return
     view.dispatch({ effects: languageCompartmentRef.current.reconfigure(getLanguageExtension(language)) })
-    latestRef.current.onValidationChange(validateView(view, language))
+    if (!latestRef.current.readOnly) latestRef.current.onValidationChange(validateView(view, language))
   }, [language])
 
   return (
     <div ref={containerRef} className="h-full w-full">
-      {searchPanel && createPortal(<SearchPanel handle={searchPanel} />, searchPanel.dom)}
+      {searchPanel && createPortal(<SearchPanel handle={searchPanel} replaceEnabled={!readOnly} />, searchPanel.dom)}
     </div>
   )
 })

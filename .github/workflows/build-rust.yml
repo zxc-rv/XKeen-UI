@@ -32,11 +32,11 @@ jobs:
           - target: mipsel-unknown-linux-musl
             name: mips32le
             toolchain: nightly
-            rustflags: "-C target-feature=+crt-static -L /usr/local/mipsel-linux-muslsf/lib -L /usr/local/lib/gcc/mipsel-linux-muslsf/9.2.0"
+            rustflags: "-C target-feature=+crt-static -C relocation-model=static -C link-arg=-no-pie -L /usr/local/mipsel-linux-muslsf/lib -L /usr/local/lib/gcc/mipsel-linux-muslsf/9.2.0"
           - target: mips-unknown-linux-musl
             name: mips32
             toolchain: nightly
-            rustflags: "-C target-feature=+crt-static -L /usr/local/mips-linux-muslsf/lib -L /usr/local/lib/gcc/mips-linux-muslsf/9.2.0"
+            rustflags: "-C target-feature=+crt-static -C relocation-model=static -C link-arg=-no-pie -L /usr/local/mips-linux-muslsf/lib -L /usr/local/lib/gcc/mips-linux-muslsf/9.2.0"
           # - target: mipsel-unknown-linux-gnu
           #   name: mips32le-gnu
           #   toolchain: nightly
@@ -91,7 +91,24 @@ jobs:
         working-directory: backend
         run: |
           cp -r ../frontend/dist ./dist
+          cp ../frontend/src/lib/generator.js ./generator.js
+          sed -i 's|../../frontend/src/lib/generator.js|../generator.js|' src/xray_subscription_generator.rs
           sed -i 's|\.\./frontend/dist|./dist|' src/frontend_embedder.rs
+
+      - name: Configure QuickJS bindings for MIPS
+        if: startsWith(matrix.name, 'mips32')
+        working-directory: backend
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        run: |
+          case "$RUST_TARGET" in
+            mipsel-*) musl_target=mipsel-linux-muslsf ;;
+            mips-*) musl_target=mips-linux-muslsf ;;
+          esac
+          cat >> Cross.toml <<EOF
+          [target.$RUST_TARGET.env]
+          passthrough = ["BINDGEN_EXTRA_CLANG_ARGS=--sysroot=/usr/local/$musl_target -isystem /usr/local/$musl_target/include"]
+          EOF
 
       - name: Build binary
         working-directory: backend

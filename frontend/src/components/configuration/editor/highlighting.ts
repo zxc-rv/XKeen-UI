@@ -142,7 +142,7 @@ export const editorTheme = (isMobile: boolean, isDarkTheme: boolean) =>
         color: 'var(--cm-fg)',
         fontSize: isMobile ? '13px' : '14px',
       },
-      '.cm-focused': { outline: 'none' },
+      '&.cm-focused': { outline: 'none' },
       '.cm-scroller': {
         fontFamily: 'var(--font-mono)',
         lineHeight: '1.5',

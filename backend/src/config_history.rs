@@ -54,8 +54,12 @@ pub struct DeleteConfigHistory {
 }
 
 fn history_dir(file: &str) -> PathBuf {
+    history_dir_in(Path::new(HISTORY_DIR), file)
+}
+
+fn history_dir_in(root: &Path, file: &str) -> PathBuf {
     let key = format!("{:x}", md5::compute(file.as_bytes()));
-    PathBuf::from(HISTORY_DIR).join(key)
+    root.join(key)
 }
 
 fn supports_history(file: &str) -> bool {
@@ -165,39 +169,77 @@ pub async fn put_config_history(
         return Json(serde_json::json!({ "success": true, "disabled": true })).into_response();
     }
 
-    let _guard = HISTORY_LOCK.lock().await;
-    let path = history_dir(&request.file);
-    let mut history = match read_history(&request.file).await {
-        Ok(history) => history,
-        Err(status) => return error("Could not read config history", status).into_response(),
-    };
-    if let Some(newest) = history.history.last_mut()
-        && let Err(status) = load_content(&request.file, newest).await
-    {
-        return error("Could not read config history", status).into_response();
-    }
-
-    let date = valid_date(&request.date);
-    if !append_snapshot(
-        &mut history,
-        max_snapshots,
+    match record_revision(
+        &request.file,
         request.previous_content.as_deref(),
         &request.content,
-        &date,
-    ) {
-        return Json(serde_json::json!({ "success": true })).into_response();
+        &request.date,
+        max_snapshots,
+    )
+    .await
+    {
+        Ok(Some(id)) => Json(serde_json::json!({ "success": true, "id": id })).into_response(),
+        Ok(None) => Json(serde_json::json!({ "success": true })).into_response(),
+        Err((status, message)) => error(message, status).into_response(),
+    }
+}
+
+pub(crate) async fn record_revision(
+    file: &str, previous: Option<&str>, content: &str, date: &str, max_snapshots: usize,
+) -> Result<Option<String>, (StatusCode, String)> {
+    record_revision_in(Path::new(HISTORY_DIR), file, previous, content, date, max_snapshots).await
+}
+
+async fn record_revision_in(
+    root: &Path, file: &str, previous: Option<&str>, content: &str, date: &str, max_snapshots: usize,
+) -> Result<Option<String>, (StatusCode, String)> {
+    if max_snapshots == 0 {
+        return Ok(None);
+    }
+
+    let _guard = HISTORY_LOCK.lock().await;
+    let path = history_dir_in(root, file);
+    let mut history = read_history_in(root, file)
+        .await
+        .map_err(|status| (status, "Could not read config history".into()))?;
+    if let Some(newest) = history.history.last_mut()
+        && let Err(status) = load_content_in(root, file, newest).await
+    {
+        return Err((status, "Could not read config history".into()));
+    }
+
+    let date = valid_date(date);
+    if !append_snapshot(&mut history, max_snapshots, previous, content, &date) {
+        return Ok(None);
     }
     let id = history.history.last().map(|revision| revision.id.clone());
 
-    if let Err(e) = write_history(&path, &history).await {
-        return error(
-            format!("Could not save config history: {e}"),
+    write_history(&path, &history).await.map_err(|e| {
+        (
             StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Could not save config history: {e}"),
         )
-        .into_response();
-    }
+    })?;
+    Ok(id)
+}
 
-    Json(serde_json::json!({ "success": true, "id": id })).into_response()
+#[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
+pub(crate) async fn remove_history(file: &str) -> std::io::Result<()> {
+    remove_history_in(Path::new(HISTORY_DIR), file).await
+}
+
+#[cfg(any(test, target_arch = "aarch64", target_arch = "mips"))]
+async fn remove_history_in(root: &Path, file: &str) -> std::io::Result<()> {
+    let _guard = HISTORY_LOCK.lock().await;
+    remove_history_dir(&history_dir_in(root, file)).await
+}
+
+#[cfg(any(test, target_arch = "aarch64", target_arch = "mips"))]
+async fn remove_history_dir(path: &Path) -> std::io::Result<()> {
+    match tokio::fs::remove_dir_all(path).await {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
 }
 
 /// Keep the newest configured number of previous versions.
@@ -296,7 +338,11 @@ fn snapshot_file(directory: &Path, revision: &ConfigRevision) -> PathBuf {
 }
 
 async fn load_content(file: &str, revision: &mut ConfigRevision) -> Result<(), StatusCode> {
-    revision.content = tokio::fs::read_to_string(snapshot_file(&history_dir(file), revision))
+    load_content_in(Path::new(HISTORY_DIR), file, revision).await
+}
+
+async fn load_content_in(root: &Path, file: &str, revision: &mut ConfigRevision) -> Result<(), StatusCode> {
+    revision.content = tokio::fs::read_to_string(snapshot_file(&history_dir_in(root, file), revision))
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(())
@@ -349,7 +395,11 @@ async fn write_history(path: &Path, history: &ConfigHistory) -> std::io::Result<
 }
 
 async fn read_history(file: &str) -> Result<ConfigHistory, StatusCode> {
-    let directory = history_dir(file);
+    read_history_in(Path::new(HISTORY_DIR), file).await
+}
+
+async fn read_history_in(root: &Path, file: &str) -> Result<ConfigHistory, StatusCode> {
+    let directory = history_dir_in(root, file);
     let mut history = ConfigHistory { history: Vec::new() };
     match tokio::fs::read_dir(&directory).await {
         Ok(mut entries) => {
@@ -542,7 +592,8 @@ fn build_rows(before: &str, after: &str) -> Vec<DiffRow> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ConfigHistory, ConfigRevision, append_snapshot, build_rows, delete_revision, sort_history, write_history,
+        ConfigHistory, ConfigRevision, append_snapshot, build_rows, delete_revision, history_dir_in, read_history_in,
+        record_revision_in, remove_history_in, sort_history, write_history,
     };
 
     fn history() -> ConfigHistory {
@@ -708,6 +759,98 @@ mod tests {
             .unwrap();
         assert_eq!(remaining.len(), 2);
         std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[tokio::test]
+    async fn record_revision_stores_previous_content_and_skips_missing_equal_or_disabled() {
+        let root = std::env::temp_dir().join(format!("xkeen-history-record-{}", uuid::Uuid::new_v4()));
+        let file = "/opt/etc/xray/configs/04_subscription_tail.json";
+        let date = chrono::Utc::now().to_rfc3339();
+
+        assert_eq!(
+            record_revision_in(&root, file, None, "new", &date, 5).await.unwrap(),
+            None
+        );
+        assert_eq!(
+            record_revision_in(&root, file, Some("same"), "same", &date, 5)
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            record_revision_in(&root, file, Some("old"), "new", &date, 0)
+                .await
+                .unwrap(),
+            None
+        );
+        assert!(!history_dir_in(&root, file).exists());
+
+        let id = record_revision_in(&root, file, Some("old"), "new", &date, 5)
+            .await
+            .unwrap()
+            .expect("a changed previous version should be recorded");
+        let mut history = read_history_in(&root, file).await.unwrap();
+        assert_eq!(history.history.len(), 1);
+        assert_eq!(history.history[0].id, id);
+        super::load_content_in(&root, file, &mut history.history[0])
+            .await
+            .unwrap();
+        assert_eq!(history.history[0].content, "old");
+
+        assert_eq!(
+            record_revision_in(&root, file, Some("old"), "newer", &date, 5)
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(read_history_in(&root, file).await.unwrap().history.len(), 1);
+        let first = history.history[0].id.clone();
+        record_revision_in(&root, file, Some("new"), "latest", &date, 1)
+            .await
+            .unwrap()
+            .expect("second distinct previous version should be recorded");
+        let limited = read_history_in(&root, file).await.unwrap();
+        assert_eq!(limited.history.len(), 1);
+        assert_ne!(limited.history[0].id, first);
+        assert!(!super::snapshot_file(&history_dir_in(&root, file), &history.history[0]).exists());
+
+        remove_history_in(&root, file).await.unwrap();
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn remove_history_succeeds_when_directory_is_missing_and_clears_existing_files() {
+        let root = std::env::temp_dir().join(format!("xkeen-history-remove-{}", uuid::Uuid::new_v4()));
+        let file = "/opt/etc/xray/configs/04_subscription_tail.json";
+        remove_history_in(&root, file).await.unwrap();
+        let date = chrono::Utc::now().to_rfc3339();
+        record_revision_in(&root, file, Some("old subscription"), "first", &date, 3)
+            .await
+            .unwrap();
+        assert!(history_dir_in(&root, file).exists());
+        remove_history_in(&root, file).await.unwrap();
+        assert!(!history_dir_in(&root, file).exists());
+
+        // Reusing the same path gets a fresh history. This cleanup is independent
+        // of the new subscription's snapshot limit, including a disabled limit.
+        record_revision_in(&root, file, Some("stale subscription"), "second", &date, 3)
+            .await
+            .unwrap();
+        remove_history_in(&root, file).await.unwrap();
+        record_revision_in(&root, file, Some("disabled subscription"), "disabled", &date, 0)
+            .await
+            .unwrap();
+        assert!(!history_dir_in(&root, file).exists());
+        record_revision_in(&root, file, Some("new subscription"), "third", &date, 3)
+            .await
+            .unwrap();
+        let mut history = read_history_in(&root, file).await.unwrap();
+        assert_eq!(history.history.len(), 1);
+        super::load_content_in(&root, file, &mut history.history[0])
+            .await
+            .unwrap();
+        assert_eq!(history.history[0].content, "new subscription");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
