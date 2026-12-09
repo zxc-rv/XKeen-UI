@@ -580,7 +580,11 @@ export function XraySubscriptionDialog({
                           size="icon-sm"
                           aria-label="Копировать JSON"
                           disabled={!selectedNodes.length}
-                          onClick={() => copyText(JSON.stringify({ outbounds: selectedNodes }, null, 2))}
+                          onClick={() =>
+                            void copyText(JSON.stringify({ outbounds: selectedNodes }, null, 2)).then((ok) =>
+                              showToast(ok ? 'JSON скопирован' : 'Не удалось скопировать JSON', ok ? 'success' : 'error')
+                            )
+                          }
                         >
                           <IconCopy className="size-4.5" />
                         </Button>
