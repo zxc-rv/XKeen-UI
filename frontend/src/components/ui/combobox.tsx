@@ -50,7 +50,7 @@ function ComboboxValue({ ...props }: ComboboxPrimitive.Value.Props) {
   return <ComboboxPrimitive.Value data-slot="combobox-value" {...props} />
 }
 
-function ComboboxTrigger({ className, children, ...props }: ComboboxPrimitive.Trigger.Props) {
+function ComboboxTrigger({ className, variant, children, ...props }: ComboboxPrimitive.Trigger.Props & { variant?: 'blue' | 'green' }) {
   const open = React.useContext(ComboboxOpenContext)
 
   return (
@@ -61,7 +61,17 @@ function ComboboxTrigger({ className, children, ...props }: ComboboxPrimitive.Tr
         // Keep the trigger background stable while the popup is open. The `dark:` variant is
         // required because `dark:hover:*` utilities are emitted after plain `data-*` ones with
         // the same specificity, so they would otherwise win in dark mode.
-        'cursor-default! active:translate-y-0 data-popup-open:bg-input-background! data-popup-open:hover:bg-input-background! dark:data-popup-open:hover:bg-input-background! [&_svg:not([class*=size-])]:size-4',
+        'data-popup-open:bg-input-background! data-popup-open:hover:bg-input-background! dark:data-popup-open:hover:bg-input-background! cursor-default! active:translate-y-0 [&_svg:not([class*=size-])]:size-4',
+        variant === 'green' &&
+          cn(
+            'border-emerald-400/40! data-popup-open:border-emerald-400! data-popup-open:shadow-[0_0_0_3px_rgba(52,211,153,0.2)]!',
+            !open && 'hover:bg-emerald-500/10!'
+          ),
+        variant === 'blue' &&
+          cn(
+            'border-blue-500/40! data-popup-open:border-[#60a5fa]! data-popup-open:shadow-[0_0_0_3px_rgba(59,130,246,0.15)]!',
+            !open && 'hover:bg-blue-500/10!'
+          ),
         className
       )}
       {...props}
@@ -110,9 +120,7 @@ function ComboboxInput({
       <InputGroup
         className={cn(
           fullWidth ? 'w-full' : 'w-auto',
-          open
-            ? 'hover:bg-input-background!'
-            : 'hover:bg-input-background-hover! dark:hover:bg-input-background-hover!',
+          open ? 'hover:bg-input-background!' : 'hover:bg-input-background-hover! dark:hover:bg-input-background-hover!',
           className
         )}
         style={

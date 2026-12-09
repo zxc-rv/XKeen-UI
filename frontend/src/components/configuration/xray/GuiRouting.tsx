@@ -1,7 +1,19 @@
+import { GraveIcon } from '@/components/ui/ping-failed-icon'
 import { Button } from '@/components/ui/button'
 import { ClearIcon } from '@/components/ui/clear-icon'
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxTrigger,
+  ComboboxValue,
+} from '@/components/ui/combobox'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -11,6 +23,7 @@ import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } 
 import { ProviderEditor, type ProviderEditorHandle } from '../editor/ProviderEditor'
 import {
   IconArrowsShuffle,
+  IconBolt,
   IconCheck,
   IconCode,
   IconCodeDots,
@@ -19,11 +32,19 @@ import {
   IconInfoCircle,
   IconPencil,
   IconPlus,
+  IconSearch,
   IconTrash,
 } from '@tabler/icons-react'
 import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiCall } from '../../../lib/api'
-import { useAppActions, useCoreRuntimeState, useSettings } from '../../../lib/store'
+import {
+  appendPingEntries,
+  fetchPingHistory,
+  useAppActions,
+  useCoreRuntimeState,
+  usePingHistoryStore,
+  useSettings,
+} from '../../../lib/store'
 import type { Config } from '../../../lib/types'
 import { cn } from '../../../lib/utils'
 import { parse as parseJsonc } from 'jsonc-parser'
@@ -84,6 +105,19 @@ const NO_SPINNERS_CLASS =
 const ADD_BUTTON_CLASS =
   'text-muted-foreground border-ring/60 hover:border-chart-2 mt-1 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 border-dashed px-3 py-2.5 text-sm font-medium transition-colors hover:border-solid hover:text-[#60a5fa]'
 
+function delayColor(delay: number | null): string {
+  if (!delay) return 'text-red-400'
+  if (delay < 300) return 'text-green-400'
+  if (delay < 600) return 'text-yellow-300'
+  return 'text-red-400'
+}
+
+function formatEntryTime(time: string): string {
+  const date = new Date(time)
+  if (isNaN(date.getTime())) return time
+  return date.toLocaleString('sv-SE', { hour12: false }).replace('T', ' ')
+}
+
 function parseRouting(content: string) {
   let routing: Record<string, any> = {}
   try {
@@ -139,6 +173,7 @@ interface AvailableTags {
   outbounds: string[]
   inbounds: string[]
   balancers: string[]
+  outboundObjects: Record<string, any>
 }
 
 function collectTags(content: string | undefined, read: (json: any) => any[] | undefined): string[] {
@@ -163,6 +198,20 @@ function readAvailable(configs: Config[]): AvailableTags {
     }
     return result
   }
+  const outboundObjects: Record<string, any> = {}
+  for (const config of configs) {
+    try {
+      const items = parseJsonc(config.content)?.outbounds
+      if (!Array.isArray(items)) continue
+      for (const outbound of items) {
+        if (outbound && typeof outbound.tag === 'string' && outbound.tag && !(outbound.tag in outboundObjects)) {
+          outboundObjects[outbound.tag] = outbound
+        }
+      }
+    } catch {
+      /* */
+    }
+  }
   return {
     outbounds: merged((json) => json.outbounds),
     inbounds: merged((json) => [
@@ -172,6 +221,7 @@ function readAvailable(configs: Config[]): AvailableTags {
         .map((outbound: any) => ({ tag: outbound.settings?.inboundTag })),
     ]),
     balancers: merged((json) => json.routing?.balancers),
+    outboundObjects,
   }
 }
 
@@ -252,6 +302,10 @@ export function GuiRouting({ editorRef, configs, activeConfigIndex }: Props) {
     activeConfigIndexRef.current = activeConfigIndex
     setAvailable(readAvailable(configs))
   }, [configs, activeConfigIndex])
+
+  useEffect(() => {
+    void fetchPingHistory()
+  }, [])
 
   useEffect(() => {
     autoApplyRef.current = autoApply
@@ -662,6 +716,185 @@ export function GuiRouting({ editorRef, configs, activeConfigIndex }: Props) {
   )
 }
 
+interface OutboundComboboxProps {
+  value: string
+  options: string[]
+  outboundObjects?: Record<string, any>
+  placeholder?: string
+  variant?: 'blue' | 'green'
+  noneValue?: string
+  noneLabel?: string
+  emptyText?: string
+  className?: string
+  onChange: (value: string) => void
+}
+
+function OutboundCombobox({
+  value,
+  options,
+  outboundObjects,
+  placeholder = 'Выберите outbound...',
+  variant = 'blue',
+  noneValue,
+  noneLabel,
+  emptyText = 'Ничего не найдено',
+  className,
+  onChange,
+}: OutboundComboboxProps) {
+  const history = usePingHistoryStore((s) => s.history)
+  const [open, setOpen] = useState(false)
+  const [testingTag, setTestingTag] = useState<string | null>(null)
+  const green = variant === 'green'
+
+  async function testTag(tag: string) {
+    const outbound = outboundObjects?.[tag]
+    if (!outbound || testingTag) return
+    setTestingTag(tag)
+    try {
+      const result = await apiCall<{ success: boolean; latency_ms?: number; error?: string }>(
+        'POST',
+        'healthcheck',
+        { outbound },
+        { timeoutMs: 30000 }
+      )
+      appendPingEntries([
+        {
+          tag,
+          delay: result.success ? (result.latency_ms ?? 0) : 0,
+          error: result.success ? undefined : result.error,
+        },
+      ])
+    } catch {
+      appendPingEntries([{ tag, delay: 0 }])
+    } finally {
+      setTestingTag(null)
+    }
+  }
+
+  function renderPing(tag: string) {
+    if (!outboundObjects) return null
+    const outbound = outboundObjects[tag]
+    if (!outbound || ['blackhole', 'dns', 'loopback'].includes(outbound.protocol)) return null
+    const entries = history[tag] ?? []
+    const last = entries[entries.length - 1]
+
+    return (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              aria-label={`Проверить ${tag}`}
+              className={cn(
+                'ml-auto flex h-5 min-w-8 shrink-0 cursor-pointer items-center justify-center bg-transparent px-1.5 text-xs font-medium tabular-nums outline-hidden',
+                last ? delayColor(last.delay) : 'text-foreground'
+              )}
+              onMouseDown={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+              }}
+              onClick={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                if (!testingTag) void testTag(tag)
+              }}
+            >
+              {testingTag === tag ? (
+                <Spinner variant="dots" />
+              ) : last ? (
+                last.delay || <GraveIcon size={14} />
+              ) : (
+                <IconBolt className="size-3.5" />
+              )}
+            </button>
+          }
+        />
+        {entries.length > 0 ? (
+          <TooltipContent side="top" className="p-2">
+            <div className="flex min-w-35 flex-col gap-1">
+              {entries.map((entry, index) => (
+                <div key={index} className="flex flex-col">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="tabular-nums">{formatEntryTime(entry.time)}</span>
+                    <span className={cn('font-medium tabular-nums', delayColor(entry.delay))}>
+                      {entry.delay ? `${entry.delay}ms` : '—'}
+                    </span>
+                  </div>
+                  {entry.error && <span className="line-clamp-2 max-w-64 text-xs break-words text-red-400/80">{entry.error}</span>}
+                </div>
+              ))}
+            </div>
+          </TooltipContent>
+        ) : (
+          <TooltipContent>Замерить отклик</TooltipContent>
+        )}
+      </Tooltip>
+    )
+  }
+
+  return (
+    <Combobox
+      items={options}
+      value={value || null}
+      open={open}
+      onOpenChange={setOpen}
+      onValueChange={(next) => {
+        if (typeof next === 'string') onChange(next)
+      }}
+      autoHighlight
+    >
+      <ComboboxTrigger
+        render={<Button variant="outline" />}
+        variant={variant}
+        className={cn('h-9 w-full cursor-pointer! justify-between gap-2 rounded-md px-3 font-normal', className)}
+      >
+        <span className={cn('min-w-0 flex-1 truncate text-left', !value && 'text-muted-foreground')}>
+          <ComboboxValue>
+            {(selected: string | null) => {
+              if (!selected) return placeholder
+              if (noneValue !== undefined && selected === noneValue) return noneLabel ?? placeholder
+              return selected
+            }}
+          </ComboboxValue>
+        </span>
+      </ComboboxTrigger>
+      <ComboboxContent className={green ? 'border-emerald-400/40' : 'border-blue-500/40'}>
+        <ComboboxInput
+          fullWidth
+          showTrigger={false}
+          placeholder="Поиск"
+          className="border-input/20! has-[[data-slot=input-group-control]:focus-visible]:border-input! m-1 h-8 w-auto shadow-none has-[[data-slot=input-group-control]:focus-visible]:shadow-none! has-[[data-slot=input-group-control]:focus-visible]:ring-0!"
+        >
+          <InputGroupAddon align="inline-start">
+            <IconSearch />
+          </InputGroupAddon>
+        </ComboboxInput>
+        <ComboboxEmpty>{emptyText}</ComboboxEmpty>
+        <ComboboxList>
+          {(tag: string) => {
+            const isNone = noneValue !== undefined && tag === noneValue
+            return (
+              <ComboboxItem
+                key={tag}
+                value={tag}
+                className={cn(
+                  'w-full',
+                  isNone && 'text-muted-foreground',
+                  green &&
+                    'focus:bg-emerald-500/10 focus:text-emerald-400 data-highlighted:bg-emerald-500/10 data-highlighted:text-emerald-400'
+                )}
+              >
+                <span className="min-w-0 flex-1 truncate">{isNone ? (noneLabel ?? tag) : tag}</span>
+                {!isNone && renderPing(tag)}
+              </ComboboxItem>
+            )
+          }}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
+  )
+}
+
 interface RuleCardProps {
   rule: Rule
   index: number
@@ -983,45 +1216,36 @@ const RuleCard = memo(
           <Select value={outboundType} onValueChange={(v) => switchOutbound(v as 'outboundTag' | 'balancerTag')}>
             <SelectTrigger
               popper
-              className="min-w-34 shrink-0 border-blue-500/40 font-bold text-blue-400 transition-colors hover:bg-blue-500/10 [&>svg]:text-blue-400/60"
+              variant={isBalancer ? 'green' : 'blue'}
+              className={cn(
+                'min-w-34 shrink-0 font-bold',
+                isBalancer ? 'text-emerald-400 [&>svg]:text-emerald-400/60' : 'text-blue-400 [&>svg]:text-blue-400/60'
+              )}
             >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent position="popper" className="border-blue-500/40">
+            <SelectContent position="popper" className={isBalancer ? 'border-emerald-400/40' : 'border-blue-500/40'}>
               <SelectGroup>
-                <SelectItem value="outboundTag" className="font-medium">
+                <SelectItem value="outboundTag" variant={isBalancer ? 'green' : undefined} className="font-medium">
                   outboundTag
                 </SelectItem>
-                <SelectItem value="balancerTag" className="font-medium">
+                <SelectItem value="balancerTag" variant={isBalancer ? 'green' : undefined} className="font-medium">
                   balancerTag
                 </SelectItem>
               </SelectGroup>
             </SelectContent>
           </Select>
 
-          <Select value={outboundValue} onValueChange={changeOutboundValue}>
-            <SelectTrigger
-              popper
-              className="min-w-0 flex-1 border-blue-500/40 transition-colors hover:bg-blue-500/10 [&>svg]:text-blue-400/60"
-            >
-              <SelectValue placeholder="Выберите outbound..." />
-            </SelectTrigger>
-            <SelectContent position="popper" className="border-blue-500/40">
-              <SelectGroup>
-                {(isBalancer ? available.balancers : available.outbounds).length === 0 ? (
-                  <div className="text-muted-foreground px-2 py-1.5 text-xs">
-                    {isBalancer ? 'Балансиры не найдены' : 'Аутбаунды не найдены'}
-                  </div>
-                ) : (
-                  (isBalancer ? available.balancers : available.outbounds).map((tag) => (
-                    <SelectItem key={tag} value={tag}>
-                      {tag}
-                    </SelectItem>
-                  ))
-                )}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+          <div className="min-w-0 flex-1">
+            <OutboundCombobox
+              value={outboundValue}
+              options={isBalancer ? available.balancers : available.outbounds}
+              outboundObjects={isBalancer ? undefined : available.outboundObjects}
+              variant={isBalancer ? 'green' : 'blue'}
+              emptyText={isBalancer ? 'Балансиры не найдены' : 'Аутбаунды не найдены'}
+              onChange={changeOutboundValue}
+            />
+          </div>
         </div>
       </div>
     )
@@ -1571,37 +1795,17 @@ const BalancerCard = forwardRef<HTMLDivElement, BalancerCardProps>(function Bala
           fallbackTag
           <InfoIcon text={BALANCER_INFO.fallbackTag} ariaLabel="Подробнее: fallbackTag" className="ml-auto text-blue-400/40" />
         </span>
-        <Select
-          value={balancer.fallbackTag ?? NO_FALLBACK}
-          items={{ [NO_FALLBACK]: 'Без фолбека', ...Object.fromEntries(available.outbounds.map((tag) => [tag, tag])) }}
-          onValueChange={(fallbackTag) => patch({ fallbackTag: fallbackTag === NO_FALLBACK ? undefined : fallbackTag })}
-        >
-          <SelectTrigger
-            popper
-            className={cn(
-              'min-w-0 flex-1 border-blue-500/40 transition-colors hover:bg-blue-500/10 [&>svg]:text-blue-400/60',
-              !balancer.fallbackTag && 'text-muted-foreground'
-            )}
-          >
-            <SelectValue placeholder="Выберите outbound..." />
-          </SelectTrigger>
-          <SelectContent position="popper" className="border-blue-500/40">
-            <SelectGroup>
-              <SelectItem value={NO_FALLBACK} className="text-muted-foreground">
-                Без фолбека
-              </SelectItem>
-              {available.outbounds.length === 0 ? (
-                <div className="text-muted-foreground px-2 py-1.5 text-xs">Аутбаунды не найдены</div>
-              ) : (
-                available.outbounds.map((tag) => (
-                  <SelectItem key={tag} value={tag}>
-                    {tag}
-                  </SelectItem>
-                ))
-              )}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
+        <div className="min-w-0 flex-1">
+          <OutboundCombobox
+            value={balancer.fallbackTag ?? NO_FALLBACK}
+            options={[NO_FALLBACK, ...available.outbounds]}
+            outboundObjects={available.outboundObjects}
+            noneValue={NO_FALLBACK}
+            noneLabel="Без фолбека"
+            emptyText="Аутбаунды не найдены"
+            onChange={(fallbackTag) => patch({ fallbackTag: fallbackTag === NO_FALLBACK ? undefined : fallbackTag })}
+          />
+        </div>
       </div>
     </div>
   )

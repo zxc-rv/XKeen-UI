@@ -37,12 +37,14 @@ function SelectTrigger({
   size = 'default',
   popper = false,
   hideIcon = false,
+  variant,
   children,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
   size?: 'sm' | 'default'
   popper?: boolean
   hideIcon?: boolean
+  variant?: 'blue' | 'green'
 }) {
   return (
     <SelectPrimitive.Trigger
@@ -50,7 +52,12 @@ function SelectTrigger({
       data-size={size}
       data-popper={popper ? '' : undefined}
       className={cn(
-        "bg-input-background hover:bg-input-background-hover data-popper:data-popup-open:hover:bg-input-background flex w-fit cursor-pointer items-center justify-between gap-1.5 rounded-md border py-2 pr-2 pl-2.5 text-sm whitespace-nowrap shadow-xs transition-[background-color,border-color,box-shadow] duration-200 outline-none disabled:cursor-not-allowed disabled:opacity-50 data-popper:data-popup-open:border-[#60a5fa] data-popper:data-popup-open:[box-shadow:0_0_0_3px_rgba(59,130,246,0.15)]! data-[size=default]:h-9 data-[size=sm]:h-8 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "bg-input-background hover:bg-input-background-hover data-popper:data-popup-open:hover:bg-input-background flex w-fit cursor-pointer items-center justify-between gap-1.5 rounded-md border py-2 pr-2 pl-2.5 text-sm whitespace-nowrap shadow-xs transition-[background-color,border-color,box-shadow] duration-200 outline-none disabled:cursor-not-allowed disabled:opacity-50 data-[size=default]:h-9 data-[size=sm]:h-8 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        variant === 'green'
+          ? 'data-popper:data-popup-open:hover:bg-input-background! border-emerald-400/40! hover:bg-emerald-500/10! data-popper:data-popup-open:border-emerald-400! data-popper:data-popup-open:[box-shadow:0_0_0_3px_rgba(52,211,153,0.2)]!'
+          : variant === 'blue'
+            ? 'data-popper:data-popup-open:hover:bg-input-background! border-blue-500/40! hover:bg-blue-500/10! data-popper:data-popup-open:border-[#60a5fa]! data-popper:data-popup-open:[box-shadow:0_0_0_3px_rgba(59,130,246,0.15)]!'
+            : 'data-popper:data-popup-open:border-[#60a5fa] data-popper:data-popup-open:[box-shadow:0_0_0_3px_rgba(59,130,246,0.15)]!',
         className
       )}
       {...props}
@@ -124,12 +131,19 @@ function SelectLabel({ className, ...props }: React.ComponentProps<typeof Select
   )
 }
 
-function SelectItem({ className, children, ...props }: React.ComponentProps<typeof SelectPrimitive.Item>) {
+function SelectItem({
+  className,
+  variant,
+  children,
+  ...props
+}: React.ComponentProps<typeof SelectPrimitive.Item> & { variant?: 'blue' | 'green' }) {
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
         "relative flex w-full items-center gap-2 rounded-sm py-1.25 pr-8 pl-1.5 text-sm outline-hidden select-none focus:bg-(--menu-active-bg) focus:font-semibold focus:text-[#60a5fa] not-data-[variant=destructive]:focus:**:text-[#60a5fa] data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-(--menu-active-bg) [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
+        variant === 'green' &&
+          'focus:bg-emerald-500/10 focus:text-emerald-400 not-data-[variant=destructive]:focus:**:text-emerald-400 data-highlighted:bg-emerald-500/10 data-highlighted:text-emerald-400',
         className
       )}
       {...props}
