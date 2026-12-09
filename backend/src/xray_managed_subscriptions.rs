@@ -465,9 +465,7 @@ async fn refresh(State(state): State<AppState>, RoutePath(id): RoutePath<String>
 }
 
 async fn refresh_inner(state: Option<&AppState>, id: &str) -> Json<Value> {
-    let Ok(_guard) = UPDATE.try_lock() else {
-        return reply(Err(SUBSCRIPTION_BUSY.into()));
-    };
+    let _guard = UPDATE.lock().await;
     if let Err(error) = recover().await {
         return reply(Err(error));
     }
