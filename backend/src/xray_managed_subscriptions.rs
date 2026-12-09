@@ -1439,13 +1439,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn manual_refresh_reports_busy_before_touching_files() {
-        let _guard = UPDATE.lock().await;
-        let result = tokio::time::timeout(Duration::from_secs(1), refresh_inner(None, "unused-test-id"))
-            .await
-            .expect("manual refresh must not wait behind the active operation");
-        assert_eq!(result.0["success"], false);
-        assert_eq!(result.0["error"], SUBSCRIPTION_BUSY);
+    async fn manual_refresh_queues_behind_the_active_operation() {
+        let guard = UPDATE.lock().await;
         let result = tokio::time::timeout(
             Duration::from_secs(1),
             remove_by_config(Path::new("/unused-subscription.json")),
@@ -1453,6 +1448,21 @@ mod tests {
         .await
         .expect("editor deletion must not wait behind the active operation");
         assert_eq!(result.unwrap_err(), SUBSCRIPTION_BUSY);
+
+        let refresh = refresh_inner(None, "unused-test-id");
+        tokio::pin!(refresh);
+        tokio::select! {
+            biased;
+            _ = &mut refresh => panic!("manual refresh must wait for the active operation"),
+            () = tokio::time::sleep(Duration::from_millis(100)) => {}
+        }
+
+        drop(guard);
+        let result = tokio::time::timeout(Duration::from_secs(1), refresh)
+            .await
+            .expect("queued manual refresh must run once the active operation finishes");
+        assert_eq!(result.0["success"], false);
+        assert_ne!(result.0["error"], SUBSCRIPTION_BUSY);
     }
 
     #[test]
