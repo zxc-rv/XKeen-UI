@@ -582,7 +582,14 @@ export function XraySubscriptionDialog({
                           disabled={!selectedNodes.length}
                           onClick={() =>
                             void copyText(JSON.stringify({ outbounds: selectedNodes }, null, 2)).then((ok) =>
-                              showToast(ok ? 'JSON скопирован' : 'Не удалось скопировать JSON', ok ? 'success' : 'error')
+                              showToast(
+                                {
+                                  title: ok ? 'Успех' : 'Ошибка',
+                                  body: ok ? 'JSON скопирован' : 'Не удалось скопировать JSON',
+                                  aboveDialog: true,
+                                },
+                                ok ? 'success' : 'error'
+                              )
                             )
                           }
                         >

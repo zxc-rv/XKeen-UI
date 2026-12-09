@@ -157,7 +157,7 @@ const useStore = create<StoreState>((set) => ({
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
 type ShowToastFn = (
-  message: string | { title: string; body: string; persistent?: boolean; id?: string; action?: { url: string } },
+  message: string | { title: string; body: string; persistent?: boolean; id?: string; action?: { url: string }; aboveDialog?: boolean },
   type?: 'success' | 'error' | 'warning'
 ) => void
 
@@ -233,12 +233,13 @@ const selectCoreStateWithConfigsAndSettings = (s: StoreState): CoreStateWithConf
 const activeToastIds = new Set<string>()
 
 export function showToast(
-  message: string | { title: string; body: string; persistent?: boolean; id?: string; action?: { url: string } },
+  message: string | { title: string; body: string; persistent?: boolean; id?: string; action?: { url: string }; aboveDialog?: boolean },
   type: 'success' | 'error' | 'warning' = 'success'
 ) {
   const defaultTitle = type === 'error' ? 'Ошибка' : type === 'warning' ? 'Предупреждение' : 'Успех'
-  const { title, body, persistent, id, action } = typeof message === 'string' ? { title: defaultTitle, body: message } : message
-  const options = { type, title, description: body, timeout: persistent ? 0 : 5000, data: action }
+  const { title, body, persistent, id, action, aboveDialog } =
+    typeof message === 'string' ? { title: defaultTitle, body: message, aboveDialog: false } : message
+  const options = { type, title, description: body, timeout: persistent ? 0 : 5000, data: { ...action, aboveDialog } }
 
   if (id && activeToastIds.has(id)) {
     toast.update(id, options)

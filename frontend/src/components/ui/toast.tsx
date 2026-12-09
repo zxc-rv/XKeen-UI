@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { IconX, IconBrandGithub, IconCircleCheck, IconInfoCircle, IconAlertTriangle, IconAlertOctagon, IconLoader } from "@tabler/icons-react"
 
-type ToastData = { url?: string }
+type ToastData = { url?: string; aboveDialog?: boolean }
 
 const toast = ToastPrimitive.createToastManager<ToastData>()
 
@@ -185,6 +185,19 @@ function ToastList() {
   ))
 }
 
+function ToastViewportLayer() {
+  const { toasts } = ToastPrimitive.useToastManager<ToastData>()
+  const aboveDialog = toasts.some((toastItem) => toastItem.data?.aboveDialog)
+
+  return (
+    <ToastPortal>
+      <ToastViewport className={aboveDialog ? 'z-[60]' : undefined}>
+        <ToastList />
+      </ToastViewport>
+    </ToastPortal>
+  )
+}
+
 function Toaster({
   children,
   toastManager = toast,
@@ -193,11 +206,7 @@ function Toaster({
   return (
     <ToastProvider toastManager={toastManager} {...props}>
       {children}
-      <ToastPortal>
-        <ToastViewport>
-          <ToastList />
-        </ToastViewport>
-      </ToastPortal>
+      <ToastViewportLayer />
     </ToastProvider>
   )
 }
