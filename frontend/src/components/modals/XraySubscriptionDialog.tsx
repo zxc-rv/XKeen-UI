@@ -431,9 +431,9 @@ export function XraySubscriptionDialog({
       }}
     >
       <DialogContent
-        overlayClassName="z-[60]"
+        overlayClassName="z-50"
         className={cn(
-          'z-[70] flex flex-col overflow-hidden',
+          'flex flex-col overflow-hidden',
           showAddForm
             ? 'max-h-[90dvh] w-[min(92vw,640px)]! max-w-[min(92vw,640px)]! min-w-[min(92vw,480px)]!'
             : 'h-[min(90dvh,760px)] w-[min(90vw,820px)]! max-w-[min(90vw,820px)]!'
