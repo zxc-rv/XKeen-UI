@@ -21,7 +21,7 @@ import {
 } from '@/lib/xray-subscription-config'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Checkbox } from '@/components/ui/checkbox'
-import { IconBolt, IconX, IconCopy, IconDeviceFloppy, IconLink, IconPlus } from '@tabler/icons-react'
+import { IconBolt, IconX, IconCopy, IconCheck, IconDeviceFloppy, IconLink, IconPlus } from '@tabler/icons-react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -108,6 +108,7 @@ export function XraySubscriptionDialog({
   const [subscriptionUrl, setSubscriptionUrl] = useState(initialUrl)
   const [subscriptionLoading, setSubscriptionLoading] = useState(false)
   const [subscriptionError, setSubscriptionError] = useState('')
+  const [copied, setCopied] = useState(false)
   const [excludedTags, setExcludedTags] = useState<Set<string>>(() => new Set())
   const [excludeRegex, setExcludeRegex] = useState(
     () =>
@@ -122,6 +123,7 @@ export function XraySubscriptionDialog({
   const matchedTags = new Set(proxyNodes.filter((node) => parsedExcludeRegex.regex?.test(String(node.tag))).map((node) => String(node.tag)))
   const visibleNodes = proxyNodes.filter((node) => !matchedTags.has(String(node.tag)))
   const selectedNodes = selectSubscriptionOutbounds(previewNodes, new Set([...excludedTags, ...matchedTags]))
+  const subscriptionJson = JSON.stringify({ outbounds: selectedNodes }, null, 2)
   const visibleSelectedCount = visibleNodes.filter((node) => !excludedTags.has(String(node.tag))).length
   const showAddForm = addMode && !subscriptionPreview
 
@@ -129,6 +131,16 @@ export function XraySubscriptionDialog({
     setExcludeRegex(value)
     setSubscriptionPreview(null)
     setSubscriptionError('')
+  }
+
+  async function copySubscriptionJson() {
+    const ok = await copyText(subscriptionJson)
+    if (!ok) {
+      showToast('Ошибка копирования', 'error')
+      return
+    }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
   }
 
   const pingRevision = useRef(0)
@@ -580,9 +592,9 @@ export function XraySubscriptionDialog({
                           size="icon-sm"
                           aria-label="Копировать JSON"
                           disabled={!selectedNodes.length}
-                          onClick={() => copyText(JSON.stringify({ outbounds: selectedNodes }, null, 2))}
+                          onClick={() => void copySubscriptionJson()}
                         >
-                          <IconCopy className="size-4.5" />
+                          {copied ? <IconCheck className="text-green-500" /> : <IconCopy className="size-4.5" />}
                         </Button>
                       }
                     />
@@ -795,7 +807,7 @@ export function XraySubscriptionDialog({
                 </TabsContent>
                 <TabsContent value="json" className="min-h-0 flex-1 overflow-hidden">
                   {subscriptionPreview ? (
-                    <SubscriptionJson code={JSON.stringify({ outbounds: selectedNodes }, null, 2)} compact />
+                    <SubscriptionJson code={subscriptionJson} compact />
                   ) : (
                     <p className="text-muted-foreground p-4 text-sm">Сначала загрузите подписку.</p>
                   )}
