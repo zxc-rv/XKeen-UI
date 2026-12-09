@@ -165,7 +165,19 @@ export type SavedSubscription = {
   refreshedAt?: number
   usage?: SubscriptionUsage
   previewRevision?: string
+  excludeRegex?: string
+  excludeTags?: string[]
   nodes: OwnedXrayNodes
+}
+
+export function parseSubscriptionFilter(filter: string): { regex: RegExp | null; error: string } {
+  const expression = filter.trim()
+  if (!expression) return { regex: null, error: '' }
+  try {
+    return { regex: new RegExp(expression), error: '' }
+  } catch {
+    return { regex: null, error: 'Некорректное регулярное выражение' }
+  }
 }
 
 export function readSubscriptions(key: string): SavedSubscription[] {
@@ -228,7 +240,8 @@ export type ManagedSubscriptionSettings = {
   headers: string
   interval_seconds: number
   fingerprint: string
-  selection: string[] | null
+  excludeTags?: string[]
+  excludeRegex?: string
 }
 
 export type ManagedSubscription = {

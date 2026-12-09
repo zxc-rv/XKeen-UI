@@ -30,6 +30,8 @@ interface Props {
   lineWrap?: boolean
   /** Режим просмотра: содержимое нельзя изменить с клавиатуры. */
   readOnly?: boolean
+  /** Уменьшенный шрифт редактора. */
+  compact?: boolean
 }
 
 /** Валидация через общую логику редактора (как в основном CodeMirror из ConfigPanel). */
@@ -40,7 +42,7 @@ function validateView(view: EditorView, language: ProviderEditorLanguage) {
 }
 
 export const ProviderEditor = forwardRef<ProviderEditorHandle, Props>(function ProviderEditor(
-  { content, language, onChange, onSave, onValidationChange, lineWrap = true, readOnly = false },
+  { content, language, onChange, onSave, onValidationChange, lineWrap = true, readOnly = false, compact = false },
   ref
 ) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -115,7 +117,7 @@ export const ProviderEditor = forwardRef<ProviderEditorHandle, Props>(function P
           indentationMarkers(),
           syntaxHighlighting(editorHighlight),
           languageCompartmentRef.current.of(getLanguageExtension(latestRef.current.language)),
-          editorTheme(window.innerWidth < 768, document.documentElement.classList.contains('dark')),
+          editorTheme(window.innerWidth < 768, document.documentElement.classList.contains('dark'), compact),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged || latestRef.current.readOnly) return
             latestRef.current.onChange(update.state.doc.toString())
@@ -131,7 +133,7 @@ export const ProviderEditor = forwardRef<ProviderEditorHandle, Props>(function P
       viewRef.current = null
       view.destroy()
     }
-  }, [initialContent, bridge, readOnly])
+  }, [initialContent, bridge, readOnly, compact])
 
   useEffect(() => {
     const view = viewRef.current

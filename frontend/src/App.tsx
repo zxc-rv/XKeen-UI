@@ -73,7 +73,6 @@ interface ModalManagerProps {
   onInstalled: () => void
   onGenerate: (uri: string, excludeName?: string) => { content: string; type: string } | null
   onAddToConfig: (content: string, type: string, position: 'start' | 'end') => void
-  onImportXraySubscription: (file: string, expected: unknown[], outbounds: unknown[]) => boolean
   onReplace: (kind: 'proxy' | 'provider', content: string, oldName: string, renameRefs: boolean) => void
   onImportTemplate: (url: string) => Promise<void>
   openModal: (modal: string) => void
@@ -84,7 +83,6 @@ const ModalManager = memo(function ModalManager({
   onInstalled,
   onGenerate,
   onAddToConfig,
-  onImportXraySubscription,
   onReplace,
   onImportTemplate,
   openModal,
@@ -115,14 +113,7 @@ const ModalManager = memo(function ModalManager({
         />
       )}
       {mountUpdate && <UpdateModal onInstalled={onInstalled} />}
-      {mountImport && (
-        <ImportModal
-          onGenerate={onGenerate}
-          onAddToConfig={onAddToConfig}
-          onImportXraySubscription={onImportXraySubscription}
-          onReplace={onReplace}
-        />
-      )}
+      {mountImport && <ImportModal onGenerate={onGenerate} onAddToConfig={onAddToConfig} onReplace={onReplace} />}
       {mountAmneziaImport && <ImportAmneziaModal onAddToConfig={onAddToConfig} />}
       {mountTemplate && <TemplateModal onImport={onImportTemplate} />}
       {mountSettings && <SettingsModal />}
@@ -725,22 +716,13 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
       </main>
       <Toaster />
       {activeCore === 'xray' && mountSubscriptions && (
-        <XraySubscriptions
-          open={subscriptionsOpen}
-          onAdd={() => {
-            setSubscriptionsOpen(false)
-            openModal('showImportModal')
-          }}
-          onClose={() => setSubscriptionsOpen(false)}
-          onImport={importXraySubscription}
-        />
+        <XraySubscriptions open={subscriptionsOpen} onClose={() => setSubscriptionsOpen(false)} onImport={importXraySubscription} />
       )}
       <ModalManager
         onSwitchCore={switchCore}
         onInstalled={onInstalled}
         onGenerate={generateConfig}
         onAddToConfig={addToConfig}
-        onImportXraySubscription={importXraySubscription}
         onReplace={onReplace}
         onImportTemplate={importTemplate}
         openModal={openModal}

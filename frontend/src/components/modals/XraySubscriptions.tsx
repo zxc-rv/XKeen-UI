@@ -26,6 +26,7 @@ import {
   isSubscriptionProxy,
   MANAGED_XRAY_SUBSCRIPTIONS_CHANGED,
   type ManagedSubscription,
+  parseSubscriptionFilter,
   readSubscriptions,
   readXrayOutbounds,
   XRAY_SUBSCRIPTION_PREFIX,
@@ -45,7 +46,7 @@ import {
   IconSettings,
   IconTrash,
 } from '@tabler/icons-react'
-import { type ComponentProps, useEffect, useRef, useState } from 'react'
+import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react'
 import { formatBytes } from './Providers'
 import { SubscriptionJson, XraySubscriptionDialog } from './XraySubscriptionDialog'
 
@@ -57,7 +58,13 @@ function dateLabel(ms?: number) {
 function ConnectionsBadge({ count }: { count: number }) {
   return (
     <Tooltip>
-      <TooltipTrigger render={<Badge variant="sky" className="shrink-0 cursor-default tabular-nums">{count}</Badge>} />
+      <TooltipTrigger
+        render={
+          <Badge variant="sky" className="shrink-0 cursor-default tabular-nums">
+            {count}
+          </Badge>
+        }
+      />
       <TooltipContent>Подключений: {count}</TooltipContent>
     </Tooltip>
   )
@@ -68,7 +75,13 @@ function RowAction({ label, className, children, ...props }: ComponentProps<type
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button variant="ghost" size="icon-xs" className={cn('hover:bg-transparent! hover:text-blue-400 [&_svg]:size-4!', className)} aria-label={label} {...props}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className={cn('hover:bg-transparent! hover:text-blue-400 [&_svg]:size-4!', className)}
+            aria-label={label}
+            {...props}
+          >
             {children}
           </Button>
         }
@@ -90,12 +103,10 @@ function RowStat({ label, value, className }: { label: string; value: string; cl
 export function XraySubscriptions({
   open,
   onClose,
-  onAdd,
   onImport,
 }: {
   open: boolean
   onClose: () => void
-  onAdd: () => void
   onImport: (file: string, expected: Record<string, any>[], nodes: Record<string, any>[]) => boolean
 }) {
   const {
@@ -206,6 +217,7 @@ export function XraySubscriptions({
   const [filter, setFilter] = useState('')
   const [caseSensitive, setCaseSensitive] = useState(false)
   const [viewing, setViewing] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<{ file: string; url: string } | null>(null)
   const [removing, setRemoving] = useState<{ file: string; url: string } | { id: string } | null>(null)
   const [, setRevision] = useState(0)
@@ -229,9 +241,10 @@ export function XraySubscriptions({
           ?.filter(isSubscriptionProxy)
           .map(({ tag }) => String(tag)) ?? []
       )
-      const selected = record.settings.selection
+      const excludeTags = record.settings.excludeTags ?? []
+      const excludeRegex = parseSubscriptionFilter(record.settings.excludeRegex ?? '').regex
       const nodes = Object.entries(record.tags)
-        .filter(([identity, tag]) => selected === null || selected.includes(identity) || selected.includes(tag))
+        .filter(([, tag]) => !excludeTags.includes(tag) && !excludeRegex?.test(tag))
         .map(([, tag]) => tag)
         .filter((tag) => installedTags.has(tag))
       return {
@@ -275,6 +288,13 @@ export function XraySubscriptions({
   const viewedRow = rows.find(({ key }) => key === viewing)
   const target = editing && configs.find(({ file }) => file === editing.file)
   const outbounds = target && readXrayOutbounds(target.content)
+  const addTarget = useMemo(() => {
+    if (!adding) return undefined
+    const candidates = configs.filter((config) => readXrayOutbounds(config.content) !== null)
+    const activeFile = localStorage.getItem('lastSelectedTab')
+    const config = candidates.find(({ file }) => file === activeFile) ?? candidates[0]
+    return config ? { file: config.file, outbounds: readXrayOutbounds(config.content) ?? [] } : undefined
+  }, [adding, configs])
 
   function updateStoredSubscription(file: string, url: string, intervalSeconds?: number) {
     const key = XRAY_SUBSCRIPTION_PREFIX + file
@@ -301,6 +321,17 @@ export function XraySubscriptions({
 
   return (
     <>
+      {adding && (
+        <XraySubscriptionDialog
+          key={addTarget?.file ?? 'managed'}
+          addMode
+          initialUrl=""
+          subscriptionFile={addTarget?.file}
+          outbounds={addTarget?.outbounds ?? []}
+          onClose={() => setAdding(false)}
+          onImport={(expected, nodes) => (addTarget ? onImport(addTarget.file, expected, nodes) : false)}
+        />
+      )}
       {managedEditing && (
         <XraySubscriptionDialog
           key={managedEditing.id}
@@ -322,7 +353,7 @@ export function XraySubscriptions({
         />
       )}
       <Dialog
-        open={open && !managedEditing && !editing}
+        open={open}
         onOpenChange={(open) => {
           if (!open) onClose()
         }}
@@ -379,7 +410,7 @@ export function XraySubscriptions({
               </EmptyHeader>
               {managed.length + entries.length === 0 && (
                 <EmptyContent>
-                  <Button variant="outline" onClick={onAdd}>
+                  <Button variant="outline" onClick={() => setAdding(true)}>
                     <IconPlus data-icon="inline-start" />
                     Добавить подписку
                   </Button>
@@ -415,7 +446,7 @@ export function XraySubscriptions({
                               {expired && <Badge variant="rose">Истекла</Badge>}
                             </CardTitle>
                             <CardAction className="flex items-center gap-0.5">
-                              <RowAction label="Показать JSON подписки" aria-haspopup="dialog" onClick={() => setViewing(row.key)}>
+                              <RowAction label="Показать JSON" aria-haspopup="dialog" onClick={() => setViewing(row.key)}>
                                 <IconEye />
                               </RowAction>
                               <RowAction label="Обновить подписку" disabled={refreshing !== null} onClick={row.refresh}>
@@ -440,7 +471,7 @@ export function XraySubscriptions({
                               <div className="flex items-center gap-2 text-xs">
                                 <span className="shrink-0 tabular-nums">{formatBytes(used)}</span>
                                 <Progress value={progress} className={cn('h-1.5 min-w-0 flex-1', progressTone)} />
-                                <span className="shrink-0 text-muted-foreground tabular-nums">{totalLabel}</span>
+                                <span className="text-muted-foreground shrink-0 tabular-nums">{totalLabel}</span>
                               </div>
                             </div>
                             <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -475,7 +506,7 @@ export function XraySubscriptions({
                   Обновить все
                 </Button>
               )}
-              <Button onClick={onAdd}>
+              <Button onClick={() => setAdding(true)}>
                 <IconPlus data-icon="inline-start" />
                 Добавить подписку
               </Button>
@@ -489,46 +520,45 @@ export function XraySubscriptions({
           if (!open) setViewing(null)
         }}
       >
-        <DialogContent className="flex h-[70dvh]! max-w-3xl! flex-col overflow-hidden p-4 sm:p-5 md:h-128!">
-          <DialogHeader className="pr-10">
-            <DialogTitle className="flex items-center gap-2">
-              <IconCodeDots size={27} className="text-chart-2 shrink-0" />
-              <span className="truncate">{viewedRow?.name}</span>
-              <ConnectionsBadge count={viewedRow?.nodes.length ?? 0} />
-              <Badge variant="outline">только чтение</Badge>
-            </DialogTitle>
-            <DialogDescription>JSON с узлами, которые добавила эта подписка.</DialogDescription>
-          </DialogHeader>
-          <div className="border-border bg-input-background relative min-h-0 flex-1 overflow-hidden rounded-xl border">
-            {viewedRow?.json ? (
-              <>
-                <SubscriptionJson code={viewedRow.json} />
-                <span className="absolute right-3 bottom-3 z-10">
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          size="icon-lg"
-                          variant="ghost"
-                          className="border-border/60 bg-background/40 hover:bg-background/70 rounded-lg backdrop-blur-md"
-                          aria-label="Копировать JSON"
-                          onClick={() =>
-                            void copyText(viewedRow.json ?? '').then((ok) =>
-                              showToast(ok ? 'JSON скопирован' : 'Не удалось скопировать JSON', ok ? 'success' : 'error')
-                            )
-                          }
-                        >
-                          <IconCopy />
-                        </Button>
-                      }
-                    />
-                    <TooltipContent side="top">Копировать JSON</TooltipContent>
-                  </Tooltip>
-                </span>
-              </>
-            ) : (
-              <p className="text-muted-foreground p-4 text-sm">Файл подписки недоступен</p>
-            )}
+        <DialogContent className="w-full max-w-[95vw]! md:w-[min(80vw,700px)]">
+          <div className="flex h-[54dvh] flex-col gap-4 overflow-hidden md:h-[50dvh]">
+            <DialogHeader className="shrink-0 pr-10">
+              <DialogTitle className="flex items-center gap-2">
+                <IconCodeDots size={24} className="text-chart-2 shrink-0" />
+                <span className="truncate">{viewedRow?.name}</span>
+              </DialogTitle>
+            </DialogHeader>
+            <div className="border-border bg-input-background relative min-h-0 flex-1 overflow-hidden rounded-xl border">
+              {viewedRow?.json ? (
+                <>
+                  <SubscriptionJson code={viewedRow.json} />
+                  <span className="absolute right-3 bottom-3 z-10">
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            size="icon-lg"
+                            variant="ghost"
+                            className="border-border/60 bg-background/40 hover:bg-background/70 rounded-lg backdrop-blur-md"
+                            aria-label="Копировать JSON"
+                            onClick={() =>
+                              void copyText(viewedRow.json ?? '').then((ok) =>
+                                showToast(ok ? 'JSON скопирован' : 'Не удалось скопировать JSON', ok ? 'success' : 'error')
+                              )
+                            }
+                          >
+                            <IconCopy />
+                          </Button>
+                        }
+                      />
+                      <TooltipContent side="top">Копировать JSON</TooltipContent>
+                    </Tooltip>
+                  </span>
+                </>
+              ) : (
+                <p className="text-muted-foreground p-4 text-sm">Файл подписки недоступен</p>
+              )}
+            </div>
           </div>
         </DialogContent>
       </Dialog>

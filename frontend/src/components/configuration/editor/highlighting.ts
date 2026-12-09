@@ -114,7 +114,7 @@ export const editorHighlight = HighlightStyle.define([
   { tag: tags.operator, color: 'var(--cm-punctuation)' },
 ])
 
-export const editorTheme = (isMobile: boolean, isDarkTheme: boolean) =>
+export const editorTheme = (isMobile: boolean, isDarkTheme: boolean, compact = false) =>
   EditorView.theme(
     {
       '&': {
@@ -140,7 +140,7 @@ export const editorTheme = (isMobile: boolean, isDarkTheme: boolean) =>
         '--cm-punctuation': isDarkTheme ? '#89ddff' : '#0f766e',
         backgroundColor: 'var(--cm-bg)',
         color: 'var(--cm-fg)',
-        fontSize: isMobile ? '13px' : '14px',
+        fontSize: compact ? (isMobile ? '12px' : '13px') : isMobile ? '13px' : '14px',
       },
       '&.cm-focused': { outline: 'none' },
       '.cm-scroller': {

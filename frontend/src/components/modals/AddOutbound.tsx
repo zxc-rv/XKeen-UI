@@ -1,6 +1,5 @@
 import { USER_AGENTS } from './subscription-user-agents'
-import { readXrayOutbounds } from '@/lib/xray-subscription-config'
-import { XraySubscriptionDialog } from './XraySubscriptionDialog'
+import { FlagPicker } from './FlagPicker'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ClearIcon } from '@/components/ui/clear-icon'
@@ -12,19 +11,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { cn, copyText } from '@/lib/utils'
-import {
-  IconCheck,
-  IconCopy,
-  IconFlag,
-  IconInfoCircle,
-  IconLink,
-  IconPlus,
-  IconRefresh,
-  IconReplace,
-  IconSearch,
-} from '@tabler/icons-react'
+import { copyText } from '@/lib/utils'
+import { IconCheck, IconCopy, IconInfoCircle, IconLink, IconPlus, IconRefresh, IconReplace } from '@tabler/icons-react'
 import { useMemo, useState } from 'react'
 import {
   listMihomoProviders,
@@ -39,156 +27,6 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group'
 import { SelectGroup } from '@/components/ui/select'
 
 const CLIENT_FINGERPRINTS = ['chrome', 'firefox', 'safari', 'iOS', 'android', 'edge', '360', 'qq', 'random']
-
-const FLAG_OPTIONS: { emoji: string; label: string; en: string }[] = [
-  { emoji: '🇷🇺', label: 'Россия', en: 'Russia' },
-  { emoji: '🇺🇦', label: 'Украина', en: 'Ukraine' },
-  { emoji: '🇧🇾', label: 'Беларусь', en: 'Belarus' },
-  { emoji: '🇰🇿', label: 'Казахстан', en: 'Kazakhstan' },
-  { emoji: '🇺🇿', label: 'Узбекистан', en: 'Uzbekistan' },
-  { emoji: '🇬🇪', label: 'Грузия', en: 'Georgia' },
-  { emoji: '🇦🇲', label: 'Армения', en: 'Armenia' },
-  { emoji: '🇦🇿', label: 'Азербайджан', en: 'Azerbaijan' },
-  { emoji: '🇫🇮', label: 'Финляндия', en: 'Finland' },
-  { emoji: '🇸🇪', label: 'Швеция', en: 'Sweden' },
-  { emoji: '🇳🇴', label: 'Норвегия', en: 'Norway' },
-  { emoji: '🇩🇰', label: 'Дания', en: 'Denmark' },
-  { emoji: '🇮🇸', label: 'Исландия', en: 'Iceland' },
-  { emoji: '🇩🇪', label: 'Германия', en: 'Germany' },
-  { emoji: '🇫🇷', label: 'Франция', en: 'France' },
-  { emoji: '🇳🇱', label: 'Нидерланды', en: 'Netherlands' },
-  { emoji: '🇧🇪', label: 'Бельгия', en: 'Belgium' },
-  { emoji: '🇨🇭', label: 'Швейцария', en: 'Switzerland' },
-  { emoji: '🇦🇹', label: 'Австрия', en: 'Austria' },
-  { emoji: '🇵🇱', label: 'Польша', en: 'Poland' },
-  { emoji: '🇨🇿', label: 'Чехия', en: 'Czechia' },
-  { emoji: '🇸🇰', label: 'Словакия', en: 'Slovakia' },
-  { emoji: '🇭🇺', label: 'Венгрия', en: 'Hungary' },
-  { emoji: '🇷🇴', label: 'Румыния', en: 'Romania' },
-  { emoji: '🇧🇬', label: 'Болгария', en: 'Bulgaria' },
-  { emoji: '🇬🇷', label: 'Греция', en: 'Greece' },
-  { emoji: '🇷🇸', label: 'Сербия', en: 'Serbia' },
-  { emoji: '🇭🇷', label: 'Хорватия', en: 'Croatia' },
-  { emoji: '🇸🇮', label: 'Словения', en: 'Slovenia' },
-  { emoji: '🇮🇹', label: 'Италия', en: 'Italy' },
-  { emoji: '🇪🇸', label: 'Испания', en: 'Spain' },
-  { emoji: '🇵🇹', label: 'Португалия', en: 'Portugal' },
-  { emoji: '🇮🇪', label: 'Ирландия', en: 'Ireland' },
-  { emoji: '🇬🇧', label: 'Великобритания', en: 'United Kingdom' },
-  { emoji: '🇪🇪', label: 'Эстония', en: 'Estonia' },
-  { emoji: '🇱🇻', label: 'Латвия', en: 'Latvia' },
-  { emoji: '🇱🇹', label: 'Литва', en: 'Lithuania' },
-  { emoji: '🇺🇸', label: 'США', en: 'United States' },
-  { emoji: '🇨🇦', label: 'Канада', en: 'Canada' },
-  { emoji: '🇧🇷', label: 'Бразилия', en: 'Brazil' },
-  { emoji: '🇦🇷', label: 'Аргентина', en: 'Argentina' },
-  { emoji: '🇯🇵', label: 'Япония', en: 'Japan' },
-  { emoji: '🇰🇷', label: 'Южная Корея', en: 'South Korea' },
-  { emoji: '🇨🇳', label: 'Китай', en: 'China' },
-  { emoji: '🇸🇬', label: 'Сингапур', en: 'Singapore' },
-  { emoji: '🇭🇰', label: 'Гонконг', en: 'Hong Kong' },
-  { emoji: '🇹🇼', label: 'Тайвань', en: 'Taiwan' },
-  { emoji: '🇹🇷', label: 'Турция', en: 'Turkey' },
-  { emoji: '🇮🇱', label: 'Израиль', en: 'Israel' },
-  { emoji: '🇦🇪', label: 'ОАЭ', en: 'UAE' },
-  { emoji: '🇮🇳', label: 'Индия', en: 'India' },
-  { emoji: '🇦🇺', label: 'Австралия', en: 'Australia' },
-  { emoji: '🇳🇿', label: 'Новая Зеландия', en: 'New Zealand' },
-  { emoji: '🇿🇦', label: 'ЮАР', en: 'South Africa' },
-]
-
-function appendFlags(value: string, flags: string[]): string {
-  const next = flags.filter((flag) => !value.includes(flag))
-  if (!next.length) return value
-  const joined = next.join('|')
-  if (!value.trim()) return joined
-  return value.endsWith('|') ? value + joined : `${value}|${joined}`
-}
-
-function FlagPicker({ value, onAdd }: { value: string; onAdd: (next: string) => void }) {
-  const [open, setOpen] = useState(false)
-  const [selected, setSelected] = useState<string[]>([])
-  const [query, setQuery] = useState('')
-
-  const search = query.trim().toLowerCase()
-  const visibleFlags = search
-    ? FLAG_OPTIONS.filter((flag) => flag.label.toLowerCase().includes(search) || flag.en.toLowerCase().includes(search))
-    : FLAG_OPTIONS
-
-  function toggleFlag(flag: string) {
-    setSelected((prev) => (prev.includes(flag) ? prev.filter((f) => f !== flag) : [...prev, flag]))
-  }
-
-  function confirm() {
-    onAdd(appendFlags(value, selected))
-    setOpen(false)
-  }
-
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        if (next) {
-          setSelected(FLAG_OPTIONS.filter((flag) => value.includes(flag.emoji)).map((flag) => flag.emoji))
-          setQuery('')
-        }
-        setOpen(next)
-      }}
-    >
-      <PopoverTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            className="text-muted-foreground hover:text-foreground size-6 hover:border-[#60a5fa] hover:bg-blue-500/15! active:translate-y-0"
-            aria-label="Добавить флаги"
-          >
-            <IconFlag className="size-4" />
-          </Button>
-        }
-      />
-      <PopoverContent align="end" sideOffset={6} className="w-64">
-        <InputGroup className="h-8">
-          <InputGroupAddon align="inline-start">
-            <IconSearch />
-          </InputGroupAddon>
-          <InputGroupInput
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Поиск: Россия / Russia"
-            className="text-xs"
-          />
-        </InputGroup>
-        <div className="grid max-h-52 grid-cols-6 gap-1 overflow-y-auto pr-1">
-          {visibleFlags.map(({ emoji, label, en }) => (
-            <button
-              key={emoji}
-              type="button"
-              title={`${label} / ${en}`}
-              aria-label={label}
-              aria-pressed={selected.includes(emoji)}
-              onClick={() => toggleFlag(emoji)}
-              className={cn(
-                'flex size-8 items-center justify-center rounded-md border border-transparent text-base transition-colors active:translate-y-0',
-                selected.includes(emoji) ? 'border-[#60a5fa] bg-blue-500/25' : 'hover:border-[#60a5fa] hover:bg-blue-500/15'
-              )}
-            >
-              {emoji}
-            </button>
-          ))}
-        </div>
-        {visibleFlags.length === 0 && <p className="text-muted-foreground text-xs">Ничего не найдено</p>}
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-muted-foreground text-xs">{selected.length} выбрано</span>
-          <Button size="sm" disabled={!selected.length} onClick={confirm}>
-            Добавить
-          </Button>
-        </div>
-      </PopoverContent>
-    </Popover>
-  )
-}
 
 const X25519_OPTIONS: { value: 'inherit' | 'enable' | 'disable'; label: string }[] = [
   { value: 'enable', label: 'Включить принудительно' },
@@ -453,14 +291,12 @@ function ReplacePanel({
 interface Props {
   onGenerate: (uri: string, excludeName?: string) => { content: string; type: string } | null
   onAddToConfig: (content: string, type: string, position: 'start' | 'end') => void
-  onImportXraySubscription: (file: string, expected: unknown[], outbounds: unknown[]) => boolean
   onReplace: (kind: 'proxy' | 'provider', content: string, oldName: string, renameRefs: boolean) => void
 }
 
-export function ImportModal({ onGenerate, onAddToConfig, onImportXraySubscription, onReplace }: Props) {
+export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
   const { showToast, state } = useAppContext({ includeConfigs: true })
   const { modals, dispatch } = useModalContext()
-  const [xraySubscription, setXraySubscription] = useState<{ file: string; url: string } | null>(null)
   const [uri, setUri] = useState('')
   const [result, setResult] = useState<{ content: string; type: string; protocol: string } | null>(null)
   const [copied, setCopied] = useState(false)
@@ -477,12 +313,12 @@ export function ImportModal({ onGenerate, onAddToConfig, onImportXraySubscriptio
 
   const isValidUri = SUPPORTED_PROTOCOLS.some((p) => {
     if (p === 'http://' && state.currentCore !== 'mihomo') return false
-    if (p === 'https://' && state.currentCore !== 'mihomo' && state.currentCore !== 'xray') return false
+    if (p === 'https://' && state.currentCore !== 'mihomo') return false
     return uri.trim().toLowerCase().startsWith(p)
   })
+  const isXraySubscriptionUrl = state.currentCore === 'xray' && /^https:\/\//i.test(uri.trim())
 
   function close() {
-    setXraySubscription(null)
     dispatch({ type: 'SHOW_MODAL', modal: 'showImportModal', show: false })
     setTimeout(() => {
       setUri('')
@@ -499,28 +335,13 @@ export function ImportModal({ onGenerate, onAddToConfig, onImportXraySubscriptio
     }, 300)
   }
 
-  function openXraySubscription(url: string) {
-    if (state.currentCore !== 'xray' || !/^https:\/\//i.test(url)) return false
-    if (!URL.canParse(url)) {
-      showToast('Введите полную HTTPS-ссылку на подписку', 'error')
-      return true
-    }
-    const candidates = state.configs.filter((config) => readXrayOutbounds(config.content) !== null)
-    const activeFile = localStorage.getItem('lastSelectedTab')
-    const config = candidates.find(({ file }) => file === activeFile) ?? candidates[0]
-    setXraySubscription({ file: config?.file ?? '', url })
-    return true
-  }
-
   function generate() {
-    if (!uri.trim()) return
+    if (!uri.trim() || isXraySubscriptionUrl) return
     const trimmed = uri.trim()
     setReplaceOpen(false)
     setReplaceTarget(null)
     setRenameRefs(true)
     setProviderNameAutoSet(false)
-
-    if (openXraySubscription(trimmed)) return
 
     if (/^https?:\/\//i.test(trimmed)) {
       const existingContent = state.configs.find((c) => c.file.endsWith('/config.yaml') || c.file === 'config.yaml')?.content ?? ''
@@ -676,29 +497,15 @@ export function ImportModal({ onGenerate, onAddToConfig, onImportXraySubscriptio
   )
   const providerReplaceDisabled = !replaceTarget || newProviderName === null || providerNameConflict || !trimmedSubName
 
-  const config = xraySubscription && state.configs.find((cfg) => cfg.file === xraySubscription.file)
-
   return (
     <TooltipProvider delayDuration={500}>
-      {xraySubscription && (
-        <XraySubscriptionDialog
-          key={xraySubscription.file}
-          initialUrl={xraySubscription.url}
-          subscriptionFile={config?.file}
-          outbounds={config ? (readXrayOutbounds(config.content) ?? []) : []}
-          onClose={close}
-          onImport={(expected, nodes) => onImportXraySubscription(xraySubscription.file, expected, nodes)}
-        />
-      )}
-      <Dialog open={modals.showImportModal && !xraySubscription} onOpenChange={(open) => !open && close()}>
+      <Dialog open={modals.showImportModal} onOpenChange={(open) => !open && close()}>
         <DialogContent className="flex max-h-[90dvh] w-auto! max-w-[min(90vw,900px)]! min-w-[min(90vw,480px)]! flex-col overflow-hidden">
           <DialogHeader className="shrink-0 pb-1">
             <DialogTitle className="flex items-center gap-2 pb-2">
               <IconLink size={24} className="text-chart-2" /> Добавить подключение
             </DialogTitle>
-            <DialogDescription>
-              Вставьте ссылку в формате protocol://{(state.currentCore === 'mihomo' || state.currentCore === 'xray') && ' или https://'}
-            </DialogDescription>
+            <DialogDescription>Вставьте ссылку в формате protocol://{state.currentCore === 'mihomo' && ' или https://'}</DialogDescription>
           </DialogHeader>
 
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
@@ -1164,40 +971,46 @@ export function ImportModal({ onGenerate, onAddToConfig, onImportXraySubscriptio
               </div>
             )}
 
-            <div className="mt-auto flex shrink-0 flex-col gap-3 pt-1">
-              <InputGroup>
-                <InputGroupInput
-                  value={uri}
-                  onChange={(e) => setUri(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && isValidUri && generate()}
-                  placeholder="vless://..."
-                  className={uri ? 'pr-7' : ''}
-                />
-                <InputGroupAddon align="inline-end">
-                  {uri && (
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      onClick={() => {
-                        setUri('')
-                        setResult(null)
-                        setResultUri(null)
-                        setSubForm(null)
-                        setSubDefaultName(null)
-                        setReplaceOpen(false)
-                        setReplaceTarget(null)
-                        setRenameRefs(true)
-                        setProviderNameAutoSet(false)
-                      }}
-                      className="text-muted-foreground hover:text-destructive hover:bg-transparent!"
-                    >
-                      <ClearIcon size={13} />
-                    </Button>
-                  )}
-                </InputGroupAddon>
-              </InputGroup>
+            <div className="mt-auto flex shrink-0 flex-col gap-3 px-1 pt-1">
+              <div className="grid gap-1.5">
+                <InputGroup>
+                  <InputGroupInput
+                    value={uri}
+                    onChange={(e) => setUri(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && isValidUri && generate()}
+                    placeholder="vless://..."
+                    className={uri ? 'pr-7' : ''}
+                    aria-invalid={isXraySubscriptionUrl ? true : undefined}
+                  />
+                  <InputGroupAddon align="inline-end">
+                    {uri && (
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => {
+                          setUri('')
+                          setResult(null)
+                          setResultUri(null)
+                          setSubForm(null)
+                          setSubDefaultName(null)
+                          setReplaceOpen(false)
+                          setReplaceTarget(null)
+                          setRenameRefs(true)
+                          setProviderNameAutoSet(false)
+                        }}
+                        className="text-muted-foreground hover:text-destructive hover:bg-transparent!"
+                      >
+                        <ClearIcon size={13} />
+                      </Button>
+                    )}
+                  </InputGroupAddon>
+                </InputGroup>
+                {isXraySubscriptionUrl && (
+                  <p className="text-destructive text-xs">Для добавления Xray подписки используйте утилиту &quot;Подписки Xray&quot;</p>
+                )}
+              </div>
 
-              <Button onClick={generate} disabled={!isValidUri} className="w-full">
+              <Button onClick={generate} disabled={!isValidUri || isXraySubscriptionUrl} className="w-full">
                 Сгенерировать
               </Button>
             </div>

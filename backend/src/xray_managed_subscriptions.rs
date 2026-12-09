@@ -32,8 +32,13 @@ struct Settings {
     #[serde(default)]
     interval_seconds: u32,
     fingerprint: String,
-    #[serde(default)]
-    selection: Option<BTreeSet<String>>,
+    /// Outbound tags excluded from the subscription. New provider nodes are
+    /// included by default on refresh.
+    #[serde(default, rename = "excludeTags")]
+    exclude_tags: BTreeSet<String>,
+    /// Regex matched against provider outbound tags on every refresh.
+    #[serde(default, rename = "excludeRegex")]
+    exclude_regex: String,
     #[serde(default, skip_serializing)]
     preview_revision: Option<String>,
 }
@@ -535,7 +540,8 @@ fn same_download_settings(previous: &Settings, next: &Settings) -> bool {
     previous.url == next.url
         && previous.headers == next.headers
         && previous.fingerprint == next.fingerprint
-        && previous.selection == next.selection
+        && previous.exclude_tags == next.exclude_tags
+        && previous.exclude_regex.trim() == next.exclude_regex.trim()
 }
 
 fn retry_delay(attempt: u32, provider_retry_after: i64) -> i64 {
@@ -722,12 +728,13 @@ fn validate_settings(settings: &Settings) -> Result<(), String> {
         || (settings.interval_seconds != 0 && settings.interval_seconds < 60)
         || settings.interval_seconds > 2_592_000
         || (settings.fingerprint != "inherit" && !FINGERPRINTS.contains(&settings.fingerprint.as_str()))
-        || settings.selection.as_ref().is_some_and(|selection| {
-            selection.len() > 1000
-                || selection
-                    .iter()
-                    .any(|identity| identity.is_empty() || identity.len() > 256)
-        })
+        || settings.exclude_regex.len() > 1024
+        || (!settings.exclude_regex.trim().is_empty() && regex_lite::Regex::new(&settings.exclude_regex).is_err())
+        || settings.exclude_tags.len() > 1000
+        || settings
+            .exclude_tags
+            .iter()
+            .any(|tag| tag.is_empty() || tag.len() > 256)
     {
         return Err("Некорректные настройки подписки".into());
     }
@@ -1056,10 +1063,11 @@ where
         .filter(|tag| dependencies.references(tag))
         .map(str::to_owned)
         .collect();
-    migrate_split_identities(&nodes, &old_outbounds, &mut saved.tags, &mut saved.settings.selection)?;
+    migrate_split_identities(&nodes, &old_outbounds, &mut saved.tags)?;
     let (planned, tags) = reconcile(
         nodes,
-        saved.settings.selection.as_ref(),
+        &saved.settings.exclude_tags,
+        Some(saved.settings.exclude_regex.as_str()),
         &saved.tags,
         &reserved,
         &saved.settings.fingerprint,
@@ -1605,7 +1613,8 @@ mod tests {
             headers: "User-Agent: test".into(),
             interval_seconds: 86_400,
             fingerprint: "inherit".into(),
-            selection: None,
+            exclude_tags: BTreeSet::new(),
+            exclude_regex: String::new(),
             preview_revision: None,
         };
         assert!(validate_settings(&valid).is_ok());
@@ -1618,8 +1627,12 @@ mod tests {
         invalid.name = "bad\nname".into();
         assert!(validate_settings(&invalid).is_err());
 
+        let mut invalid = valid.clone();
+        invalid.exclude_regex = "(".into();
+        assert!(validate_settings(&invalid).is_err());
+
         let mut invalid = valid;
-        invalid.selection = Some(BTreeSet::from([String::new()]));
+        invalid.exclude_tags = BTreeSet::from([String::new()]);
         assert!(validate_settings(&invalid).is_err());
     }
 
@@ -1631,7 +1644,8 @@ mod tests {
             headers: "User-Agent: test".into(),
             interval_seconds: 86_400,
             fingerprint: "inherit".into(),
-            selection: None,
+            exclude_tags: BTreeSet::new(),
+            exclude_regex: String::new(),
             preview_revision: Some("preview-1".into()),
         };
         let request_hash = creation_request_hash(&settings);
@@ -1714,7 +1728,8 @@ mod tests {
             headers: "User-Agent: test".into(),
             interval_seconds: 86_400,
             fingerprint: "inherit".into(),
-            selection: None,
+            exclude_tags: BTreeSet::new(),
+            exclude_regex: String::new(),
             preview_revision: None,
         };
         let mut metadata_edit = original.clone();
@@ -1735,7 +1750,8 @@ mod tests {
             headers: String::new(),
             interval_seconds: 3_600,
             fingerprint: "inherit".into(),
-            selection: None,
+            exclude_tags: BTreeSet::new(),
+            exclude_regex: String::new(),
             preview_revision: Some("initial-preview".into()),
         };
         settings.preview_revision = None;
@@ -1753,7 +1769,8 @@ mod tests {
                 headers: "User-Agent: test".into(),
                 interval_seconds: 86_400,
                 fingerprint: "inherit".into(),
-                selection: None,
+                exclude_tags: BTreeSet::new(),
+                exclude_regex: String::new(),
                 preview_revision: None,
             },
             creation_preview_id: None,
@@ -1828,7 +1845,8 @@ mod tests {
                 headers: String::new(),
                 interval_seconds: 3_600,
                 fingerprint: "firefox".into(),
-                selection: None,
+                exclude_tags: BTreeSet::new(),
+                exclude_regex: String::new(),
                 preview_revision: None,
             },
             creation_preview_id: None,
@@ -1889,7 +1907,8 @@ mod tests {
                 headers: String::new(),
                 interval_seconds,
                 fingerprint: "inherit".into(),
-                selection: None,
+                exclude_tags: BTreeSet::new(),
+                exclude_regex: String::new(),
                 preview_revision: None,
             },
             creation_preview_id: None,
@@ -1949,7 +1968,8 @@ mod tests {
                 headers: String::new(),
                 interval_seconds: 3_600,
                 fingerprint: "inherit".into(),
-                selection: None,
+                exclude_tags: BTreeSet::new(),
+                exclude_regex: String::new(),
                 preview_revision: Some("initial-preview".into()),
             },
             creation_preview_id: None,
