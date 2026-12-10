@@ -49,7 +49,7 @@ import {
   IconBlocks,
 } from '@tabler/icons-react'
 import * as jsyaml from 'js-yaml'
-import { useCallback, useEffect, useMemo, useRef, useState, memo } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, memo, Suspense } from 'react'
 import { apiCall, capitalize, clashFetch, getFileLanguage } from '../../lib/api'
 import { saveConfigRevision, supportsConfigHistory } from '../../lib/config-history'
 import { LazyBoundary, lazyLoad, useLazyMount } from '../../lib/loader'
@@ -82,6 +82,7 @@ const GuiLog = lazyLoad(() => import('./xray/GuiLog'), 'GuiLog')
 const GuiOutbounds = lazyLoad(() => import('./xray/GuiOutbounds'), 'GuiOutbounds')
 const ConnectionsPanel = lazyLoad(() => import('./mihomo/Connections'), 'ConnectionsPanel')
 const SelectorsPanel = lazyLoad(() => import('./mihomo/Selectors'), 'SelectorsPanel')
+const GlassLens = lazyLoad(() => import('../liquid-glass/glass-lens'), 'GlassLens')
 import { DnsPanel } from './mihomo/DnsPanel'
 import { getMihomoSectionHeaderLine, getMihomoSections, type MihomoSectionKey } from './mihomo/sectionNavigation'
 import { DISPLAY_EVENT, readSelectorDisplay, SelectorDisplaySettings } from './mihomo/SelectorDisplaySettings'
@@ -663,10 +664,6 @@ export function ConfigPanel({
   const [mountedPanels, setMountedPanels] = useState<Set<string>>(() => new Set(['selectors']))
   const panelScrollRefs = useRef<Partial<Record<PanelTab, HTMLDivElement | null>>>({})
   const panelPointerDownRef = useRef<PanelTab | null>(null)
-  const navGesture = useRef<{ pointerId: number; startX: number; dragging: boolean; index: number } | null>(null)
-  const navIndicatorRef = useRef<HTMLSpanElement | null>(null)
-  const suppressNavClick = useRef(false)
-  const [navDragging, setNavDragging] = useState(false)
   const [navKeyboardFocus, setNavKeyboardFocus] = useState(false)
   const scrollPanelToTop = useCallback((panel: PanelTab) => {
     panelScrollRefs.current[panel]?.querySelector<HTMLElement>('[data-panel-scroll]')?.scrollTo({ top: 0, behavior: 'smooth' })
@@ -1345,74 +1342,19 @@ export function ConfigPanel({
         <Tabs value={currentPanel} onValueChange={(value) => changePanel(value as PanelTab)} className="w-full gap-0">
           <TabsList
             variant="line"
-            className="relative h-auto! w-full touch-pan-y gap-0 rounded-full bg-transparent p-0"
-            onPointerDown={(event) => {
-              if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return
-              setNavKeyboardFocus(false)
-              suppressNavClick.current = false
-              navGesture.current = { pointerId: event.pointerId, startX: event.clientX, dragging: false, index: panelNavItems.findIndex((item) => item.value === currentPanel) }
-            }}
-            onPointerMove={(event) => {
-              const gesture = navGesture.current
-              if (!gesture || gesture.pointerId !== event.pointerId) return
-              if (!gesture.dragging && Math.abs(event.clientX - gesture.startX) < 6) return
-              if (!gesture.dragging) {
-                gesture.dragging = true
-                setNavDragging(true)
-                event.currentTarget.setPointerCapture(event.pointerId)
-              }
-              const rect = event.currentTarget.getBoundingClientRect()
-              const index = Math.max(0, Math.min(panelNavItems.length - 1, Math.floor(((event.clientX - rect.left) / rect.width) * panelNavItems.length)))
-              if (!panelNavItems[index]?.disabled) {
-                gesture.index = index
-                const position = Math.max(0, Math.min(panelNavItems.length - 1, ((event.clientX - rect.left) / rect.width) * panelNavItems.length - 0.5))
-                if (navIndicatorRef.current) navIndicatorRef.current.style.transform = `translateX(${position * 100}%)`
-              }
-            }}
-            onPointerUp={(event) => {
-              const gesture = navGesture.current
-              if (!gesture || gesture.pointerId !== event.pointerId) return
-              navGesture.current = null
-              setNavDragging(false)
-              if (gesture.dragging) {
-                suppressNavClick.current = true
-                const item = panelNavItems[gesture.index]
-                if (navIndicatorRef.current) navIndicatorRef.current.style.transform = `translateX(${Math.max(0, gesture.index) * 100}%)`
-                if (item && !item.disabled) changePanel(item.value)
-              }
-            }}
-            onPointerCancel={() => {
-              navGesture.current = null
-              setNavDragging(false)
-              if (navIndicatorRef.current) navIndicatorRef.current.style.transform = `translateX(${Math.max(0, panelNavItems.findIndex((item) => item.value === currentPanel)) * 100}%)`
-            }}
-            onClickCapture={(event) => {
-              if (suppressNavClick.current) {
-                suppressNavClick.current = false
-                event.preventDefault()
-                event.stopPropagation()
-              }
-            }}
+            data-glass-host=""
+            className="relative isolate h-auto! w-full gap-0 rounded-full bg-transparent p-0"
             onKeyDownCapture={() => setNavKeyboardFocus(true)}
+            onPointerDownCapture={() => setNavKeyboardFocus(false)}
           >
-            <span
-              aria-hidden="true"
-              ref={navIndicatorRef}
-              className={cn(
-                'pointer-events-none absolute inset-y-0 left-0 rounded-full transition-[transform,background-color] duration-300 ease-out motion-reduce:transition-none',
-                currentPanel === 'log'
-                  ? isRunning
-                    ? 'bg-emerald-500/15'
-                    : isServicePending
-                      ? 'bg-amber-500/15'
-                      : 'bg-red-500/15'
-                  : 'bg-blue-500/15',
-                navDragging && 'duration-75'
-              )}
-              style={{ width: `${100 / panelNavItems.length}%`, transform: `translateX(${Math.max(0, panelNavItems.findIndex((item) => item.value === currentPanel)) * 100}%)` }}
-            />
+            {isMobile && (
+              <Suspense fallback={null}>
+                <GlassLens key={panelNavItems.map((item) => item.value).join('|')} value={currentPanel} />
+              </Suspense>
+            )}
             {panelNavItems.map(({ value, label, icon: NavIcon, disabled }) => {
               const isStatus = value === 'log'
+              const isSelected = currentPanel === value
               return (
                 <TabsTrigger
                   key={value}
@@ -1426,13 +1368,29 @@ export function ConfigPanel({
                     panelPointerDownRef.current = null
                   }}
                   className={cn(
-                    'text-muted-foreground relative h-auto! min-w-0 flex-1 flex-col gap-0.5 rounded-full border-0! px-1 py-2 text-[10px] font-medium shadow-none! focus:outline-none! after:hidden data-active:border-transparent! data-active:bg-transparent! data-[state=active]:border-transparent! data-[state=active]:bg-transparent!',
-                    navKeyboardFocus ? 'focus-visible:ring-2 focus-visible:ring-ring' : 'focus:ring-0! focus-visible:ring-0!',
+                    'text-muted-foreground relative h-auto! min-w-0 flex-1 flex-col gap-0.5 rounded-full border-0! px-1 py-2 text-[10px] font-medium shadow-none! transition-none select-none [-webkit-touch-callout:none] after:hidden focus:outline-none! data-active:border-transparent! data-active:bg-transparent! data-[state=active]:border-transparent! data-[state=active]:bg-transparent!',
+                    navKeyboardFocus ? 'focus-visible:ring-ring focus-visible:ring-2' : 'focus:ring-0! focus-visible:ring-0!',
                     isStatus ? statusTabTone : 'data-active:text-blue-400! dark:data-active:text-blue-400!'
                   )}
                 >
-                  <span className="relative">
-                    <NavIcon className="size-4.5" stroke={currentPanel === value ? 2.2 : 1.8} />
+                  {isSelected && (
+                    <span
+                      aria-hidden="true"
+                      data-glass-highlight=""
+                      className={cn(
+                        'absolute inset-0 rounded-full [[data-glass-moving]_&]:opacity-0',
+                        isStatus
+                          ? isRunning
+                            ? 'bg-emerald-500/30'
+                            : isServicePending
+                              ? 'bg-amber-500/30'
+                              : 'bg-red-500/30'
+                          : 'bg-blue-500/30'
+                      )}
+                    />
+                  )}
+                  <span className="relative z-20">
+                    <NavIcon className="size-4.5" stroke={isSelected ? 2.2 : 1.8} />
                     {isStatus && hasUpdate && (
                       <span className="absolute -top-0.5 -right-0.5 flex">
                         <span className="absolute inline-flex size-full animate-ping rounded-full bg-blue-400 opacity-75" />
@@ -1440,7 +1398,7 @@ export function ConfigPanel({
                       </span>
                     )}
                   </span>
-                  <span className="max-w-full truncate leading-none">{label}</span>
+                  <span className="relative z-20 max-w-full truncate leading-none">{label}</span>
                 </TabsTrigger>
               )
             })}
