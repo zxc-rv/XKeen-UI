@@ -224,7 +224,7 @@ async fn read_saved(id: &str) -> Result<Saved, String> {
     if !valid_id(id) {
         return Err("Подписка не найдена".into());
     }
-    let content = fs::read_to_string(files(id).metadata)
+    let content = fs::read_to_string(Path::new(STORE).join(format!("{id}.json")))
         .await
         .map_err(|_| "Подписка не найдена")?;
     let mut saved: Saved = serde_json::from_str(&content).map_err(|_| "Некорректные данные подписки")?;
