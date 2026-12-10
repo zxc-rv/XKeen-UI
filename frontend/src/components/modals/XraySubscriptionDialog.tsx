@@ -162,8 +162,8 @@ export function XraySubscriptionDialog({
   const loadRef = useRef(loadSubscription)
   loadRef.current = loadSubscription
   useEffect(() => {
-    if (!addMode && initialUrl && URL.canParse(initialUrl) && new URL(initialUrl).protocol === 'https:') void loadRef.current()
-  }, [addMode, initialUrl])
+    if (!managedRecord && !addMode && initialUrl && URL.canParse(initialUrl) && new URL(initialUrl).protocol === 'https:') void loadRef.current()
+  }, [addMode, initialUrl, managedRecord])
 
   const downloadInProgress = useRef(false)
   async function loadSubscription() {
@@ -274,8 +274,11 @@ export function XraySubscriptionDialog({
   const metadataChanged = Boolean(
     savedSettings && (name.trim() !== savedSettings.name.trim() || intervalSeconds !== (savedSettings.interval_seconds ?? 0))
   )
-  const currentExcludeTags = [...excludedTags].filter((tag) => proxyNodes.some((node) => String(node.tag) === tag)).sort()
-  const savedExcludeTags = (savedSettings?.excludeTags ?? []).filter((tag) => proxyNodes.some((node) => String(node.tag) === tag)).sort()
+  const savedExcludeTags = (savedSettings?.excludeTags ?? [])
+    .filter((tag) => !subscriptionPreview || proxyNodes.some((node) => String(node.tag) === tag)).sort()
+  const currentExcludeTags = subscriptionPreview
+    ? [...excludedTags].filter((tag) => proxyNodes.some((node) => String(node.tag) === tag)).sort()
+    : savedExcludeTags
   const exclusionsChanged = JSON.stringify(currentExcludeTags) !== JSON.stringify(savedExcludeTags)
   const regexChanged = excludeRegex.trim() !== (savedSettings?.excludeRegex ?? '').trim()
   const normalizeHeaders = (headers: string) =>
@@ -296,17 +299,17 @@ export function XraySubscriptionDialog({
   ]
     .filter(Boolean)
     .join('\n')
-  const subscriptionChanged =
+  const downloadSettingsChanged =
     !savedSettings ||
-    metadataChanged ||
     subscriptionUrl.trim() !== savedSettings.url.trim() ||
     fingerprint !== savedSettings.fingerprint ||
     regexChanged ||
     normalizeHeaders(requestHeaders()) !== normalizeHeaders(previousHeaders) ||
     exclusionsChanged
+  const subscriptionChanged = metadataChanged || downloadSettingsChanged
 
   async function saveMetadata() {
-    if (!managedRecord || subscriptionLoading || !metadataChanged || !name.trim()) return
+    if (!managedRecord || subscriptionLoading || !metadataChanged || downloadSettingsChanged || !name.trim()) return
     setSubscriptionLoading(true)
     setSubscriptionError('')
     try {
@@ -325,7 +328,7 @@ export function XraySubscriptionDialog({
         setSubscriptionError(result.error || 'Не удалось сохранить настройки подписки')
         return
       }
-      window.dispatchEvent(new Event(MANAGED_XRAY_SUBSCRIPTIONS_CHANGED))
+      window.dispatchEvent(new CustomEvent(MANAGED_XRAY_SUBSCRIPTIONS_CHANGED, { detail: { metadataOnly: true } }))
       setDialogOpen(false)
     } catch {
       setSubscriptionError('Не удалось сохранить настройки подписки')
@@ -341,6 +344,10 @@ export function XraySubscriptionDialog({
       return
     }
     if (serverManaged && subscriptionPreview.source && !subscriptionChanged) return
+    if (managedRecord && !downloadSettingsChanged) {
+      await saveMetadata()
+      return
+    }
     if (serverManaged && subscriptionPreview.source) {
       setSubscriptionLoading(true)
       try {
@@ -815,7 +822,7 @@ export function XraySubscriptionDialog({
                     size="sm"
                     variant="outline"
                     className="flex-1 text-xs"
-                    disabled={subscriptionLoading || !name.trim() || !metadataChanged}
+                    disabled={subscriptionLoading || !name.trim() || !metadataChanged || downloadSettingsChanged}
                     onClick={saveMetadata}
                   >
                     <IconDeviceFloppy data-icon="inline-start" /> Сохранить

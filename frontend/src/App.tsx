@@ -199,7 +199,8 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   )
 
   useEffect(() => {
-    const refreshManagedConfigs = () => {
+    const refreshManagedConfigs = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail?.metadataOnly) return
       if (getAppState().currentCore === 'xray' && !getAppState().configs.some((config) => config.isDirty)) {
         void loadConfigs('xray', false, true, true)
       }
