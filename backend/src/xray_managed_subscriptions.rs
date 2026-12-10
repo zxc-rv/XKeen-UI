@@ -1093,7 +1093,10 @@ where
         .await
         .map_err(|_| "Ошибка создания каталога подписок")?;
     let use_api = if hot_apply_safe {
-        ensure_subscription_api(state.ok_or("Настройки панели недоступны")?).await?
+        match configured_subscription_api(&others)? {
+            Some(configured) => configured,
+            None => ensure_subscription_api(state.ok_or("Настройки панели недоступны")?).await?,
+        }
     } else {
         if !apply_runtime {
             // Adding a subscription only provisions the API file. The new
