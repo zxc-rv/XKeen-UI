@@ -957,9 +957,9 @@ async fn update_runtime_outbounds(previous: &[Value], current: &[Value], tempora
         Ok(())
     }
     .await;
-    remove_if_present(temporary)
-        .await
-        .map_err(|_| "Не удалось удалить временный файл Xray API")?;
+    if let Err(error) = remove_if_present(temporary).await {
+        log("WARN", format!("Не удалось удалить временный файл Xray API: {error}"));
+    }
     result
 }
 
