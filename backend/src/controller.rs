@@ -352,11 +352,7 @@ pub async fn post_control(State(state): State<AppState>, Json(req): Json<Control
             if old == "xray"
                 && let Err(error) = crate::xray_managed_subscriptions::record_manual_xray_stop().await
             {
-                return Json(ApiResponse {
-                    success: false,
-                    error: Some(error),
-                    data: None,
-                });
+                log("WARN", format!("Не удалось сохранить остановку Xray в журнале подписок: {error}"));
             }
 
             let init_file = match resolve_init_file(&state).await {
@@ -456,11 +452,7 @@ pub async fn post_control(State(state): State<AppState>, Json(req): Json<Control
                 && cur_name == "xray"
                 && let Err(error) = crate::xray_managed_subscriptions::record_manual_xray_stop().await
             {
-                return Json(ApiResponse {
-                    success: false,
-                    error: Some(error),
-                    data: None,
-                });
+                log("WARN", format!("Не удалось сохранить остановку Xray в журнале подписок: {error}"));
             }
 
             let args: &[&str] = match a {
