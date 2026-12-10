@@ -75,7 +75,15 @@ pub async fn fetch(Json(input): Json<FetchSubscription>) -> Result<Json<Value>, 
     let headers = input.headers.clone();
     let response = fetch_with_validators(input, Validators::default()).await?;
     #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
-    let response = remember_preview(&url, &headers, response).await?;
+    let response = {
+        let mut response = response;
+        if let Some(nodes) = response["nodes"].as_array() {
+            let identities = crate::xray_subscription_nodes::subscription_identities(nodes, &Default::default())
+                .map_err(error)?;
+            response["identities"] = json!(identities);
+        }
+        remember_preview(&url, &headers, response).await?
+    };
     Ok(Json(response))
 }
 
@@ -212,10 +220,8 @@ pub(crate) async fn fetch_with_validators(
         let nodes = crate::xray_subscription_generator::parse(content)
             .await
             .map_err(error)?;
-        let identities =
-            crate::xray_subscription_nodes::subscription_identities(&nodes, &Default::default()).map_err(error)?;
         Ok(
-            json!({ "nodes": nodes, "identities": identities, "usage": usage, "managed": true, "validators": validators, "profile_title": profile_title }),
+            json!({ "nodes": nodes, "usage": usage, "managed": true, "validators": validators, "profile_title": profile_title }),
         )
     }
     #[cfg(not(any(target_arch = "aarch64", target_arch = "mips")))]
