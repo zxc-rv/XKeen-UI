@@ -78,8 +78,8 @@ pub async fn fetch(Json(input): Json<FetchSubscription>) -> Result<Json<Value>, 
     let response = {
         let mut response = response;
         if let Some(nodes) = response["nodes"].as_array() {
-            let identities = crate::xray_subscription_nodes::subscription_identities(nodes, &Default::default())
-                .map_err(error)?;
+            let identities =
+                crate::xray_subscription_nodes::subscription_identities(nodes, &Default::default()).map_err(error)?;
             response["identities"] = json!(identities);
         }
         remember_preview(&url, &headers, response).await?
