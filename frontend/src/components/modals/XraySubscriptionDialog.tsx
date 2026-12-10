@@ -204,10 +204,7 @@ export function XraySubscriptionDialog({
     const parsed = parseXraySubscriptionResponse(payload)
     if (!parsed.ok) {
       setSubscriptionPreview(null)
-      const status = parsed.error.match(/\bHTTP\s+(\d{3})\b/i)?.[1]
-      const userAgentHint = status && status !== '429' ? ' Попробуйте выбрать другой User-Agent.' : ''
-      setSubscriptionError(parsed.error + userAgentHint)
-      if (userAgentHint) showToast(`Ответ провайдера HTTP ${status}. Попробуйте выбрать другой User-Agent.`, 'error')
+      setSubscriptionError(parsed.error)
       return
     }
 
