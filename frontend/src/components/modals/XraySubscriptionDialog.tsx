@@ -170,7 +170,7 @@ export function XraySubscriptionDialog({
     if (downloadInProgress.current) return
     downloadInProgress.current = true
     const url = subscriptionUrl.trim()
-    const previous = readSubscriptions(subscriptionsKey).find((entry) => entry.url === url)
+    const previous = managedRecord ? undefined : readSubscriptions(subscriptionsKey).find((entry) => entry.url === url)
     const source = { ...previous, url, headers: requestHeaders(), nodes: previous?.nodes ?? {} }
     setLatency({})
     setSubscriptionLoading(true)
@@ -890,10 +890,12 @@ export function XraySubscriptionDialog({
                   onChange={(event) => {
                     const url = event.target.value
                     setSubscriptionUrl(url)
-                    const saved = readSubscriptions(subscriptionsKey).find((entry) => entry.url === url.trim())
+                    const saved = managedRecord ? undefined : readSubscriptions(subscriptionsKey).find((entry) => entry.url === url.trim())
                     setSubscriptionHeaders(saved?.headers ?? '')
-                    setIntervalSeconds(saved?.intervalSeconds ?? 0)
-                    setExcludeRegex(saved?.excludeRegex ?? '')
+                    if (!managedRecord) {
+                      setIntervalSeconds(saved?.intervalSeconds ?? 0)
+                      setExcludeRegex(saved?.excludeRegex ?? '')
+                    }
                     setLatency({})
                     setSubscriptionError('')
                     setSubscriptionPreview(null)
