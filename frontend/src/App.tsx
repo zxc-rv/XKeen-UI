@@ -164,11 +164,19 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
       try {
         const result = await apiCall<any>('GET', core ? `configs?core=${core}` : 'configs')
         if (result.success && result.configs) {
+          const configs: Config[] = result.configs.map((c: any) => ({ ...c, savedContent: c.content, isDirty: false }))
           if (preserveDrafts) {
             const current = getAppState()
-            if (current.currentCore !== core || current.configs.some((config) => config.isDirty)) return []
+            if (current.currentCore !== core) return []
+            const drafts = new Map(current.configs.filter((config) => config.isDirty).map((config) => [config.file, config]))
+            for (let index = 0; index < configs.length; index++) {
+              const draft = drafts.get(configs[index].file)
+              if (!draft) continue
+              configs[index] = draft
+              drafts.delete(draft.file)
+            }
+            configs.push(...drafts.values())
           }
-          const configs: Config[] = result.configs.map((c: any) => ({ ...c, savedContent: c.content, isDirty: false }))
           if (Array.isArray(result.hidden_files)) {
             dispatch({ type: 'SET_SETTINGS', settings: { hiddenConfigFiles: result.hidden_files } })
           }
@@ -201,7 +209,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   useEffect(() => {
     const refreshManagedConfigs = (event: Event) => {
       if (event instanceof CustomEvent && event.detail?.metadataOnly) return
-      if (getAppState().currentCore === 'xray' && !getAppState().configs.some((config) => config.isDirty)) {
+      if (getAppState().currentCore === 'xray') {
         void loadConfigs('xray', false, true, true)
       }
     }
