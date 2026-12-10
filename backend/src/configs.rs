@@ -410,16 +410,15 @@ pub(crate) async fn validate_core(files: &[ConfigReq]) -> Result<(), String> {
     cmd.stderr(Stdio::piped());
     cmd.kill_on_drop(true);
 
-    let output = tokio::time::timeout(VALIDATION_TIMEOUT, cmd.output())
-        .await
-        .map_err(|_| format!("Таймаут валидации конфига ({} с)", VALIDATION_TIMEOUT.as_secs()))?
-        .map_err(|e| e.to_string())?;
+    let output = tokio::time::timeout(VALIDATION_TIMEOUT, cmd.output()).await;
 
-    // Конфиги уже выданы (или xray умер): серверы больше не нужны, абстрактные имена
-    // освобождаются при закрытии листенеров.
+    // Release config sockets even if spawning Xray fails or validation times out.
     for server in servers {
         server.abort();
     }
+    let output = output
+        .map_err(|_| format!("Таймаут валидации конфига ({} с)", VALIDATION_TIMEOUT.as_secs()))?
+        .map_err(|e| e.to_string())?;
 
     if output.status.success() {
         return Ok(());
