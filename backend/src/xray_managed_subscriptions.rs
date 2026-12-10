@@ -1214,7 +1214,12 @@ async fn other_configs(
     while let Some(entry) = cfg.next_entry().await.map_err(|_| "Ошибка чтения конфигурации Xray")?
     {
         let path = entry.path();
-        if path == excluded || !matches!(path.extension().and_then(|v| v.to_str()), Some("json" | "jsonc")) {
+        if path == excluded
+            || !path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("jsonc"))
+        {
             continue;
         }
         let content = fs::read_to_string(&path)
@@ -2237,7 +2242,7 @@ mod tests {
         .await
         .unwrap();
         fs::write(
-            root.join("04_subscription_2_tail.json"),
+            root.join("04_subscription_2_tail.JSON"),
             r#"{"outbounds":[{"tag":"subscription-two","protocol":"freedom","settings":{}}]}"#,
         )
         .await
