@@ -129,7 +129,6 @@ export function XraySubscriptionDialog({
 
   function changeExcludeRegex(value: string) {
     setExcludeRegex(value)
-    setSubscriptionPreview(null)
     setSubscriptionError('')
   }
 
@@ -278,8 +277,8 @@ export function XraySubscriptionDialog({
   const metadataChanged = Boolean(
     savedSettings && (name.trim() !== savedSettings.name.trim() || intervalSeconds !== (savedSettings.interval_seconds ?? 0))
   )
-  const currentExcludeTags = [...excludedTags].filter((tag) => visibleNodes.some((node) => String(node.tag) === tag)).sort()
-  const savedExcludeTags = (savedSettings?.excludeTags ?? []).filter((tag) => visibleNodes.some((node) => String(node.tag) === tag)).sort()
+  const currentExcludeTags = [...excludedTags].filter((tag) => proxyNodes.some((node) => String(node.tag) === tag)).sort()
+  const savedExcludeTags = (savedSettings?.excludeTags ?? []).filter((tag) => proxyNodes.some((node) => String(node.tag) === tag)).sort()
   const exclusionsChanged = JSON.stringify(currentExcludeTags) !== JSON.stringify(savedExcludeTags)
   const regexChanged = excludeRegex.trim() !== (savedSettings?.excludeRegex ?? '').trim()
   const normalizeHeaders = (headers: string) =>
