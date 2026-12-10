@@ -961,12 +961,22 @@ async fn update_runtime_outbounds(previous: &[Value], current: &[Value], tempora
 
 async fn download_saved(saved: &Saved, retry_seconds: &mut i64) -> Result<Value, String> {
     let headers = format!("{}\nx-hwid: {}", saved.settings.headers, saved.hwid);
+    // A cached 304 cannot rebuild a missing managed file.
+    let validators = if let Some(name) = saved.config_name.as_deref().filter(|name| valid_config_name(name))
+        && fs::try_exists(Path::new(XRAY_CONF_DIR).join(name))
+            .await
+            .map_err(|_| "Не удалось проверить файл подписки")?
+    {
+        saved.validators.clone()
+    } else {
+        Validators::default()
+    };
     fetch_with_validators(
         FetchSubscription {
             url: saved.settings.url.clone(),
             headers,
         },
-        saved.validators.clone(),
+        validators,
     )
     .await
     .map_err(|(_, Json(error))| {
@@ -1010,6 +1020,9 @@ where
         .await
         .map_err(|_| "Не удалось прочитать Outbounds подписки")?;
     if response["not_modified"] == true {
+        if previous.is_none() {
+            return Err("Файл подписки отсутствует; повторите обновление".into());
+        }
         saved.last_success = Some(now());
         saved.next_update = next_update(saved.settings.interval_seconds);
         saved.retry_attempts = 0;
@@ -2123,6 +2136,21 @@ mod tests {
         );
         assert_eq!(serde_json::to_value(&saved.validators).unwrap()["etag"], "current-etag");
         assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), unchanged_content);
+        // A 304 cannot report success when the managed file disappeared.
+        fs::remove_file(&paths.config).await.unwrap();
+        let missing = apply_downloaded(
+            None,
+            saved.clone(),
+            json!({"not_modified": true}),
+            &paths,
+            &config,
+            || true,
+            || async { panic!("a missing file must not restart Xray") },
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!(missing, "Файл подписки отсутствует; повторите обновление");
         // Manual edits are allowed; a 304 must not revert or block them.
         let manual_content = r#"{"outbounds":[{"tag":"manual","protocol":"freedom"}]}"#;
         fs::write(&paths.config, manual_content).await.unwrap();
