@@ -1103,10 +1103,16 @@ where
         false
     };
     let running = changed && apply_runtime && !order_only && is_running();
-    let journal = paths
-        .prepare(running)
-        .await
-        .map_err(|_| "Не удалось создать журнал обновления")?;
+    let journal = if changed {
+        Some(
+            paths
+                .prepare(running)
+                .await
+                .map_err(|_| "Не удалось создать журнал обновления")?,
+        )
+    } else {
+        None
+    };
     let mut runtime_attempted = false;
     let applied = async {
         if changed {
@@ -1143,19 +1149,23 @@ where
         )
         .await
         .map_err(|_| "Ошибка записи настроек")?;
-        paths.commit().await.map_err(|_| "Ошибка завершения обновления")?;
+        if journal.is_some() {
+            paths.commit().await.map_err(|_| "Ошибка завершения обновления")?;
+        }
         Ok::<(), &str>(())
     }
     .await;
     if let Err(error) = applied {
-        paths
-            .restore_files(&journal)
-            .await
-            .map_err(|_| "Ошибка восстановления предыдущей конфигурации")?;
-        if runtime_attempted {
-            restart().await.map_err(|_| "Ошибка восстановления Xray")?;
+        if let Some(journal) = &journal {
+            paths
+                .restore_files(journal)
+                .await
+                .map_err(|_| "Ошибка восстановления предыдущей конфигурации")?;
+            if runtime_attempted {
+                restart().await.map_err(|_| "Ошибка восстановления Xray")?;
+            }
+            paths.commit().await.map_err(|_| "Ошибка завершения восстановления")?;
         }
-        paths.commit().await.map_err(|_| "Ошибка завершения восстановления")?;
         return Err(error.into());
     }
     let revision = changed.then_some(SubscriptionFileRevision { previous, content });
@@ -2010,11 +2020,17 @@ mod tests {
         // Existing subscription files may be valid JSONC with comments and trailing commas.
         let commented_config = format!("// managed by XKeen\n{before_config}");
         fs::write(&paths.config, &commented_config).await.unwrap();
+        // An unchanged response must only write metadata, not prepare a journal.
+        let no_journal_paths = SubscriptionFiles {
+            config: paths.config.clone(),
+            metadata: paths.metadata.clone(),
+            journal: root.join("missing-journal-dir/fixture.journal"),
+        };
         let saved = apply_downloaded(
             None,
             saved,
             first,
-            &paths,
+            &no_journal_paths,
             &config,
             || true,
             || async { panic!("unchanged Outbounds must not restart Xray") },
