@@ -372,10 +372,6 @@ async fn edit(
             if saved.settings.interval_seconds != settings.interval_seconds {
                 saved.next_update = next_update(settings.interval_seconds);
             }
-            if saved.settings.interval_seconds == 0 && settings.interval_seconds > 0 {
-                let _writer = CONFIG_WRITER.lock().await;
-                ensure_subscription_api(&state).await?;
-            }
             saved.settings = settings;
             write_atomic(
                 &files(&id).metadata,
