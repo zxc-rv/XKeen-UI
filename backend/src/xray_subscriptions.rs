@@ -488,7 +488,10 @@ pub fn managed_routes() -> axum::Router<crate::types::AppState> {
     #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
     return crate::xray_managed_subscriptions::routes();
     #[cfg(not(any(target_arch = "aarch64", target_arch = "mips")))]
-    axum::Router::new()
+    axum::Router::new().route(
+        "/api/xray/subscriptions",
+        axum::routing::get(|| async { Json(json!({"success": false, "unsupported": true})) }),
+    )
 }
 
 #[cfg(test)]

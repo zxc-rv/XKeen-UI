@@ -626,13 +626,11 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     }
 
     let timer: number | undefined
-    void apiCall<{ success: boolean }>('GET', 'xray/subscriptions')
+    void apiCall<{ success: boolean; unsupported?: boolean }>('GET', 'xray/subscriptions')
       .then((result) => {
-        if (!disposed && !result.success) timer = window.setInterval(() => void refreshSubscriptions(), 60000)
+        if (!disposed && result.unsupported === true) timer = window.setInterval(() => void refreshSubscriptions(), 60000)
       })
-      .catch(() => {
-        if (!disposed) timer = window.setInterval(() => void refreshSubscriptions(), 60000)
-      })
+      .catch(() => {})
     return () => {
       disposed = true
       window.clearInterval(timer)
