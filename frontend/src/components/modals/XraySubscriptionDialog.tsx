@@ -182,7 +182,7 @@ export function XraySubscriptionDialog({
         'POST',
         'xray/subscriptions/fetch',
         { url: source.url, headers: source.headers },
-        { timeoutMs: 30000 }
+        { timeoutMs: 55000 }
       )
       setServerManaged(Boolean(result.managed) || Boolean(managedRecord))
       if (result.managed) setName((value) => value || result.profile_title || new URL(source.url).hostname)

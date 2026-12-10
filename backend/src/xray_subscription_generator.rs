@@ -83,9 +83,10 @@ fn run_batch(nodes: &[&str]) -> rquickjs::Result<Vec<String>> {
 
 pub async fn parse(body: String) -> Result<Vec<serde_json::Value>, &'static str> {
     static WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
-    let permit = WORKERS
-        .try_acquire()
-        .map_err(|_| "Генератор занят обработкой другой подписки")?;
+    let permit = tokio::time::timeout(Duration::from_secs(10), WORKERS.acquire())
+        .await
+        .map_err(|_| "Генератор занят обработкой другой подписки")?
+        .map_err(|_| "Генератор недоступен")?;
     let result = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         parse_inner(&body)
