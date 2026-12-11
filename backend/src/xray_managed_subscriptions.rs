@@ -912,28 +912,29 @@ fn runtime_outbound_diff<'a>(
     (removed, added)
 }
 
-async fn update_runtime_outbounds(previous: &[Value], current: &[Value], temporary: &Path) -> Result<(), String> {
-    let old = outbounds_by_tag(previous)?;
-    let new = outbounds_by_tag(current)?;
-    let (removed, added) = runtime_outbound_diff(previous, current, &old, &new);
-    // Outbound order does not affect subscription routing: rules reference tags,
-    // and Xray's API compares outbounds as a set. Ignore order-only changes
-    // instead of forcing a restart.
-    if removed.is_empty() && added.is_empty() {
-        return Ok(());
-    }
-    let mut expected = runtime_outbound_tags().await?;
-    if old.keys().any(|tag| !expected.contains(*tag))
-        || new.keys().any(|tag| !old.contains_key(tag) && expected.contains(*tag))
-    {
-        return Err("Outbounds работающего Xray отличаются от сохранённой конфигурации".into());
-    }
-    for tag in old.keys() {
-        expected.remove(*tag);
-    }
-    expected.extend(new.keys().map(|tag| (*tag).to_owned()));
-    let temporary_path = temporary.to_str().ok_or("Некорректный путь временного файла Xray")?;
-    let result = async {
+async fn update_runtime_outbounds(previous: &[Value], current: &[Value], temporary: &Path) -> Result<(), (String, bool)> {
+    let mut attempted = false;
+    let result: Result<(), String> = async {
+        let old = outbounds_by_tag(previous)?;
+        let new = outbounds_by_tag(current)?;
+        let (removed, added) = runtime_outbound_diff(previous, current, &old, &new);
+        // Outbound order does not affect subscription routing: rules reference tags,
+        // and Xray's API compares outbounds as a set. Ignore order-only changes
+        // instead of forcing a restart.
+        if removed.is_empty() && added.is_empty() {
+            return Ok(());
+        }
+        let mut expected = runtime_outbound_tags().await?;
+        if old.keys().any(|tag| !expected.contains(*tag))
+            || new.keys().any(|tag| !old.contains_key(tag) && expected.contains(*tag))
+        {
+            return Err("Outbounds работающего Xray отличаются от сохранённой конфигурации".into());
+        }
+        for tag in old.keys() {
+            expected.remove(*tag);
+        }
+        expected.extend(new.keys().map(|tag| (*tag).to_owned()));
+        let temporary_path = temporary.to_str().ok_or("Некорректный путь временного файла Xray")?;
         if !removed.is_empty() {
             // rmo accepts both files and tags, and tries to load each argument
             // as a file/URL first. Pass only our own JSON file.
@@ -941,12 +942,14 @@ async fn update_runtime_outbounds(previous: &[Value], current: &[Value], tempora
             write_atomic(temporary, &json!({"outbounds": nodes}).to_string())
                 .await
                 .map_err(|_| "Не удалось записать изменения Xray API")?;
+            attempted = true;
             subscription_api(&["rmo", temporary_path]).await?;
         }
         if !added.is_empty() {
             write_atomic(temporary, &json!({"outbounds": added}).to_string())
                 .await
                 .map_err(|_| "Не удалось записать изменения Xray API")?;
+            attempted = true;
             subscription_api(&["ado", temporary_path]).await?;
         }
         if runtime_outbound_tags().await? != expected {
@@ -958,7 +961,7 @@ async fn update_runtime_outbounds(previous: &[Value], current: &[Value], tempora
     if let Err(error) = remove_if_present(temporary).await {
         log("WARN", format!("Не удалось удалить временный файл Xray API: {error}"));
     }
-    result
+    result.map_err(|error| (error, attempted))
 }
 
 async fn download_saved(saved: &Saved, retry_seconds: &mut i64) -> Result<Value, String> {
@@ -1139,16 +1142,22 @@ where
                 .await
                 .map_err(|_| "Ошибка записи конфигурации")?;
             if running && is_running() {
-                runtime_attempted = true;
                 let temporary = paths.metadata.with_extension("api-update.json");
-                apply_runtime_change(
+                match apply_runtime_change(
                     use_api,
                     update_runtime_outbounds(&old_outbounds, &planned, &temporary),
                     &is_running,
                     &restart,
                 )
                 .await
-                .map_err(|_| "Ошибка применения конфигурации")?;
+                {
+                    Ok(attempted) => runtime_attempted = attempted,
+                    Err((error, attempted)) => {
+                        runtime_attempted = attempted;
+                        log("WARN", format!("Xray API: {error}"));
+                        return Err("Ошибка применения конфигурации");
+                    }
+                }
             }
         }
         saved.tags = tags;
@@ -1267,23 +1276,29 @@ fn hot_apply_keeps_primary(reserved: &BTreeSet<String>, has_primary: bool, previ
 // A failed or partial API mutation must be reconciled with the already
 // validated config on disk.
 async fn apply_runtime_change<F, R>(
-    use_api: bool, hot_apply: impl Future<Output = Result<(), String>>, is_running: impl Fn() -> bool, restart: F,
-) -> Result<(), String>
+    use_api: bool, hot_apply: impl Future<Output = Result<(), (String, bool)>>, is_running: impl Fn() -> bool, restart: F,
+) -> Result<bool, (String, bool)>
 where
     F: FnOnce() -> R,
     R: Future<Output = Result<(), String>>,
 {
     if use_api {
         match hot_apply.await {
-            Ok(()) => return Ok(()),
-            Err(error) => log("WARN", format!("Xray API: {error}; применение через перезапуск")),
+            Ok(()) => return Ok(true),
+            Err((error, false)) => {
+                if !is_running() {
+                    return Ok(false);
+                }
+                return Err((error, false));
+            }
+            Err((error, true)) => log("WARN", format!("Xray API: {error}; применение через перезапуск")),
         }
     }
     if !is_running() {
-        return Ok(());
+        return Ok(false);
     }
-    restart().await?;
-    Ok(())
+    restart().await.map_err(|error| (error, true))?;
+    Ok(true)
 }
 
 async fn delete_saved(paths: &SubscriptionFiles) -> Result<(), String> {
@@ -1602,7 +1617,7 @@ mod tests {
         let restarts = AtomicUsize::new(0);
         apply_runtime_change(
             true,
-            async { Err("simulated partial API failure".into()) },
+            async { Err(("simulated partial API failure".into(), true)) },
             || true,
             || async {
                 restarts.fetch_add(1, Ordering::SeqCst);
@@ -1615,12 +1630,24 @@ mod tests {
 
         apply_runtime_change(
             true,
-            async { Err("Xray stopped".into()) },
+            async { Err(("Xray stopped".into(), false)) },
             || false,
             || async { panic!("must not start an intentionally stopped Xray") },
         )
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn preflight_failure_does_not_restart_xray() {
+        let result = apply_runtime_change(
+            true,
+            async { Err(("preflight failed".into(), false)) },
+            || true,
+            || async { panic!("preflight must not restart Xray") },
+        )
+        .await;
+        assert_eq!(result, Err(("preflight failed".into(), false)));
     }
 
     #[tokio::test]
