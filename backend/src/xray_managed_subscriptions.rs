@@ -186,11 +186,8 @@ fn valid_id(id: &str) -> bool {
     uuid::Uuid::parse_str(id).is_ok_and(|value| value.simple().to_string() == id)
 }
 
-fn hash_config(content: &str) -> String {
-    let normalized = parse_xray_json(content)
-        .and_then(|document| serde_json::to_string(&document))
-        .unwrap_or_else(|_| content.to_owned());
-    format!("json-v1:{:x}", md5::compute(normalized))
+fn hash_config(document: &Value) -> String {
+    format!("json-v1:{:x}", md5::compute(document.to_string()))
 }
 
 async fn read_all() -> Result<Vec<Saved>, String> {
@@ -1052,14 +1049,18 @@ where
     let Value::Array(nodes) = response["nodes"].take() else {
         return Err("Подписка не содержит Outbounds".into());
     };
-    let (mut others, reserved, dependencies, has_primary_outbound) = other_configs(config_dir, &paths.config).await?;
+    let (mut others, reserved, mut dependencies, has_primary_outbound) = other_configs(config_dir, &paths.config).await?;
     if !has_primary_outbound {
         return Err("Добавьте основной Outbound перед созданием подписки".into());
     }
-    let old_outbounds = match previous.as_deref() {
-        Some(content) => parse_managed_outbounds(content)?,
-        None => Vec::new(),
+    let mut document = match previous.as_deref() {
+        Some(content) => parse_managed_config(content)?,
+        None => json!({"outbounds": []}),
     };
+    let Value::Array(old_outbounds) = document["outbounds"].take() else {
+        return Err("Не удалось разобрать Outbounds подписки".into());
+    };
+    dependencies.collect(&document);
     let old_services: BTreeSet<_> = old_outbounds
         .iter()
         .filter(|node| is_service_outbound(node))
@@ -1080,20 +1081,19 @@ where
         &saved.settings.fingerprint,
         &required_services,
     )?;
-    let content =
-        serde_json::to_string_pretty(&json!({"outbounds": planned})).map_err(|_| "Ошибка формирования конфигурации")?;
-    let changed = previous.is_none() || planned != old_outbounds;
-    // A provider-side reshuffle is a file-only change: write it, but do not
-    // touch the running core or the Xray API. Routing references tags, not order.
-    let order_only = changed && same_outbounds_ignoring_order(&old_outbounds, &planned);
+    // Provider-only reordering should not rewrite files or create history.
+    let changed = previous.is_none()
+        || (planned != old_outbounds && !same_outbounds_ignoring_order(&old_outbounds, &planned));
+    document["outbounds"] = if changed { json!(planned) } else { json!(old_outbounds) };
+    let content = changed
+        .then(|| serde_json::to_string_pretty(&document))
+        .transpose()
+        .map_err(|_| "Ошибка формирования конфигурации")?;
     let hot_apply_safe = changed
         && apply_runtime
-        && !order_only
         && config_dir == Path::new(XRAY_CONF_DIR)
         && hot_apply_keeps_primary(&reserved, has_primary_outbound, &old_outbounds);
-    // Order-only content is already validated: it is the same outbound set
-    // that is currently in use. Do not spawn an Xray test process for it.
-    if changed && !order_only {
+    if let Some(content) = &content {
         others.push(ConfigReq {
             file: paths.config.to_string_lossy().into_owned(),
             content: content.clone(),
@@ -1118,7 +1118,7 @@ where
         }
         false
     };
-    let running = changed && apply_runtime && !order_only && is_running();
+    let running = changed && apply_runtime && is_running();
     let journal = if changed {
         Some(
             paths
@@ -1131,8 +1131,8 @@ where
     };
     let mut runtime_attempted = false;
     let applied = async {
-        if changed {
-            write_atomic(&paths.config, &content)
+        if let Some(content) = &content {
+            write_atomic(&paths.config, content)
                 .await
                 .map_err(|_| "Ошибка записи конфигурации")?;
             if running && is_running() {
@@ -1152,7 +1152,7 @@ where
         // A preview is only for the initial apply. Future manual/scheduled refreshes
         // must fetch the provider instead of replaying cached preview content.
         saved.settings.preview_revision = None;
-        saved.config_hash = Some(hash_config(&content));
+        saved.config_hash = Some(hash_config(&document));
         saved.last_success = Some(now());
         saved.next_update = next_update(saved.settings.interval_seconds);
         saved.retry_attempts = 0;
@@ -1184,7 +1184,7 @@ where
         }
         return Err(error.into());
     }
-    let revision = changed.then_some(SubscriptionFileRevision { previous, content });
+    let revision = content.map(|content| SubscriptionFileRevision { previous, content });
     Ok(AppliedDownload { saved, revision })
 }
 
@@ -1353,7 +1353,7 @@ fn parse_xray_json(input: &str) -> serde_json::Result<Value> {
         } else if ch == '"' {
             in_string = !in_string;
             output.push(ch);
-        } else if !in_string && ch == '/' && chars.peek() == Some(&'/') {
+        } else if !in_string && (ch == '#' || (ch == '/' && chars.peek() == Some(&'/'))) {
             output.push(' ');
             for next in chars.by_ref() {
                 if next == '\n' {
@@ -1382,13 +1382,12 @@ fn parse_xray_json(input: &str) -> serde_json::Result<Value> {
     serde_json::from_str(&output)
 }
 
-fn parse_managed_outbounds(content: &str) -> Result<Vec<Value>, String> {
+fn parse_managed_config(content: &str) -> Result<Value, String> {
     let document = parse_xray_json(content).map_err(|_| "Не удалось разобрать Outbounds подписки")?;
-    document
-        .get("outbounds")
-        .and_then(Value::as_array)
-        .cloned()
-        .ok_or_else(|| "Не удалось разобрать Outbounds подписки".into())
+    if !document.get("outbounds").is_some_and(Value::is_array) {
+        return Err("Не удалось разобрать Outbounds подписки".into());
+    }
+    Ok(document)
 }
 
 #[cfg(test)]
@@ -1840,8 +1839,11 @@ mod tests {
             ]
         }"#;
         let reordered = r#"{"outbounds":[{"tag":"two","protocol":"blackhole"},{"tag":"one","protocol":"freedom"}]}"#;
-        assert_eq!(hash_config(compact), hash_config(formatted));
-        assert_ne!(hash_config(compact), hash_config(reordered));
+        let compact = parse_xray_json(compact).unwrap();
+        let formatted = parse_xray_json(formatted).unwrap();
+        let reordered = parse_xray_json(reordered).unwrap();
+        assert_eq!(hash_config(&compact), hash_config(&formatted));
+        assert_ne!(hash_config(&compact), hash_config(&reordered));
     }
 
     #[test]
@@ -2209,11 +2211,15 @@ mod tests {
     #[test]
     fn managed_outbounds_requires_a_valid_array_and_accepts_jsonc_comments() {
         assert_eq!(
-            parse_managed_outbounds("// XKeen subscription\n{\"outbounds\":[{\"tag\":\"node\"}]}").unwrap(),
-            vec![json!({"tag":"node"})]
+            parse_managed_config("// XKeen subscription\n{\"outbounds\":[{\"tag\":\"node\"}]}").unwrap()["outbounds"],
+            json!([{"tag":"node"}])
         );
-        assert!(parse_managed_outbounds("not json").is_err());
-        assert!(parse_managed_outbounds("{\"routing\":{}} ").is_err());
+        assert_eq!(
+            parse_managed_config("# Xray comment\n{\"outbounds\":[],\"routing\":{\"rules\":[]},\"tag\":\"#literal\"}").unwrap(),
+            json!({"outbounds":[],"routing":{"rules":[]},"tag":"#literal"})
+        );
+        assert!(parse_managed_config("not json").is_err());
+        assert!(parse_managed_config("{\"routing\":{}} ").is_err());
     }
 
     #[tokio::test]
