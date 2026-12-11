@@ -896,18 +896,19 @@ fn configured_subscription_api(files: &[ConfigReq]) -> Result<Option<bool>, Stri
     Ok(None)
 }
 
-async fn ensure_subscription_api(state: &AppState) -> Result<bool, String> {
+// Return (available in the existing runtime, newly created file).
+async fn ensure_subscription_api() -> Result<(bool, bool), String> {
     let dir = Path::new(XRAY_CONF_DIR);
     let path = dir.join("00_api.json");
     let mut files = crate::configs::read_xray_validation_files(dir, Path::new("")).await?;
     if let Some(configured) = configured_subscription_api(&files)? {
-        return Ok(configured);
+        return Ok((configured, false));
     }
     if fs::try_exists(&path)
         .await
         .map_err(|_| "Не удалось проверить файл Xray API")?
     {
-        return Ok(false);
+        return Ok((false, false));
     }
     let content =
         json!({"api":{"tag":"xkeen-subscriptions-api","listen":SUBSCRIPTION_API_LISTEN,"services":["HandlerService"]}})
@@ -920,12 +921,8 @@ async fn ensure_subscription_api(state: &AppState) -> Result<bool, String> {
     write_atomic(&path, &content)
         .await
         .map_err(|_| "Не удалось создать 00_api.json")?;
-    if let Err(error) = crate::settings::hide_config_file(state, path.to_string_lossy().as_ref()).await {
-        log("WARN", format!("Не удалось скрыть 00_api.json: {error}"));
-    }
-    // A newly written API file is not active until Xray reloads it. The caller
-    // will restart once, after the subscription config has also been written.
-    Ok(false)
+    // A newly written API file is not active until Xray reloads it.
+    Ok((false, true))
 }
 
 async fn runtime_outbound_tags() -> Result<BTreeSet<String>, String> {
@@ -1191,13 +1188,10 @@ where
     fs::create_dir_all(paths.metadata.parent().ok_or("Каталог подписок недоступен")?)
         .await
         .map_err(|_| "Ошибка создания каталога подписок")?;
-    let use_api = if hot_apply_safe {
-        match configured_subscription_api(&others)? {
-            Some(configured) => configured,
-            None => ensure_subscription_api(state.ok_or("Настройки панели недоступны")?).await?,
-        }
+    let configured_api = if hot_apply_safe {
+        configured_subscription_api(&others)?
     } else {
-        false
+        Some(false)
     };
     let journal = if changed || running {
         Some(
@@ -1210,7 +1204,16 @@ where
         None
     };
     let mut runtime_attempted = false;
+    let mut api_created = false;
     let applied = async {
+        let use_api = match configured_api {
+            Some(configured) => configured,
+            None => {
+                let (available, created) = ensure_subscription_api().await?;
+                api_created = created;
+                available
+            }
+        };
         if let Some(content) = &content {
             write_atomic(&paths.config, content)
                 .await
@@ -1229,7 +1232,7 @@ where
                 Err((error, attempted)) => {
                     runtime_attempted = attempted;
                     log("WARN", format!("Xray API: {error}"));
-                    return Err("Ошибка применения конфигурации");
+                    return Err("Ошибка применения конфигурации".into());
                 }
             }
         }
@@ -1254,10 +1257,15 @@ where
         if journal.is_some() {
             paths.commit().await.map_err(|_| "Ошибка завершения обновления")?;
         }
-        Ok::<(), &str>(())
+        Ok::<(), String>(())
     }
     .await;
     if let Err(error) = applied {
+        if api_created && !runtime_attempted
+            && let Err(cleanup) = remove_if_present(&config_dir.join("00_api.json")).await
+        {
+            log("WARN", format!("Не удалось удалить неприменённый 00_api.json: {cleanup}"));
+        }
         if let Some(journal) = &journal {
             paths
                 .restore_files(journal)
@@ -1268,7 +1276,13 @@ where
             }
             paths.commit().await.map_err(|_| "Ошибка завершения восстановления")?;
         }
-        return Err(error.into());
+        return Err(error);
+    }
+    if api_created && let Some(state) = state {
+        let path = config_dir.join("00_api.json");
+        if let Err(error) = crate::settings::hide_config_file(state, path.to_string_lossy().as_ref()).await {
+            log("WARN", format!("Не удалось скрыть 00_api.json: {error}"));
+        }
     }
     let revision = content.map(|content| SubscriptionFileRevision { previous, content });
     Ok(AppliedDownload { saved, revision })
