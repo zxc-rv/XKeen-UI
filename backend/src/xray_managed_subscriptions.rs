@@ -2161,8 +2161,8 @@ mod tests {
                 exclude_regex: String::new(),
                 preview_revision: Some("initial-preview".into()),
             },
-            creation_preview_id: None,
-            creation_request_hash: None,
+            creation_preview_id: Some("initial-preview".into()),
+            creation_request_hash: Some("fixture-request".into()),
             pending_runtime_pid: None,
             tags: BTreeMap::new(),
             config_hash: None,
@@ -2174,17 +2174,18 @@ mod tests {
             usage: None,
             validators: Validators::default(),
         };
-        let first = json!({"nodes":[{"tag":"node","protocol":"socks","settings":{
-            "servers":[{"address":"127.0.0.1","port":1080}]
-        }}]});
+        let first = json!({"nodes":[
+            {"tag":"node","protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":1080}]}},
+            {"tag":"node-two","protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":1081}]}}
+        ]});
         let saved = apply_downloaded(
             None,
             saved,
             first.clone(),
             &paths,
             &config,
-            || false,
-            || async { panic!("stopped Xray must stay stopped") },
+            || true,
+            || async { panic!("file-only creation must not restart Xray") },
         )
         .await
         .unwrap();
@@ -2192,9 +2193,30 @@ mod tests {
         assert_eq!(saved.hwid, "fixed");
         assert!(saved.settings.preview_revision.is_none());
         assert!(saved.next_update > now());
+        assert_eq!(saved.pending_runtime_pid, Some(1));
+        let blocked = apply_downloaded(
+            None, saved.clone(), json!({"not_modified":true}), &paths, &config,
+            || true, || async { panic!("304 must not hide a pending apply") },
+        ).await.err().unwrap();
+        assert_eq!(blocked, "Необходимо загрузить Outbounds для применения подписки");
+        let pending_restarts = AtomicUsize::new(0);
+        let saved = apply_downloaded(
+            None, saved, first.clone(), &paths, &config, || true,
+            || async {
+                pending_restarts.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            },
+        ).await.unwrap();
+        assert_eq!(pending_restarts.load(Ordering::SeqCst), 1);
+        assert!(saved.pending_runtime_pid.is_none());
+        assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), before_config);
 
-        // Existing subscription files may be valid JSONC with comments and trailing commas.
-        let commented_config = format!("// managed by XKeen\n{before_config}");
+        // A provider shuffle must preserve both source formatting and unrelated fields.
+        let mut manual_document = parse_managed_config(&before_config).unwrap();
+        manual_document["log"] = json!({"loglevel":"warning"});
+        let commented_config = format!("// managed by XKeen\n{manual_document}");
+        let mut reordered = first.clone();
+        reordered["nodes"].as_array_mut().unwrap().reverse();
         fs::write(&paths.config, &commented_config).await.unwrap();
         // An unchanged response must only write metadata, not prepare a journal.
         let no_journal_paths = SubscriptionFiles {
@@ -2205,7 +2227,7 @@ mod tests {
         let saved = apply_downloaded(
             None,
             saved,
-            first,
+            reordered,
             &no_journal_paths,
             &config,
             || true,
@@ -2223,7 +2245,7 @@ mod tests {
         let failure = apply_downloaded(
             None,
             saved,
-            next,
+            next.clone(),
             &paths,
             &config,
             || true,
@@ -2348,6 +2370,15 @@ mod tests {
         );
         assert!(paths.read_journal().await.unwrap().is_some());
         paths.commit().await.unwrap();
+
+        let saved: Saved = serde_json::from_str(&metadata_after_manual).unwrap();
+        apply_downloaded(
+            None, saved, next, &paths, &config,
+            || false, || async { panic!("stopped Xray must stay stopped") },
+        ).await.unwrap();
+        let updated = parse_managed_config(&fs::read_to_string(&paths.config).await.unwrap()).unwrap();
+        assert_eq!(updated["log"], json!({"loglevel":"warning"}));
+
         for path in [
             &paths.config,
             &paths.metadata,

@@ -114,6 +114,9 @@ mod tests {
             metadata: dir.join("metadata.json"),
             journal: dir.join("journal.json"),
         };
+        let large = "old".repeat(128 * 1024);
+        write_atomic(&files.config, &large).await.unwrap();
+        assert_eq!(fs::read_to_string(&files.config).await.unwrap(), large);
         write_atomic(&files.config, "old").await.unwrap();
         files.prepare(true, read_optional(&files.config).await.unwrap()).await.unwrap();
         assert!(files.prepare(false, None).await.is_err());
