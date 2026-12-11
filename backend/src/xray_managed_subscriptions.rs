@@ -224,7 +224,7 @@ async fn read_saved(id: &str) -> Result<Saved, String> {
     if !valid_id(id) {
         return Err("Подписка не найдена".into());
     }
-    let content = fs::read_to_string(files(id).metadata)
+    let content = fs::read_to_string(Path::new(STORE).join(format!("{id}.json")))
         .await
         .map_err(|_| "Подписка не найдена")?;
     let mut saved: Saved = serde_json::from_str(&content).map_err(|_| "Некорректные данные подписки")?;
@@ -371,10 +371,6 @@ async fn edit(
             settings.preview_revision = None;
             if saved.settings.interval_seconds != settings.interval_seconds {
                 saved.next_update = next_update(settings.interval_seconds);
-            }
-            if saved.settings.interval_seconds == 0 && settings.interval_seconds > 0 {
-                let _writer = CONFIG_WRITER.lock().await;
-                ensure_subscription_api(&state).await?;
             }
             saved.settings = settings;
             write_atomic(
@@ -957,20 +953,30 @@ async fn update_runtime_outbounds(previous: &[Value], current: &[Value], tempora
         Ok(())
     }
     .await;
-    remove_if_present(temporary)
-        .await
-        .map_err(|_| "Не удалось удалить временный файл Xray API")?;
+    if let Err(error) = remove_if_present(temporary).await {
+        log("WARN", format!("Не удалось удалить временный файл Xray API: {error}"));
+    }
     result
 }
 
 async fn download_saved(saved: &Saved, retry_seconds: &mut i64) -> Result<Value, String> {
     let headers = format!("{}\nx-hwid: {}", saved.settings.headers, saved.hwid);
+    // A cached 304 cannot rebuild a missing managed file.
+    let validators = if let Some(name) = saved.config_name.as_deref().filter(|name| valid_config_name(name))
+        && fs::try_exists(Path::new(XRAY_CONF_DIR).join(name))
+            .await
+            .map_err(|_| "Не удалось проверить файл подписки")?
+    {
+        saved.validators.clone()
+    } else {
+        Validators::default()
+    };
     fetch_with_validators(
         FetchSubscription {
             url: saved.settings.url.clone(),
             headers,
         },
-        saved.validators.clone(),
+        validators,
     )
     .await
     .map_err(|(_, Json(error))| {
@@ -1014,6 +1020,9 @@ where
         .await
         .map_err(|_| "Не удалось прочитать Outbounds подписки")?;
     if response["not_modified"] == true {
+        if previous.is_none() {
+            return Err("Файл подписки отсутствует; повторите обновление".into());
+        }
         saved.last_success = Some(now());
         saved.next_update = next_update(saved.settings.interval_seconds);
         saved.retry_attempts = 0;
@@ -1097,7 +1106,10 @@ where
         .await
         .map_err(|_| "Ошибка создания каталога подписок")?;
     let use_api = if hot_apply_safe {
-        ensure_subscription_api(state.ok_or("Настройки панели недоступны")?).await?
+        match configured_subscription_api(&others)? {
+            Some(configured) => configured,
+            None => ensure_subscription_api(state.ok_or("Настройки панели недоступны")?).await?,
+        }
     } else {
         if !apply_runtime {
             // Adding a subscription only provisions the API file. The new
@@ -1107,10 +1119,16 @@ where
         false
     };
     let running = changed && apply_runtime && !order_only && is_running();
-    let journal = paths
-        .prepare(running)
-        .await
-        .map_err(|_| "Не удалось создать журнал обновления")?;
+    let journal = if changed {
+        Some(
+            paths
+                .prepare(running)
+                .await
+                .map_err(|_| "Не удалось создать журнал обновления")?,
+        )
+    } else {
+        None
+    };
     let mut runtime_attempted = false;
     let applied = async {
         if changed {
@@ -1147,19 +1165,23 @@ where
         )
         .await
         .map_err(|_| "Ошибка записи настроек")?;
-        paths.commit().await.map_err(|_| "Ошибка завершения обновления")?;
+        if journal.is_some() {
+            paths.commit().await.map_err(|_| "Ошибка завершения обновления")?;
+        }
         Ok::<(), &str>(())
     }
     .await;
     if let Err(error) = applied {
-        paths
-            .restore_files(&journal)
-            .await
-            .map_err(|_| "Ошибка восстановления предыдущей конфигурации")?;
-        if runtime_attempted {
-            restart().await.map_err(|_| "Ошибка восстановления Xray")?;
+        if let Some(journal) = &journal {
+            paths
+                .restore_files(journal)
+                .await
+                .map_err(|_| "Ошибка восстановления предыдущей конфигурации")?;
+            if runtime_attempted {
+                restart().await.map_err(|_| "Ошибка восстановления Xray")?;
+            }
+            paths.commit().await.map_err(|_| "Ошибка завершения восстановления")?;
         }
-        paths.commit().await.map_err(|_| "Ошибка завершения восстановления")?;
         return Err(error.into());
     }
     let revision = changed.then_some(SubscriptionFileRevision { previous, content });
@@ -1192,7 +1214,12 @@ async fn other_configs(
     while let Some(entry) = cfg.next_entry().await.map_err(|_| "Ошибка чтения конфигурации Xray")?
     {
         let path = entry.path();
-        if path == excluded || !matches!(path.extension().and_then(|v| v.to_str()), Some("json" | "jsonc")) {
+        if path == excluded
+            || !path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("jsonc"))
+        {
             continue;
         }
         let content = fs::read_to_string(&path)
@@ -2014,11 +2041,17 @@ mod tests {
         // Existing subscription files may be valid JSONC with comments and trailing commas.
         let commented_config = format!("// managed by XKeen\n{before_config}");
         fs::write(&paths.config, &commented_config).await.unwrap();
+        // An unchanged response must only write metadata, not prepare a journal.
+        let no_journal_paths = SubscriptionFiles {
+            config: paths.config.clone(),
+            metadata: paths.metadata.clone(),
+            journal: root.join("missing-journal-dir/fixture.journal"),
+        };
         let saved = apply_downloaded(
             None,
             saved,
             first,
-            &paths,
+            &no_journal_paths,
             &config,
             || true,
             || async { panic!("unchanged Outbounds must not restart Xray") },
@@ -2108,6 +2141,21 @@ mod tests {
         );
         assert_eq!(serde_json::to_value(&saved.validators).unwrap()["etag"], "current-etag");
         assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), unchanged_content);
+        // A 304 cannot report success when the managed file disappeared.
+        fs::remove_file(&paths.config).await.unwrap();
+        let missing = apply_downloaded(
+            None,
+            saved.clone(),
+            json!({"not_modified": true}),
+            &paths,
+            &config,
+            || true,
+            || async { panic!("a missing file must not restart Xray") },
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!(missing, "Файл подписки отсутствует; повторите обновление");
         // Manual edits are allowed; a 304 must not revert or block them.
         let manual_content = r#"{"outbounds":[{"tag":"manual","protocol":"freedom"}]}"#;
         fs::write(&paths.config, manual_content).await.unwrap();
@@ -2194,7 +2242,7 @@ mod tests {
         .await
         .unwrap();
         fs::write(
-            root.join("04_subscription_2_tail.json"),
+            root.join("04_subscription_2_tail.JSON"),
             r#"{"outbounds":[{"tag":"subscription-two","protocol":"freedom","settings":{}}]}"#,
         )
         .await
