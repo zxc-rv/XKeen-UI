@@ -96,16 +96,19 @@ fn files_in(config_dir: &Path, store: &Path, id: &str) -> SubscriptionFiles {
                 .and_then(|record| record.config_name)
         })
         .filter(|name| valid_config_name(name));
+    paths_for_config(config_dir, store, id, name.as_deref())
+}
+
+fn paths_for_config(config_dir: &Path, store: &Path, id: &str, name: Option<&str>) -> SubscriptionFiles {
     SubscriptionFiles {
         // A subscription that has not been applied yet has no config file.
-        // Point at a path outside the config directory so it can never match
-        // a real Xray config.
-        config: match name {
+        // Point outside the config directory so it cannot match a real file.
+        config: match name.filter(|name| valid_config_name(name)) {
             Some(name) => config_dir.join(name),
             None => store.join(format!("{id}.config")),
         },
-        metadata,
-        journal,
+        metadata: store.join(format!("{id}.json")),
+        journal: store.join(format!("{id}.journal")),
     }
 }
 
@@ -114,6 +117,7 @@ pub(crate) fn owns_config(file: &Path) -> bool {
 }
 
 fn owned_configs(store: &Path, config_dir: &Path) -> BTreeSet<std::path::PathBuf> {
+    let mut seen = BTreeSet::new();
     std::fs::read_dir(store)
         .into_iter()
         .flatten()
@@ -122,7 +126,7 @@ fn owned_configs(store: &Path, config_dir: &Path) -> BTreeSet<std::path::PathBuf
         .filter(|path| matches!(path.extension().and_then(|v| v.to_str()), Some("json" | "journal")))
         .filter_map(|path| {
             let id = path.file_stem()?.to_str()?;
-            valid_id(id).then(|| files_in(config_dir, store, id).config)
+            (valid_id(id) && seen.insert(id.to_owned())).then(|| files_in(config_dir, store, id).config)
         })
         .collect()
 }
@@ -411,7 +415,9 @@ async fn remove_target(target: RemoveTarget<'_>) -> Result<(), String> {
             let mut owners = read_all()
                 .await?
                 .into_iter()
-                .filter(|record| files(&record.id).config.as_path() == file);
+                .filter(|record| record.config_name.as_deref().is_some_and(|name| {
+                    valid_config_name(name) && Path::new(XRAY_CONF_DIR).join(name) == file
+                }));
             let owner = owners.next().ok_or("Подписка для файла не найдена")?;
             if owners.next().is_some() {
                 return Err("У файла несколько владельцев подписок".into());
@@ -419,7 +425,7 @@ async fn remove_target(target: RemoveTarget<'_>) -> Result<(), String> {
             owner
         }
     };
-    let paths = files(&saved.id);
+    let paths = paths_for_config(Path::new(XRAY_CONF_DIR), Path::new(STORE), &saved.id, saved.config_name.as_deref());
     let config_path = paths.config.clone();
     delete_subscription_and_history(&config_path, delete_saved(&paths), |file| async move {
         config_history::remove_history(&file).await
@@ -462,7 +468,9 @@ async fn refresh(State(state): State<AppState>, RoutePath(id): RoutePath<String>
 }
 
 async fn refresh_inner(state: Option<&AppState>, id: &str) -> Json<Value> {
-    let _guard = UPDATE.lock().await;
+    let Ok(_guard) = tokio::time::timeout(Duration::from_secs(10), UPDATE.lock()).await else {
+        return reply(Err(SUBSCRIPTION_BUSY.into()));
+    };
     if let Err(error) = recover().await {
         return reply(Err(error));
     }
@@ -474,7 +482,11 @@ async fn refresh_inner(state: Option<&AppState>, id: &str) -> Json<Value> {
 async fn refresh_saved(state: Option<&AppState>, mut saved: Saved) -> Result<Value, String> {
     saved.settings.preview_revision = None;
     let mut retry_seconds = 300;
-    match update(state, saved.clone(), &mut retry_seconds).await {
+    let result = async {
+        validate_settings(&saved.settings)?;
+        update(state, saved.clone(), &mut retry_seconds).await
+    }.await;
+    match result {
         Ok(record) => Ok(json!(record)),
         Err(error) => {
             let metadata = Path::new(STORE).join(format!("{}.json", saved.id));
@@ -523,7 +535,12 @@ pub async fn scheduler(state: AppState) {
             if let Ok(current) = read_saved(&id).await
                 && is_due(&current, now())
             {
-                let _ = refresh_saved(Some(&state), current).await;
+                if refresh_saved(Some(&state), current).await.is_err()
+                    && !matches!(fs::try_exists(Path::new(STORE).join(format!("{id}.journal"))).await, Ok(false))
+                {
+                    // Do not update another subscription while recovery is pending.
+                    break;
+                }
             }
         }
     }
@@ -636,7 +653,6 @@ fn should_log_recovery_error(last_error: &mut Option<String>, current_error: &st
 }
 
 async fn update(state: Option<&AppState>, mut saved: Saved, retry_seconds: &mut i64) -> Result<Saved, String> {
-    validate_settings(&saved.settings)?;
     let response = if let Some(id) = &saved.settings.preview_revision {
         load_preview(
             id,
@@ -649,7 +665,7 @@ async fn update(state: Option<&AppState>, mut saved: Saved, retry_seconds: &mut 
     };
     let preview_id = saved.settings.preview_revision.clone();
     let writer = CONFIG_WRITER.lock().await;
-    let mut paths = files(&saved.id);
+    let mut paths = paths_for_config(Path::new(XRAY_CONF_DIR), Path::new(STORE), &saved.id, saved.config_name.as_deref());
     if saved.creation_preview_id.is_some() && saved.last_success.is_none() && saved.config_name.is_none() {
         let config_dir = Path::new(XRAY_CONF_DIR);
         let occupied = owned_configs(Path::new(STORE), config_dir);
@@ -830,9 +846,11 @@ async fn subscription_api(args: &[&str], input: Option<&str>) -> Result<String, 
         let mut child = command.spawn()?;
         if let Some(input) = input {
             let mut stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("Xray API stdin unavailable"))?;
-            let write = async {
+            let write = async move {
                 stdin.write_all(input.as_bytes()).await?;
-                stdin.shutdown().await
+                stdin.shutdown().await?;
+                drop(stdin);
+                Ok::<(), std::io::Error>(())
             };
             let (_, output) = tokio::try_join!(write, child.wait_with_output())?;
             Ok::<_, std::io::Error>(output)
