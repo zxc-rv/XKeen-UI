@@ -281,22 +281,69 @@ pub fn migrate_split_identities(
     if known_tags.is_empty() || installed.is_empty() {
         return Ok(());
     }
-    let incoming = subscription_identities(downloaded, &BTreeMap::new())?;
-    for old in installed {
-        let Some(base) = stable_identity(old) else { continue };
-        let prefix = format!("{base}:");
-        if !incoming.values().any(|id| id.starts_with(&prefix))
-            || known_tags.get(&base).map(String::as_str) != old["tag"].as_str()
+
+    // Allow an existing base identity to split, while keeping the identity
+    // scheme of groups that have already been split.
+    let mut matching_tags = known_tags.clone();
+    for old in installed.iter().filter(|node| !is_service_outbound(node)) {
+        if let Some(base) = stable_identity(old)
+            && matching_tags.get(&base).map(String::as_str) == old["tag"].as_str()
         {
+            matching_tags.remove(&base);
+        }
+    }
+    let incoming = subscription_identities(downloaded, &matching_tags)?;
+    for old in installed.iter().filter(|node| !is_service_outbound(node)) {
+        let Some(base) = stable_identity(old) else { continue };
+        let Some(tag) = old["tag"].as_str() else { continue };
+        let prefix = format!("{base}:");
+        let old_identity = if known_tags.get(&base).is_some_and(|value| value == tag) {
+            base.clone()
+        } else {
+            let Some((identity, _)) = known_tags
+                .range(prefix.clone()..)
+                .take_while(|(identity, _)| identity.starts_with(&prefix))
+                .find(|(_, value)| value.as_str() == tag)
+            else {
+                continue;
+            };
+            identity.clone()
+        };
+        if incoming.values().any(|identity| identity == &old_identity) {
             continue;
         }
-        let candidate = transport_identity(&base, old)?;
-        if !incoming.values().any(|id| id == &candidate) {
+
+        let available = |identity: &str| identity.starts_with(&prefix) && !known_tags.contains_key(identity);
+        // Prefer the provider's label within the same endpoint/auth group.
+        // For identical transports the saved identity may also encode that
+        // label, even when a collision changed the local outbound tag.
+        let by_name = incoming.iter().find(|(name, identity)| {
+            available(identity)
+                && (name.as_str() == tag
+                    || old_identity.ends_with(&format!(":tag:{:x}", md5::compute(name.as_bytes()))))
+        });
+        let candidate = if let Some((_, identity)) = by_name {
+            Some(identity)
+        } else {
+            let transport = transport_identity(&base, old)?;
+            let tagged_prefix = format!("{transport}:tag:");
+            let mut matching = incoming.values().filter(|identity| {
+                available(identity) && (identity.as_str() == transport || identity.starts_with(&tagged_prefix))
+            });
+            let first = matching.next();
+            if matching.next().is_some() {
+                return Err("Не удалось однозначно сопоставить ранее установленный узел с новым списком");
+            }
+            first
+        };
+        if let Some(candidate) = candidate {
+            let candidate = candidate.clone();
+            let tag = known_tags.remove(&old_identity).ok_or("Не найден прежний тег узла")?;
+            known_tags.insert(candidate, tag);
+        } else if old_identity == base && incoming.values().any(|identity| identity.starts_with(&prefix)) {
+            // No evidence links the previous unsplit node to a particular
+            // member of the new group. Do not silently reassign routing tags.
             return Err("Не удалось однозначно сопоставить ранее установленный узел с новым списком");
-        }
-        let tag = known_tags.remove(&base).ok_or("Не найден прежний тег узла")?;
-        if known_tags.insert(candidate.clone(), tag).is_some() {
-            return Err("Неоднозначное сопоставление прежнего тега узла");
         }
     }
     Ok(())
@@ -851,6 +898,87 @@ mod tests {
 
         assert_eq!(identities.len(), 2);
         assert_ne!(identities["node one"], identities["node two"]);
+    }
+
+    #[test]
+    fn migrates_split_group_when_provider_changes_transport() {
+        let old = json!({
+            "tag":"node",
+            "protocol":"vless",
+            "settings":{"vnext":[{"address":"edge.example","port":443,"users":[{"id":"uuid"}]}]},
+            "streamSettings":{"network":"tcp","security":"tls","tlsSettings":{"serverName":"old.example"}}
+        });
+        let mut updated = old.clone();
+        updated["streamSettings"]["network"] = "xhttp".into();
+        updated["streamSettings"]["tlsSettings"]["serverName"] = "new.example".into();
+        let mut duplicate = updated.clone();
+        duplicate["tag"] = "another".into();
+        let pair = vec![duplicate, updated];
+        let base = stable_identity(&old).unwrap();
+        let mut known = BTreeMap::from([(base, "node".to_owned())]);
+        migrate_split_identities(&pair, &[old], &mut known).unwrap();
+        let (nodes, tags) = reconcile(
+            pair,
+            &BTreeSet::new(),
+            None,
+            &known,
+            &BTreeSet::new(),
+            "inherit",
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert_eq!(nodes.len(), 2);
+        assert!(nodes.iter().any(|node| node["tag"] == "node" && node["streamSettings"]["network"] == "xhttp"));
+        assert_eq!(tags.len(), 2);
+    }
+
+    #[test]
+    fn preserves_installed_tag_when_split_transport_changes() {
+        let first = json!({
+            "tag":"node",
+            "protocol":"vless",
+            "settings":{"address":"edge.example","port":443,"id":"uuid"},
+            "streamSettings":{"network":"tcp","security":"tls","tlsSettings":{"serverName":"old.example"}}
+        });
+        let mut second = first.clone();
+        second["tag"] = "another".into();
+        second["streamSettings"]["network"] = "xhttp".into();
+        let (installed, mut known) = reconcile(
+            vec![first.clone(), second.clone()],
+            &BTreeSet::new(),
+            None,
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+            "inherit",
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        let mut updated = first;
+        updated["streamSettings"]["tlsSettings"]["serverName"] = "new.example".into();
+        let downloaded = vec![second, updated];
+        migrate_split_identities(&downloaded, &installed, &mut known).unwrap();
+        let incoming = subscription_identities(&downloaded, &known).unwrap();
+        assert_eq!(known.get(&incoming["node"]).map(String::as_str), Some("node"));
+        assert_eq!(known.get(&incoming["another"]).map(String::as_str), Some("another"));
+    }
+
+    #[test]
+    fn rejects_split_without_a_unique_name_or_transport_match() {
+        let old = json!({
+            "tag":"old",
+            "protocol":"vless",
+            "settings":{"address":"edge.example","port":443,"id":"uuid"},
+            "streamSettings":{"network":"tcp"}
+        });
+        let mut first = old.clone();
+        first["tag"] = "new-one".into();
+        first["streamSettings"]["network"] = "xhttp".into();
+        let mut second = first.clone();
+        second["tag"] = "new-two".into();
+        let mut known = BTreeMap::from([(stable_identity(&old).unwrap(), "old".to_owned())]);
+        let original = known.clone();
+        assert!(migrate_split_identities(&[first, second], &[old], &mut known).is_err());
+        assert_eq!(known, original);
     }
 
     #[test]
