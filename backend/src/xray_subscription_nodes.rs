@@ -228,19 +228,24 @@ pub fn subscription_identities(
         if group.len() > 1 && known_tags.contains_key(&base) {
             return Err("Появилось несколько узлов с прежним идентификатором; требуется повторный выбор");
         }
-        let mut transport_counts = BTreeMap::<String, usize>::new();
-        if group.len() > 1 || previously_split {
-            for (_, node) in &group {
-                *transport_counts.entry(transport_identity(&base, node)?).or_default() += 1;
-            }
+        let transports = if group.len() > 1 || previously_split {
+            group.iter().map(|(_, node)| transport_identity(&base, node)).collect::<Result<Vec<_>, _>>()?
+        } else {
+            Vec::new()
+        };
+        let mut transport_counts = BTreeMap::<&str, usize>::new();
+        for transport in &transports {
+            *transport_counts.entry(transport.as_str()).or_default() += 1;
         }
-        for (tag, node) in &group {
-            let identity = if group.len() > 1 || previously_split {
-                let transport = transport_identity(&base, node)?;
-                if transport_counts.get(&transport).copied().unwrap_or_default() > 1 {
-                    format!("{transport}:tag:{:x}", md5::compute(tag.as_bytes()))
+        for (index, (tag, _)) in group.iter().enumerate() {
+            let identity = if let Some(transport) = transports.get(index) {
+                let tagged = format!("{transport}:tag:{:x}", md5::compute(tag.as_bytes()));
+                if transport_counts.get(transport.as_str()).copied().unwrap_or_default() > 1
+                    || known_tags.contains_key(&tagged)
+                {
+                    tagged
                 } else {
-                    transport
+                    transport.clone()
                 }
             } else {
                 base.clone()
@@ -273,6 +278,9 @@ fn transport_identity(base: &str, node: &Value) -> Result<String, &'static str> 
 pub fn migrate_split_identities(
     downloaded: &[Value], installed: &[Value], known_tags: &mut BTreeMap<String, String>,
 ) -> Result<(), &'static str> {
+    if known_tags.is_empty() || installed.is_empty() {
+        return Ok(());
+    }
     let incoming = subscription_identities(downloaded, &BTreeMap::new())?;
     for old in installed {
         let Some(base) = stable_identity(old) else { continue };
@@ -446,6 +454,17 @@ pub fn reconcile(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn preserves_split_identity_when_identical_transport_group_shrinks() {
+        let a = json!({"tag":"a","protocol":"socks","settings":{"servers":[{"address":"example.test","port":1080}]}});
+        let mut b = a.clone();
+        b["tag"] = "b".into();
+        let initial = subscription_identities(&[a.clone(), b], &BTreeMap::new()).unwrap();
+        let known = initial.iter().map(|(tag, identity)| (identity.clone(), tag.clone())).collect();
+        let remaining = subscription_identities(&[a], &known).unwrap();
+        assert_eq!(remaining["a"], initial["a"]);
+    }
 
     #[test]
     fn fingerprint_preserves_inherited_and_overrides_xhttp_download() {
