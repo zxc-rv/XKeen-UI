@@ -38,6 +38,7 @@ pub async fn write_atomic(path: &Path, content: &str) -> io::Result<()> {
     remove_if_present(&temporary).await?;
     let mut file = options.open(&temporary).await?;
     file.write_all(content.as_bytes()).await?;
+    file.flush().await?;
     drop(file);
     fs::rename(&temporary, path).await
 }
