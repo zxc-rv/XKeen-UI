@@ -554,12 +554,14 @@ fn due_ids(records: Vec<Saved>, at: i64) -> impl Iterator<Item = String> {
 }
 
 async fn recover() -> Result<(), String> {
-    let _writer = CONFIG_WRITER.lock().await;
+    // UPDATE is held by the caller. No subscription operation can create a
+    // journal while we scan; take CONFIG_WRITER only when recovery is needed.
     let mut entries = match fs::read_dir(STORE).await {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(format!("Не удалось прочитать каталог транзакций: {error}")),
     };
+    let mut ids = Vec::new();
     while let Some(entry) = entries
         .next_entry()
         .await
@@ -573,7 +575,17 @@ async fn recover() -> Result<(), String> {
         if !valid_id(id) {
             continue;
         }
-        let paths = files(id);
+        ids.push(id.to_owned());
+    }
+    if ids.is_empty() {
+        return Ok(());
+    }
+
+    let _writer = CONFIG_WRITER.lock().await;
+    let mut restored = Vec::new();
+    let mut restart_needed = false;
+    for id in ids {
+        let paths = files(&id);
         if let Some(journal) = paths
             .read_journal()
             .await
@@ -583,20 +595,34 @@ async fn recover() -> Result<(), String> {
                 .restore_files(&journal)
                 .await
                 .map_err(|_| format!("Не удалось восстановить файлы подписки {id}"))?;
-            // A journal records the old state. An external XKeen stop can
-            // happen after it was written, without changing the journal.
-            if journal.was_running && !get_main_xray_pids().is_empty() {
-                restart_xray_verified()
-                    .await
-                    .map_err(|_| format!("Не удалось перезапустить Xray после восстановления подписки {id}"))?;
-            }
-            paths
-                .commit()
-                .await
-                .map_err(|_| format!("Не удалось завершить восстановление подписки {id}"))?;
+            restart_needed |= journal.was_running;
+            restored.push((id, paths, journal));
         }
     }
-    Ok(())
+    // A deliberate external stop must not be undone by recovery.
+    if restart_needed && !get_main_xray_pids().is_empty() {
+        restart_xray_verified()
+            .await
+            .map_err(|_| "Не удалось перезапустить Xray после восстановления подписок")?;
+    }
+    let mut cleanup_error = None;
+    for (id, paths, mut journal) in restored {
+        if let Err(error) = paths.commit().await {
+            // The runtime has already been reconciled. If possible, persist
+            // that fact so a cleanup failure cannot trigger another restart.
+            if journal.was_running {
+                journal.was_running = false;
+                if let Err(error) = write_atomic(
+                    &paths.journal,
+                    &serde_json::to_string(&journal).map_err(|_| "Ошибка сохранения журнала")?,
+                ).await {
+                    log("WARN", format!("Не удалось отметить восстановление подписки {id}: {error}"));
+                }
+            }
+            cleanup_error = Some(format!("Не удалось завершить восстановление подписки {id}: {error}"));
+        }
+    }
+    cleanup_error.map_or(Ok(()), Err)
 }
 
 fn should_log_recovery_error(last_error: &mut Option<String>, current_error: &str) -> bool {
