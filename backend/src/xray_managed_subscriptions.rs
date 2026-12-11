@@ -374,7 +374,7 @@ async fn edit(
             }
             saved.settings = settings;
             write_atomic(
-                &files(&id).metadata,
+                &Path::new(STORE).join(format!("{id}.json")),
                 &serde_json::to_string(&saved).map_err(|_| "Ошибка сохранения")?,
             )
             .await
@@ -465,17 +465,19 @@ async fn refresh_inner(state: Option<&AppState>, id: &str) -> Json<Value> {
     if let Err(error) = recover().await {
         return reply(Err(error));
     }
-    reply(refresh_saved(state, id).await)
+    reply(async {
+        refresh_saved(state, read_saved(id).await?).await
+    }.await)
 }
 
-async fn refresh_saved(state: Option<&AppState>, id: &str) -> Result<Value, String> {
-    let mut saved = read_saved(id).await?;
+async fn refresh_saved(state: Option<&AppState>, mut saved: Saved) -> Result<Value, String> {
     saved.settings.preview_revision = None;
     let mut retry_seconds = 300;
     match update(state, saved.clone(), &mut retry_seconds).await {
         Ok(record) => Ok(json!(record)),
         Err(error) => {
-            if matches!(files(id).read_journal().await, Ok(None)) {
+            let metadata = Path::new(STORE).join(format!("{}.json", saved.id));
+            if matches!(fs::try_exists(metadata.with_extension("journal")).await, Ok(false)) {
                 saved.error = Some(error.clone());
                 saved.retry_attempts = saved.retry_attempts.saturating_add(1);
                 saved.next_update = if saved.settings.interval_seconds == 0 {
@@ -484,7 +486,7 @@ async fn refresh_saved(state: Option<&AppState>, id: &str) -> Result<Value, Stri
                     now() + retry_delay(saved.retry_attempts, retry_seconds)
                 };
                 let _ = write_atomic(
-                    &files(id).metadata,
+                    &metadata,
                     &serde_json::to_string(&saved).map_err(|_| "Ошибка сохранения")?,
                 )
                 .await;
@@ -520,7 +522,7 @@ pub async fn scheduler(state: AppState) {
             if let Ok(current) = read_saved(&id).await
                 && is_due(&current, now())
             {
-                let _ = refresh_saved(Some(&state), &id).await;
+                let _ = refresh_saved(Some(&state), current).await;
             }
         }
     }
