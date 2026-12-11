@@ -82,21 +82,23 @@ fn valid_config_name(name: &str) -> bool {
 }
 
 fn files_in(config_dir: &Path, store: &Path, id: &str) -> SubscriptionFiles {
-    let metadata = store.join(format!("{id}.json"));
-    let journal = store.join(format!("{id}.journal"));
-    let name = std::fs::read_to_string(&journal)
+    let mut paths = paths_for_config(config_dir, store, id, None);
+    let name = std::fs::read_to_string(&paths.journal)
         .ok()
         .and_then(|data| serde_json::from_str::<crate::xray_subscription_transaction::Journal>(&data).ok())
         .and_then(|record| record.config_name)
         .or_else(|| {
-            std::fs::read_to_string(&metadata)
+            std::fs::read_to_string(&paths.metadata)
                 .ok()
                 .and_then(|data| serde_json::from_str::<Saved>(&data).ok())
                 .filter(|record| record.id == id)
                 .and_then(|record| record.config_name)
         })
         .filter(|name| valid_config_name(name));
-    paths_for_config(config_dir, store, id, name.as_deref())
+    if let Some(name) = name {
+        paths.config = config_dir.join(name);
+    }
+    paths
 }
 
 fn paths_for_config(config_dir: &Path, store: &Path, id: &str, name: Option<&str>) -> SubscriptionFiles {
@@ -416,7 +418,7 @@ async fn remove_target(target: RemoveTarget<'_>) -> Result<(), String> {
                 .await?
                 .into_iter()
                 .filter(|record| record.config_name.as_deref().is_some_and(|name| {
-                    valid_config_name(name) && Path::new(XRAY_CONF_DIR).join(name) == file
+                    valid_config_name(name) && Path::new(XRAY_CONF_DIR).join(name).as_path() == file
                 }));
             let owner = owners.next().ok_or("Подписка для файла не найдена")?;
             if owners.next().is_some() {
@@ -601,7 +603,6 @@ async fn recover() -> Result<(), String> {
 
     let _writer = CONFIG_WRITER.lock().await;
     let mut restored = Vec::new();
-    let mut restart_needed = false;
     for id in ids {
         let paths = files(&id);
         if let Some(journal) = paths
@@ -609,13 +610,16 @@ async fn recover() -> Result<(), String> {
             .await
             .map_err(|_| format!("Повреждён журнал транзакции подписки {id}"))?
         {
-            paths
-                .restore_files(&journal)
-                .await
-                .map_err(|_| format!("Не удалось восстановить файлы подписки {id}"))?;
-            restart_needed |= journal.was_running;
             restored.push((id, paths, journal));
         }
+    }
+    let mut restart_needed = false;
+    for (id, paths, journal) in &restored {
+        paths
+            .restore_files(journal)
+            .await
+            .map_err(|_| format!("Не удалось восстановить файлы подписки {id}"))?;
+        restart_needed |= journal.was_running;
     }
     // A deliberate external stop must not be undone by recovery.
     if restart_needed && !get_main_xray_pids().is_empty() {

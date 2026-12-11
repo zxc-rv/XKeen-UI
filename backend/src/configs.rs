@@ -373,29 +373,12 @@ pub(crate) async fn validate_core(files: &[ConfigReq]) -> Result<(), String> {
     // Серверы конфига готовим ДО запуска xray: тот читает конфиги сразу на старте,
     // причём файлы — последовательно, поэтому каждый сокет ждёт ровно один GET.
     let mut sockets = Vec::with_capacity(sorted.len());
-    let mut servers = Vec::with_capacity(sorted.len());
-    let mut setup_error = None;
+    // JoinSet also aborts all socket tasks if the validation future is dropped.
+    let mut servers = tokio::task::JoinSet::new();
     for item in sorted.iter() {
-        match bind_config_socket(&item.file).await {
-            Ok((listener, socket)) => {
-                servers.push(tokio::spawn(serve_config(
-                    listener,
-                    item.content.clone().into_bytes(),
-                    deadline,
-                )));
-                sockets.push(socket);
-            }
-            Err(error) => {
-                setup_error = Some(error);
-                break;
-            }
-        }
-    }
-    if let Some(error) = setup_error {
-        for server in servers {
-            server.abort();
-        }
-        return Err(error);
+        let (listener, socket) = bind_config_socket(&item.file).await?;
+        servers.spawn(serve_config(listener, item.content.clone().into_bytes(), deadline));
+        sockets.push(socket);
     }
 
     let mut cmd = tokio::process::Command::new("xray");
@@ -413,9 +396,7 @@ pub(crate) async fn validate_core(files: &[ConfigReq]) -> Result<(), String> {
     let output = tokio::time::timeout(VALIDATION_TIMEOUT, cmd.output()).await;
 
     // Release config sockets even if spawning Xray fails or validation times out.
-    for server in servers {
-        server.abort();
-    }
+    drop(servers);
     let output = output
         .map_err(|_| format!("Таймаут валидации конфига ({} с)", VALIDATION_TIMEOUT.as_secs()))?
         .map_err(|e| e.to_string())?;
