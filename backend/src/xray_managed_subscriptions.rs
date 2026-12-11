@@ -1762,7 +1762,7 @@ mod tests {
         fs::create_dir_all(&store).await.unwrap();
         let id = uuid::Uuid::new_v4().simple().to_string();
         let paths = files_in(&config, &store, &id);
-        paths.prepare(true).await.unwrap();
+        paths.prepare(true, read_optional(&paths.config).await.unwrap()).await.unwrap();
 
         record_manual_xray_stop_in(&config, &store).await.unwrap();
         assert!(!paths.read_journal().await.unwrap().unwrap().was_running);
