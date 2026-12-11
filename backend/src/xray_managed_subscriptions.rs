@@ -16,6 +16,7 @@ use std::future::Future;
 use std::path::Path;
 use std::time::Duration;
 use tokio::fs;
+use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
 
 const STORE: &str = "/opt/etc/xkeen/xray-subscriptions";
@@ -812,20 +813,36 @@ async fn restart_xray_verified() -> Result<(), String> {
 const SUBSCRIPTION_API_LISTEN: &str = "@xkeen-ui-subscriptions-api";
 const SUBSCRIPTION_API_SERVER: &str = "unix-abstract:xkeen-ui-subscriptions-api";
 
-async fn subscription_api(args: &[&str]) -> Result<String, String> {
-    let output = tokio::time::timeout(
-        std::time::Duration::from_secs(8),
-        tokio::process::Command::new("xray")
+async fn subscription_api(args: &[&str], input: Option<&str>) -> Result<String, String> {
+    use std::process::Stdio;
+
+    let output = tokio::time::timeout(Duration::from_secs(8), async {
+        let mut command = tokio::process::Command::new("xray");
+        command
             .arg("api")
             .arg(args[0])
             .arg(format!("--server={SUBSCRIPTION_API_SERVER}"))
             .args(&args[1..])
-            .kill_on_drop(true)
-            .output(),
-    )
+            .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        let mut child = command.spawn()?;
+        if let Some(input) = input {
+            let mut stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("Xray API stdin unavailable"))?;
+            let write = async {
+                stdin.write_all(input.as_bytes()).await?;
+                stdin.shutdown().await
+            };
+            let (_, output) = tokio::try_join!(write, child.wait_with_output())?;
+            Ok::<_, std::io::Error>(output)
+        } else {
+            child.wait_with_output().await
+        }
+    })
     .await
     .map_err(|_| "Истекло время ожидания Xray API")?
-    .map_err(|_| "Не удалось запустить клиент Xray API")?;
+    .map_err(|_| "Не удалось выполнить клиент Xray API")?;
     if !output.status.success() {
         return Err("Xray API отклонил изменение".into());
     }
@@ -885,7 +902,7 @@ async fn ensure_subscription_api(state: &AppState) -> Result<bool, String> {
 }
 
 async fn runtime_outbound_tags() -> Result<BTreeSet<String>, String> {
-    let output = subscription_api(&["lso"]).await?;
+    let output = subscription_api(&["lso"], None).await?;
     let document: Value = serde_json::from_str(&output).map_err(|_| "Некорректный ответ Xray API")?;
     document["outbounds"]
         .as_array()
@@ -937,7 +954,7 @@ fn runtime_outbound_diff<'a>(
 }
 
 async fn update_runtime_outbounds(
-    previous: &[Value], current: &[Value], temporary: &Path, pending: bool,
+    previous: &[Value], current: &[Value], pending: bool,
 ) -> Result<bool, (String, bool)> {
     let mut attempted = false;
     let result: Result<(), String> = async {
@@ -971,23 +988,16 @@ async fn update_runtime_outbounds(
             expected.remove(*tag);
         }
         expected.extend(new.keys().map(|tag| (*tag).to_owned()));
-        let temporary_path = temporary.to_str().ok_or("Некорректный путь временного файла Xray")?;
         if !removed.is_empty() {
-            // rmo accepts both files and tags, and tries to load each argument
-            // as a file/URL first. Pass only our own JSON file.
+            // Pass JSON over stdin rather than interpreting provider tags as
+            // CLI arguments (rmo also accepts paths and URLs).
             let nodes: Vec<_> = removed.iter().map(|tag| json!({"tag": tag})).collect();
-            write_atomic(temporary, &json!({"outbounds": nodes}).to_string())
-                .await
-                .map_err(|_| "Не удалось записать изменения Xray API")?;
             attempted = true;
-            subscription_api(&["rmo", temporary_path]).await?;
+            subscription_api(&["rmo", "stdin:"], Some(&json!({"outbounds": nodes}).to_string())).await?;
         }
         if !added.is_empty() {
-            write_atomic(temporary, &json!({"outbounds": added}).to_string())
-                .await
-                .map_err(|_| "Не удалось записать изменения Xray API")?;
             attempted = true;
-            subscription_api(&["ado", temporary_path]).await?;
+            subscription_api(&["ado", "stdin:"], Some(&json!({"outbounds": added}).to_string())).await?;
         }
         if runtime_outbound_tags().await? != expected {
             return Err("Xray API вернул неожиданный список Outbounds".into());
@@ -995,9 +1005,6 @@ async fn update_runtime_outbounds(
         Ok(())
     }
     .await;
-    if let Err(error) = remove_if_present(temporary).await {
-        log("WARN", format!("Не удалось удалить временный файл Xray API: {error}"));
-    }
     result.map(|()| attempted).map_err(|error| (error, attempted))
 }
 
@@ -1183,10 +1190,9 @@ where
                 .map_err(|_| "Ошибка записи конфигурации")?;
         }
         if running && is_running() {
-            let temporary = paths.metadata.with_extension("api-update.json");
             match apply_runtime_change(
                 use_api,
-                update_runtime_outbounds(&old_outbounds, &planned, &temporary, pending),
+                update_runtime_outbounds(&old_outbounds, &planned, pending),
                 &is_running,
                 &restart,
             )
@@ -1619,7 +1625,7 @@ mod tests {
     async fn reordered_outbounds_do_not_require_restart() {
         let previous = vec![json!({"tag":"z"}), json!({"tag":"a"})];
         let current = vec![json!({"tag":"a"}), json!({"tag":"z"})];
-        update_runtime_outbounds(&previous, &current, Path::new("/unused-order-change.json"), false)
+        update_runtime_outbounds(&previous, &current, false)
             .await
             .unwrap();
     }
