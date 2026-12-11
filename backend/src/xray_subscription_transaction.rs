@@ -52,8 +52,8 @@ pub(super) async fn remove_if_present(path: &Path) -> io::Result<()> {
 }
 
 impl SubscriptionFiles {
-    pub async fn prepare(&self, was_running: bool) -> io::Result<Journal> {
-        if read_optional(&self.journal).await?.is_some() {
+    pub async fn prepare(&self, was_running: bool, previous_config: Option<String>) -> io::Result<Journal> {
+        if fs::try_exists(&self.journal).await? {
             return Err(io::Error::other("Предыдущее обновление требует восстановления"));
         }
         let journal = Journal {
@@ -62,7 +62,7 @@ impl SubscriptionFiles {
                 .file_name()
                 .and_then(|name| name.to_str())
                 .map(str::to_owned),
-            previous_config: read_optional(&self.config).await?,
+            previous_config,
             previous_metadata: read_optional(&self.metadata).await?,
             was_running,
         };
@@ -115,7 +115,7 @@ mod tests {
             journal: dir.join("journal.json"),
         };
         write_atomic(&files.config, "old").await.unwrap();
-        files.prepare(true).await.unwrap();
+        files.prepare(true, read_optional(&files.config).await.unwrap()).await.unwrap();
         assert!(files.prepare(false).await.is_err());
         write_atomic(&files.config, "new").await.unwrap();
         write_atomic(&files.metadata, "metadata").await.unwrap();

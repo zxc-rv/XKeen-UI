@@ -1010,11 +1010,9 @@ where
     F: Fn() -> R,
     R: Future<Output = Result<(), String>>,
 {
-    if paths
-        .read_journal()
+    if fs::try_exists(&paths.journal)
         .await
         .map_err(|_| "Ошибка чтения журнала")?
-        .is_some()
     {
         return Err("Предыдущее обновление требует восстановления".into());
     }
@@ -1127,7 +1125,7 @@ where
     let journal = if changed {
         Some(
             paths
-                .prepare(running)
+                .prepare(running, previous.clone())
                 .await
                 .map_err(|_| "Не удалось создать журнал обновления")?,
         )
@@ -2198,7 +2196,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), manual_content);
         let metadata_after_manual = fs::read_to_string(&paths.metadata).await.unwrap();
         fs::write(&paths.config, &unchanged_content).await.unwrap();
-        paths.prepare(false).await.unwrap();
+        paths.prepare(false, read_optional(&paths.config).await.unwrap()).await.unwrap();
         let blocked = apply_downloaded(
             None,
             saved,
