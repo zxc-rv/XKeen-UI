@@ -494,9 +494,14 @@ async fn refresh_saved(state: Option<&AppState>, mut saved: Saved) -> Result<Val
             let metadata = Path::new(STORE).join(format!("{}.json", saved.id));
             if matches!(fs::try_exists(metadata.with_extension("journal")).await, Ok(false)) {
                 saved.error = Some(error.clone());
-                saved.retry_attempts = saved.retry_attempts.saturating_add(1);
+                let generator_busy = error == crate::xray_subscription_generator::GENERATOR_BUSY;
+                if !generator_busy {
+                    saved.retry_attempts = saved.retry_attempts.saturating_add(1);
+                }
                 saved.next_update = if saved.settings.interval_seconds == 0 {
                     0
+                } else if generator_busy {
+                    now() + 30
                 } else {
                     now() + retry_delay(saved.retry_attempts, retry_seconds)
                 };
@@ -1371,14 +1376,22 @@ where
 }
 
 async fn delete_saved(paths: &SubscriptionFiles) -> Result<(), String> {
-    // Deletion is a file-only operation and has nothing to roll back, so there
-    // is no reason to snapshot the config into a journal.
+    // Keep deletion file-only, but restore the config if deleting metadata
+    // fails. Otherwise the surviving subscription can recreate its file.
+    let previous = read_optional(&paths.config)
+        .await
+        .map_err(|_| "Не удалось прочитать Outbounds подписки")?;
     remove_if_present(&paths.config)
         .await
         .map_err(|_| "Не удалось удалить Outbounds подписки")?;
-    remove_if_present(&paths.metadata)
-        .await
-        .map_err(|_| "Не удалось удалить подписку")?;
+    if remove_if_present(&paths.metadata).await.is_err() {
+        if let Some(content) = previous {
+            write_atomic(&paths.config, &content)
+                .await
+                .map_err(|_| "Не удалось восстановить Outbounds подписки")?;
+        }
+        return Err("Не удалось удалить подписку".into());
+    }
     // A stale journal would make the next recover() restore the subscription.
     remove_if_present(&paths.journal)
         .await
@@ -1507,6 +1520,22 @@ mod tests {
             "04_subscription_tail.json"
         );
         let _ = fs::remove_dir_all(config_dir).await;
+    }
+
+    #[tokio::test]
+    async fn metadata_delete_failure_preserves_config() {
+        let root = std::env::temp_dir().join(format!("xkeen-delete-{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(&root).await.unwrap();
+        let paths = SubscriptionFiles {
+            config: root.join("04_subscription_tail.json"),
+            metadata: root.join("metadata.json"),
+            journal: root.join("metadata.journal"),
+        };
+        fs::write(&paths.config, "original").await.unwrap();
+        fs::create_dir(&paths.metadata).await.unwrap();
+        assert!(delete_saved(&paths).await.is_err());
+        assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), "original");
+        fs::remove_dir_all(&root).await.unwrap();
     }
 
     #[tokio::test]

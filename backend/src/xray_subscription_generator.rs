@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 const GENERATOR: &str = include_str!("../../frontend/src/lib/generator.js");
 const MAX_GENERATED_BYTES: usize = 1024 * 1024;
+pub(crate) const GENERATOR_BUSY: &str = "Генератор занят обработкой другой подписки";
 
 fn browser_url(input: String) -> String {
     let Ok(url) = reqwest::Url::parse(&input) else {
@@ -85,7 +86,7 @@ pub async fn parse(body: String) -> Result<Vec<serde_json::Value>, &'static str>
     static WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
     let permit = WORKERS
         .try_acquire()
-        .map_err(|_| "Генератор занят обработкой другой подписки")?;
+        .map_err(|_| GENERATOR_BUSY)?;
     let result = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         parse_inner(&body)
