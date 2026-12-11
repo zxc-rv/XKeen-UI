@@ -53,6 +53,8 @@ struct Saved {
     creation_preview_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     creation_request_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending_runtime_pid: Option<i32>,
     tags: BTreeMap<String, String>,
     config_hash: Option<String>,
     last_success: Option<i64>,
@@ -335,6 +337,7 @@ async fn add(State(state): State<AppState>, Json(mut settings): Json<Settings>) 
         settings,
         creation_preview_id: Some(preview_id),
         creation_request_hash: Some(request_hash),
+        pending_runtime_pid: None,
         tags: BTreeMap::new(),
         config_hash: None,
         last_success: None,
@@ -655,7 +658,7 @@ async fn update(state: Option<&AppState>, mut saved: Saved, retry_seconds: &mut 
         response,
         &paths,
         Path::new(XRAY_CONF_DIR),
-        || !get_main_xray_pids().is_empty(),
+        || get_main_xray_pids().into_iter().min(),
         restart_xray_verified,
     )
     .await;
@@ -847,17 +850,12 @@ async fn ensure_subscription_api(state: &AppState) -> Result<bool, String> {
     write_atomic(&path, &content)
         .await
         .map_err(|_| "Не удалось создать 00_api.json")?;
-    if !get_main_xray_pids().is_empty() && restart_xray_verified().await.is_err() {
-        remove_if_present(&path)
-            .await
-            .map_err(|_| "Не удалось откатить 00_api.json")?;
-        restart_xray_verified().await?;
-        return Err("Не удалось запустить Xray API".into());
-    }
     if let Err(error) = crate::settings::hide_config_file(state, path.to_string_lossy().as_ref()).await {
         log("WARN", format!("Не удалось скрыть 00_api.json: {error}"));
     }
-    Ok(true)
+    // A newly written API file is not active until Xray reloads it. The caller
+    // will restart once, after the subscription config has also been written.
+    Ok(false)
 }
 
 async fn runtime_outbound_tags() -> Result<BTreeSet<String>, String> {
@@ -912,23 +910,36 @@ fn runtime_outbound_diff<'a>(
     (removed, added)
 }
 
-async fn update_runtime_outbounds(previous: &[Value], current: &[Value], temporary: &Path) -> Result<(), (String, bool)> {
+async fn update_runtime_outbounds(
+    previous: &[Value], current: &[Value], temporary: &Path, pending: bool,
+) -> Result<bool, (String, bool)> {
     let mut attempted = false;
     let result: Result<(), String> = async {
         let old = outbounds_by_tag(previous)?;
         let new = outbounds_by_tag(current)?;
-        let (removed, added) = runtime_outbound_diff(previous, current, &old, &new);
+        let (mut removed, mut added) = runtime_outbound_diff(previous, current, &old, &new);
         // Outbound order does not affect subscription routing: rules reference tags,
         // and Xray's API compares outbounds as a set. Ignore order-only changes
         // instead of forcing a restart.
-        if removed.is_empty() && added.is_empty() {
+        if !pending && removed.is_empty() && added.is_empty() {
             return Ok(());
         }
         let mut expected = runtime_outbound_tags().await?;
-        if old.keys().any(|tag| !expected.contains(*tag))
-            || new.keys().any(|tag| !old.contains_key(tag) && expected.contains(*tag))
+        // A file-only creation (including files created by older releases) may
+        // have no handlers in the current core. Adding the whole set is safe
+        // only if none of its previous tags exist and no new tag collides.
+        let missing_all = !old.is_empty() && old.keys().all(|tag| !expected.contains(*tag));
+        if (!missing_all && old.keys().any(|tag| !expected.contains(*tag)))
+            || new.keys().any(|tag| (missing_all || !old.contains_key(tag)) && expected.contains(*tag))
         {
             return Err("Outbounds работающего Xray отличаются от сохранённой конфигурации".into());
+        }
+        if missing_all {
+            removed.clear();
+            added = current.iter().collect();
+        }
+        if removed.is_empty() && added.is_empty() {
+            return Ok(());
         }
         for tag in old.keys() {
             expected.remove(*tag);
@@ -961,13 +972,14 @@ async fn update_runtime_outbounds(previous: &[Value], current: &[Value], tempora
     if let Err(error) = remove_if_present(temporary).await {
         log("WARN", format!("Не удалось удалить временный файл Xray API: {error}"));
     }
-    result.map_err(|error| (error, attempted))
+    result.map(|()| attempted).map_err(|error| (error, attempted))
 }
 
 async fn download_saved(saved: &Saved, retry_seconds: &mut i64) -> Result<Value, String> {
     let headers = format!("{}\nx-hwid: {}", saved.settings.headers, saved.hwid);
     // A cached 304 cannot rebuild a missing managed file.
-    let validators = if let Some(name) = saved.config_name.as_deref().filter(|name| valid_config_name(name))
+    let validators = if saved.pending_runtime_pid.is_none()
+        && let Some(name) = saved.config_name.as_deref().filter(|name| valid_config_name(name))
         && fs::try_exists(Path::new(XRAY_CONF_DIR).join(name))
             .await
             .map_err(|_| "Не удалось проверить файл подписки")?
@@ -1004,7 +1016,7 @@ struct AppliedDownload {
 
 async fn apply_downloaded_with_revision<F, R>(
     state: Option<&AppState>, mut saved: Saved, mut response: Value, paths: &SubscriptionFiles, config_dir: &Path,
-    is_running: impl Fn() -> bool, restart: F,
+    running_pid: impl Fn() -> Option<i32>, restart: F,
 ) -> Result<AppliedDownload, String>
 where
     F: Fn() -> R,
@@ -1016,9 +1028,11 @@ where
     {
         return Err("Предыдущее обновление требует восстановления".into());
     }
-    // Initial creation only stores the file and provisions the API. Outbounds
-    // are installed into the running core on the next manual/scheduled update.
+    // Creation is file-only. A later refresh must install the file's nodes
+    // even if the provider has not changed them and the same core is running.
     let apply_runtime = saved.creation_preview_id.is_none() || saved.last_success.is_some();
+    let pending = saved.pending_runtime_pid.is_some_and(|pid| running_pid() == Some(pid));
+    let is_running = || running_pid().is_some();
     let previous = read_optional(&paths.config)
         .await
         .map_err(|_| "Не удалось прочитать Outbounds подписки")?;
@@ -1026,6 +1040,10 @@ where
         if previous.is_none() {
             return Err("Файл подписки отсутствует; повторите обновление".into());
         }
+        if pending {
+            return Err("Необходимо загрузить Outbounds для применения подписки".into());
+        }
+        saved.pending_runtime_pid = None;
         saved.last_success = Some(now());
         saved.next_update = next_update(saved.settings.interval_seconds);
         saved.retry_attempts = 0;
@@ -1095,14 +1113,16 @@ where
         .then(|| serde_json::to_string_pretty(&document))
         .transpose()
         .map_err(|_| "Ошибка формирования конфигурации")?;
-    let hot_apply_safe = changed
-        && apply_runtime
+    let runtime_pid = if !apply_runtime || changed || pending { running_pid() } else { None };
+    let running = apply_runtime && (changed || pending) && runtime_pid.is_some();
+    let hot_apply_safe = running
         && config_dir == Path::new(XRAY_CONF_DIR)
         && hot_apply_keeps_primary(&reserved, has_primary_outbound, &old_outbounds);
-    if let Some(content) = &content {
+    if changed || running {
+        let validation_content = content.as_ref().or(previous.as_ref()).ok_or("Файл подписки отсутствует")?;
         others.push(ConfigReq {
             file: paths.config.to_string_lossy().into_owned(),
-            content: content.clone(),
+            content: validation_content.clone(),
         });
         validate_core(&others)
             .await
@@ -1117,15 +1137,9 @@ where
             None => ensure_subscription_api(state.ok_or("Настройки панели недоступны")?).await?,
         }
     } else {
-        if !apply_runtime {
-            // Adding a subscription only provisions the API file. The new
-            // outbounds are applied on the next manual or scheduled update.
-            ensure_subscription_api(state.ok_or("Настройки панели недоступны")?).await?;
-        }
         false
     };
-    let running = changed && apply_runtime && is_running();
-    let journal = if changed {
+    let journal = if changed || running {
         Some(
             paths
                 .prepare(running, previous.clone())
@@ -1141,25 +1155,26 @@ where
             write_atomic(&paths.config, content)
                 .await
                 .map_err(|_| "Ошибка записи конфигурации")?;
-            if running && is_running() {
-                let temporary = paths.metadata.with_extension("api-update.json");
-                match apply_runtime_change(
-                    use_api,
-                    update_runtime_outbounds(&old_outbounds, &planned, &temporary),
-                    &is_running,
-                    &restart,
-                )
-                .await
-                {
-                    Ok(attempted) => runtime_attempted = attempted,
-                    Err((error, attempted)) => {
-                        runtime_attempted = attempted;
-                        log("WARN", format!("Xray API: {error}"));
-                        return Err("Ошибка применения конфигурации");
-                    }
+        }
+        if running && is_running() {
+            let temporary = paths.metadata.with_extension("api-update.json");
+            match apply_runtime_change(
+                use_api,
+                update_runtime_outbounds(&old_outbounds, &planned, &temporary, pending),
+                &is_running,
+                &restart,
+            )
+            .await
+            {
+                Ok(attempted) => runtime_attempted = attempted,
+                Err((error, attempted)) => {
+                    runtime_attempted = attempted;
+                    log("WARN", format!("Xray API: {error}"));
+                    return Err("Ошибка применения конфигурации");
                 }
             }
         }
+        saved.pending_runtime_pid = if apply_runtime { None } else { runtime_pid };
         saved.tags = tags;
         // A preview is only for the initial apply. Future manual/scheduled refreshes
         // must fetch the provider instead of replaying cached preview content.
@@ -1209,7 +1224,7 @@ where
     F: Fn() -> R,
     R: Future<Output = Result<(), String>>,
 {
-    apply_downloaded_with_revision(state, saved, response, paths, config_dir, is_running, restart)
+    apply_downloaded_with_revision(state, saved, response, paths, config_dir, || is_running().then_some(1), restart)
         .await
         .map(|applied| applied.saved)
 }
@@ -1276,7 +1291,7 @@ fn hot_apply_keeps_primary(reserved: &BTreeSet<String>, has_primary: bool, previ
 // A failed or partial API mutation must be reconciled with the already
 // validated config on disk.
 async fn apply_runtime_change<F, R>(
-    use_api: bool, hot_apply: impl Future<Output = Result<(), (String, bool)>>, is_running: impl Fn() -> bool, restart: F,
+    use_api: bool, hot_apply: impl Future<Output = Result<bool, (String, bool)>>, is_running: impl Fn() -> bool, restart: F,
 ) -> Result<bool, (String, bool)>
 where
     F: FnOnce() -> R,
@@ -1284,7 +1299,7 @@ where
 {
     if use_api {
         match hot_apply.await {
-            Ok(()) => return Ok(true),
+            Ok(attempted) => return Ok(attempted),
             Err((error, false)) => {
                 if !is_running() {
                     return Ok(false);
@@ -1578,7 +1593,7 @@ mod tests {
     async fn reordered_outbounds_do_not_require_restart() {
         let previous = vec![json!({"tag":"z"}), json!({"tag":"a"})];
         let current = vec![json!({"tag":"a"}), json!({"tag":"z"})];
-        update_runtime_outbounds(&previous, &current, Path::new("/unused-order-change.json"))
+        update_runtime_outbounds(&previous, &current, Path::new("/unused-order-change.json"), false)
             .await
             .unwrap();
     }
@@ -1607,7 +1622,7 @@ mod tests {
     async fn successful_hot_apply_never_restarts_and_failure_falls_back_once() {
         apply_runtime_change(
             true,
-            async { Ok(()) },
+            async { Ok(true) },
             || true,
             || async { panic!("successful API application must preserve the Xray process") },
         )
@@ -1739,6 +1754,7 @@ mod tests {
             settings: settings.clone(),
             creation_preview_id: Some("preview-1".into()),
             creation_request_hash: Some(request_hash.clone()),
+            pending_runtime_pid: None,
             tags: BTreeMap::new(),
             config_hash: None,
             last_success: None,
@@ -1859,6 +1875,7 @@ mod tests {
             },
             creation_preview_id: None,
             creation_request_hash: None,
+            pending_runtime_pid: None,
             tags: BTreeMap::new(),
             config_hash: Some("before".into()),
             last_success: None,
@@ -1938,6 +1955,7 @@ mod tests {
             },
             creation_preview_id: None,
             creation_request_hash: None,
+            pending_runtime_pid: None,
             tags: BTreeMap::new(),
             config_hash: None,
             last_success: None,
@@ -2000,6 +2018,7 @@ mod tests {
             },
             creation_preview_id: None,
             creation_request_hash: None,
+            pending_runtime_pid: None,
             tags: BTreeMap::new(),
             config_hash: None,
             last_success: None,
@@ -2061,6 +2080,7 @@ mod tests {
             },
             creation_preview_id: None,
             creation_request_hash: None,
+            pending_runtime_pid: None,
             tags: BTreeMap::new(),
             config_hash: None,
             last_success: None,
