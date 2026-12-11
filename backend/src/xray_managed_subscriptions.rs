@@ -807,10 +807,12 @@ async fn subscription_api(args: &[&str]) -> Result<String, String> {
 }
 
 fn configured_subscription_api(files: &[ConfigReq]) -> Result<Option<bool>, String> {
-    // Preserve user-provided API configuration, even when it lives in a different file.
-    for file in files {
+    // Xray's confdir merge uses the last non-null API in filename order.
+    let mut sorted: Vec<_> = files.iter().collect();
+    sorted.sort_by(|a, b| Path::new(&a.file).file_name().cmp(&Path::new(&b.file).file_name()));
+    for file in sorted.into_iter().rev() {
         let config = parse_xray_json(&file.content).map_err(|_| "Не удалось прочитать конфигурацию Xray API")?;
-        if let Some(api) = config.get("api") {
+        if let Some(api) = config.get("api").filter(|api| !api.is_null()) {
             return Ok(Some(
                 api["listen"].as_str() == Some(SUBSCRIPTION_API_LISTEN)
                     && api["services"]
@@ -866,11 +868,12 @@ async fn runtime_outbound_tags() -> Result<BTreeSet<String>, String> {
         .as_array()
         .ok_or_else(|| "Xray API не вернул Outbounds".to_owned())?
         .iter()
-        .map(|node| {
-            node["tag"]
-                .as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| "Xray API не вернул тег".to_owned())
+        .filter_map(|node| match node.get("tag") {
+            // Xray omits the empty tag of an untagged outbound.
+            None | Some(Value::Null) if node.is_object() => None,
+            Some(Value::String(tag)) if tag.is_empty() => None,
+            Some(Value::String(tag)) => Some(Ok(tag.clone())),
+            _ => Some(Err("Xray API вернул некорректный Outbound".to_owned())),
         })
         .collect()
 }
@@ -1515,6 +1518,26 @@ mod tests {
             configured_subscription_api(&[config(SUBSCRIPTION_API_LISTEN, "StatsService")]).unwrap(),
             Some(false),
         );
+    }
+
+    #[test]
+    fn subscription_api_uses_last_non_null_api_in_filename_order() {
+        let configs = [
+            ConfigReq {
+                file: "90_api.json".into(),
+                content: json!({"api":{"listen":"127.0.0.1:10085","services":["HandlerService"]}}).to_string(),
+            },
+            ConfigReq {
+                file: "00_api.json".into(),
+                content: json!({"api":{"listen":SUBSCRIPTION_API_LISTEN,"services":["HandlerService"]}}).to_string(),
+            },
+            ConfigReq {
+                file: "99_null.json".into(),
+                content: json!({"api":null}).to_string(),
+            },
+        ];
+        assert_eq!(configured_subscription_api(&configs).unwrap(), Some(false));
+        assert_eq!(configured_subscription_api(&configs[1..]).unwrap(), Some(true));
     }
 
     #[test]
