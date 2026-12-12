@@ -1347,6 +1347,7 @@ export function ConfigPanel({
           <TabsList
             variant="line"
             data-glass-host=""
+            data-glass-preserve-colors=""
             className={cn('relative isolate h-auto! gap-0 rounded-full bg-transparent p-0', navWidth)}
             onKeyDownCapture={() => setNavKeyboardFocus(true)}
             onPointerDownCapture={() => setNavKeyboardFocus(false)}
