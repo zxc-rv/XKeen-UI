@@ -240,8 +240,8 @@ export type ManagedSubscriptionSettings = {
   headers: Record<string, string>
   interval_seconds: number
   fingerprint: string
-  excludeTags?: string[]
-  excludeRegex?: string
+  exclude_tags?: string[]
+  exclude_regex?: string
 }
 
 export type ManagedSubscription = {
@@ -250,9 +250,9 @@ export type ManagedSubscription = {
   edit_revision: string
   config_hash?: string | null
   settings: ManagedSubscriptionSettings
-  last_success: number | null
+  success_ts: number | null
   next_update: number
-  lastError: string | null
+  last_error: string | null
   usage?: SubscriptionUsage
   tags: Record<string, string>
 }

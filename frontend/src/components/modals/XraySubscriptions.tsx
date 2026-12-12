@@ -241,8 +241,8 @@ export function XraySubscriptions({
           ?.filter(isSubscriptionProxy)
           .map(({ tag }) => String(tag)) ?? []
       )
-      const excludeTags = record.settings.excludeTags ?? []
-      const excludeRegex = parseSubscriptionFilter(record.settings.excludeRegex ?? '').regex
+      const excludeTags = record.settings.exclude_tags ?? []
+      const excludeRegex = parseSubscriptionFilter(record.settings.exclude_regex ?? '').regex
       const nodes = Object.entries(record.tags)
         .filter(([, tag]) => !excludeTags.includes(tag) && !excludeRegex?.test(tag))
         .map(([, tag]) => tag)
@@ -254,9 +254,9 @@ export function XraySubscriptions({
         nodes,
         json: managedConfig?.savedContent,
         usage: record.usage,
-        updated: record.last_success ? record.last_success * 1000 : undefined,
+        updated: record.success_ts ? record.success_ts * 1000 : undefined,
         nextUpdate: record.settings.interval_seconds > 0 ? record.next_update * 1000 : undefined,
-        lastError: record.lastError,
+        lastError: record.last_error,
         edit: () => setManagedEditing(record),
         refresh: () => void refreshManaged([record.id]),
         remove: () => setRemoving({ id: record.id }),

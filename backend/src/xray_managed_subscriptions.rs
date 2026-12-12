@@ -36,10 +36,10 @@ struct Settings {
     fingerprint: String,
     /// Outbound tags excluded from the subscription. New provider nodes are
     /// included by default on refresh.
-    #[serde(default, rename = "excludeTags")]
+    #[serde(default)]
     exclude_tags: BTreeSet<String>,
     /// Regex matched against provider outbound tags on every refresh.
-    #[serde(default, rename = "excludeRegex")]
+    #[serde(default)]
     exclude_regex: String,
     #[serde(default, skip_serializing)]
     preview_revision: Option<String>,
@@ -57,11 +57,10 @@ struct Saved {
     creation_request_hash: Option<String>,
     tags: BTreeMap<String, String>,
     config_hash: Option<String>,
-    last_success: Option<i64>,
+    success_ts: Option<i64>,
     next_update: i64,
     #[serde(default)]
     retry_attempts: u32,
-    #[serde(rename = "lastError")]
     last_error: Option<String>,
     usage: Option<Value>,
 }
@@ -335,7 +334,7 @@ async fn add(State(state): State<AppState>, Json(mut settings): Json<Settings>) 
         creation_request_hash: Some(request_hash),
         tags: BTreeMap::new(),
         config_hash: None,
-        last_success: None,
+        success_ts: None,
         next_update: 0,
         retry_attempts: 0,
         last_error: None,
@@ -456,9 +455,7 @@ async fn refresh_inner(state: Option<&AppState>, id: &str) -> Json<Value> {
     if let Err(error) = recover().await {
         return reply(Err(error));
     }
-    reply(async {
-        refresh_saved(state, read_saved(id).await?).await
-    }.await)
+    reply(async { refresh_saved(state, read_saved(id).await?).await }.await)
 }
 
 async fn refresh_saved(state: Option<&AppState>, mut saved: Saved) -> Result<Value, String> {
@@ -609,7 +606,7 @@ async fn update(state: Option<&AppState>, mut saved: Saved, retry_seconds: &mut 
     let preview_id = saved.settings.preview_revision.clone();
     let writer = CONFIG_WRITER.lock().await;
     let mut paths = files(&saved.id);
-    if saved.creation_preview_id.is_some() && saved.last_success.is_none() && saved.config_name.is_none() {
+    if saved.creation_preview_id.is_some() && saved.success_ts.is_none() && saved.config_name.is_none() {
         let config_dir = Path::new(XRAY_CONF_DIR);
         let occupied = owned_configs(Path::new(STORE), config_dir);
         let candidate = select_subscription_config_path(config_dir, &occupied, |candidate| async move {
@@ -1071,7 +1068,7 @@ where
     }
     // Initial creation only stores the file and provisions the API. Outbounds
     // are installed into the running core on the next manual/scheduled update.
-    let apply_runtime = saved.creation_preview_id.is_none() || saved.last_success.is_some();
+    let apply_runtime = saved.creation_preview_id.is_none() || saved.success_ts.is_some();
     let previous = read_optional(&paths.config)
         .await
         .map_err(|_| "Не удалось прочитать Outbounds подписки")?;
@@ -1178,7 +1175,7 @@ where
         // must fetch the provider instead of replaying cached preview content.
         saved.settings.preview_revision = None;
         saved.config_hash = Some(hash_config(&content));
-        saved.last_success = Some(now());
+        saved.success_ts = Some(now());
         saved.next_update = next_update(saved.settings.interval_seconds);
         saved.retry_attempts = 0;
         saved.last_error = None;
@@ -1752,7 +1749,7 @@ mod tests {
             creation_request_hash: Some(request_hash.clone()),
             tags: BTreeMap::new(),
             config_hash: None,
-            last_success: None,
+            success_ts: None,
             next_update: 0,
             retry_attempts: 0,
             last_error: None,
@@ -1797,7 +1794,10 @@ mod tests {
         fs::create_dir_all(&store).await.unwrap();
         let id = uuid::Uuid::new_v4().simple().to_string();
         let paths = files_in(&config, &store, &id);
-        paths.prepare(true, read_optional(&paths.config).await.unwrap()).await.unwrap();
+        paths
+            .prepare(true, read_optional(&paths.config).await.unwrap())
+            .await
+            .unwrap();
 
         record_manual_xray_stop_in(&config, &store).await.unwrap();
         assert!(!paths.read_journal().await.unwrap().unwrap().was_running);
@@ -1870,14 +1870,14 @@ mod tests {
             creation_request_hash: None,
             tags: BTreeMap::new(),
             config_hash: Some("before".into()),
-            last_success: None,
+            success_ts: None,
             next_update: 0,
             retry_attempts: 0,
             last_error: None,
             usage: None,
         };
         let opened_revision = edit_revision(&saved);
-        saved.last_success = Some(now());
+        saved.success_ts = Some(now());
         saved.next_update = next_update(saved.settings.interval_seconds);
         saved.usage = Some(json!({"download": 100}));
         assert_eq!(edit_revision(&saved), opened_revision);
@@ -1959,7 +1959,7 @@ mod tests {
             creation_request_hash: None,
             tags: BTreeMap::new(),
             config_hash: None,
-            last_success: None,
+            success_ts: None,
             next_update: 0,
             retry_attempts: 0,
             last_error: None,
@@ -1984,7 +1984,7 @@ mod tests {
             .expect("applied subscription");
         }
         let saved: Saved = serde_json::from_str(&fs::read_to_string(&paths.metadata).await.unwrap()).unwrap();
-        assert!(saved.last_success.is_some() && saved.next_update > now());
+        assert!(saved.success_ts.is_some() && saved.next_update > now());
         let installed: Value = serde_json::from_str(&fs::read_to_string(&paths.config).await.unwrap()).unwrap();
         assert_eq!(installed["outbounds"][0]["tag"], "fixture");
         assert_eq!(
@@ -2019,7 +2019,7 @@ mod tests {
             creation_request_hash: None,
             tags: BTreeMap::new(),
             config_hash: None,
-            last_success: None,
+            success_ts: None,
             next_update: deadline,
             retry_attempts: 0,
             last_error: None,
@@ -2078,7 +2078,7 @@ mod tests {
             creation_request_hash: None,
             tags: BTreeMap::new(),
             config_hash: None,
-            last_success: None,
+            success_ts: None,
             next_update: 0,
             retry_attempts: 0,
             last_error: None,

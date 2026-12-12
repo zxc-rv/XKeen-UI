@@ -120,7 +120,7 @@ export function XraySubscriptionDialog({
   const [excludedTags, setExcludedTags] = useState<Set<string>>(() => new Set())
   const [excludeRegex, setExcludeRegex] = useState(
     () =>
-      managedRecord?.settings.excludeRegex ??
+      managedRecord?.settings.exclude_regex ??
       readSubscriptions(XRAY_SUBSCRIPTION_PREFIX + (subscriptionFile ?? '')).find((entry) => entry.url === initialUrl.trim())
         ?.excludeRegex ??
       ''
@@ -233,7 +233,7 @@ export function XraySubscriptionDialog({
 
     const plan = planXraySubscription(parsed.nodes, outbounds, subscription?.nodes)
     const present = new Set(plan.nodes.filter(isSubscriptionProxy).map((node) => String(node.tag)))
-    const persisted = managedRecord?.settings.excludeTags ?? subscription?.excludeTags ?? []
+    const persisted = managedRecord?.settings.exclude_tags ?? subscription?.excludeTags ?? []
     setExcludedTags(new Set(persisted.filter((tag) => present.has(tag))))
     setSubscriptionPreview({ ...plan, skipped: parsed.skipped + plan.skipped, source: subscription })
   }
@@ -292,9 +292,9 @@ export function XraySubscriptionDialog({
     savedSettings && (name.trim() !== savedSettings.name.trim() || intervalSeconds !== (savedSettings.interval_seconds ?? 0))
   )
   const currentExcludeTags = [...excludedTags].filter((tag) => visibleNodes.some((node) => String(node.tag) === tag)).sort()
-  const savedExcludeTags = (savedSettings?.excludeTags ?? []).filter((tag) => visibleNodes.some((node) => String(node.tag) === tag)).sort()
+  const savedExcludeTags = (savedSettings?.exclude_tags ?? []).filter((tag) => visibleNodes.some((node) => String(node.tag) === tag)).sort()
   const exclusionsChanged = JSON.stringify(currentExcludeTags) !== JSON.stringify(savedExcludeTags)
-  const regexChanged = excludeRegex.trim() !== (savedSettings?.excludeRegex ?? '').trim()
+  const regexChanged = excludeRegex.trim() !== (savedSettings?.exclude_regex ?? '').trim()
   const normalizeHeaders = (headers: SubscriptionHeaders) =>
     Object.entries(headers)
       .filter(([name, value]) => name.trim() && value.trim())
@@ -362,8 +362,8 @@ export function XraySubscriptionDialog({
             edit_revision: managedRecord?.edit_revision,
             fingerprint,
             preview_revision: subscriptionPreview.source.previewRevision,
-            excludeTags: currentExcludeTags,
-            excludeRegex: excludeRegex.trim(),
+            exclude_tags: currentExcludeTags,
+            exclude_regex: excludeRegex.trim(),
           },
           { timeoutMs: 75000 }
         )
