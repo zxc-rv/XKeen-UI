@@ -404,6 +404,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
             blurEdge: lerp(2.2, 4, frost),
             frost,
           },
+          tune: { rim: 1.9, rimWidth: 1.2, fresnel: 4, reflection: 1.7, caustic: 1.6, mirror: 1.5 },
           cursorLight: true,
           // Local change (XKeen UI): no press light. On a tinted pill it read as the colour
           // flashing bright on release and then fading back to the tab colour.

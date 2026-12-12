@@ -1338,14 +1338,16 @@ export function ConfigPanel({
 
   // The ::before slightly extends the bar's touch surface: a tap that just misses the pill
   // would otherwise fall through to the panel behind and select its text on mobile.
+  const compactNav = panelNavItems.length <= 3
+  const navWidth = compactNav ? 'w-fit' : 'w-full'
   const mobilePanelNav = (
-    <div className="absolute inset-x-3 bottom-3 z-20 select-none [-webkit-touch-callout:none] before:absolute before:-inset-2 before:content-[''] md:hidden">
-      <div className="border-border/70 bg-card/75 relative rounded-full border p-1 shadow-lg backdrop-blur-md backdrop-saturate-150">
-        <Tabs value={currentPanel} onValueChange={(value) => changePanel(value as PanelTab)} className="w-full gap-0">
+    <div className="absolute inset-x-3 bottom-3 z-20 flex justify-center select-none [-webkit-touch-callout:none] before:absolute before:-inset-2 before:content-[''] md:hidden">
+      <div className={cn('border-border/70 bg-card/75 relative max-w-full rounded-full border p-1.5 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)] backdrop-blur-md backdrop-saturate-150', navWidth)}>
+        <Tabs value={currentPanel} onValueChange={(value) => changePanel(value as PanelTab)} className={cn('gap-0', navWidth)}>
           <TabsList
             variant="line"
             data-glass-host=""
-            className="relative isolate h-auto! w-full gap-0 rounded-full bg-transparent p-0"
+            className={cn('relative isolate h-auto! gap-0 rounded-full bg-transparent p-0', navWidth)}
             onKeyDownCapture={() => setNavKeyboardFocus(true)}
             onPointerDownCapture={() => setNavKeyboardFocus(false)}
           >
@@ -1370,7 +1372,8 @@ export function ConfigPanel({
                     panelPointerDownRef.current = null
                   }}
                   className={cn(
-                    'text-muted-foreground relative h-auto! min-w-0 flex-1 flex-col gap-0.5 rounded-full border-0! px-1 py-2 text-[10px] font-medium shadow-none! transition-none select-none [-webkit-touch-callout:none] after:hidden focus:outline-none! data-active:border-transparent! data-active:bg-transparent! data-[state=active]:border-transparent! data-[state=active]:bg-transparent!',
+                    'text-muted-foreground relative h-auto! min-w-0 flex-col gap-0.75 rounded-full border-0! py-1.5 text-[11px] font-medium shadow-none! transition-none select-none [-webkit-touch-callout:none] after:hidden focus:outline-none! data-active:border-transparent! data-active:bg-transparent! data-[state=active]:border-transparent! data-[state=active]:bg-transparent!',
+                    compactNav ? 'flex-none px-5' : 'flex-1 px-1',
                     navKeyboardFocus ? 'focus-visible:ring-ring focus-visible:ring-2' : 'focus:ring-0! focus-visible:ring-0!',
                     isStatus ? statusTabTone : 'data-active:text-blue-400! dark:data-active:text-blue-400!'
                   )}
@@ -1392,7 +1395,7 @@ export function ConfigPanel({
                     />
                   )}
                   <span className="relative z-20">
-                    <NavIcon className="size-4.5" stroke={isSelected ? 2.2 : 1.8} />
+                    <NavIcon className="size-5.5" stroke={isSelected ? 2.2 : 1.8} />
                     {isStatus && hasUpdate && (
                       <span className="absolute -top-0.5 -right-0.5 flex">
                         <span className="absolute inline-flex size-full animate-ping rounded-full bg-blue-400 opacity-75" />
