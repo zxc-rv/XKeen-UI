@@ -82,7 +82,7 @@ const GuiLog = lazyLoad(() => import('./xray/GuiLog'), 'GuiLog')
 const GuiOutbounds = lazyLoad(() => import('./xray/GuiOutbounds'), 'GuiOutbounds')
 const ConnectionsPanel = lazyLoad(() => import('./mihomo/Connections'), 'ConnectionsPanel')
 const SelectorsPanel = lazyLoad(() => import('./mihomo/Selectors'), 'SelectorsPanel')
-const GlassLens = lazyLoad(() => import('../liquid-glass/glass-lens'), 'GlassLens')
+const GlassLens = lazyLoad(() => import('../ui/liquid-glass/glass-lens'), 'GlassLens')
 import { DnsPanel } from './mihomo/DnsPanel'
 import { getMihomoSectionHeaderLine, getMihomoSections, type MihomoSectionKey } from './mihomo/sectionNavigation'
 import { DISPLAY_EVENT, readSelectorDisplay, SelectorDisplaySettings } from './mihomo/SelectorDisplaySettings'
@@ -1336,9 +1336,11 @@ export function ConfigPanel({
       ? 'text-amber-500! dark:text-amber-400! data-active:text-amber-400!'
       : 'text-red-500! dark:text-red-400! data-active:text-red-400!'
 
+  // The ::before slightly extends the bar's touch surface: a tap that just misses the pill
+  // would otherwise fall through to the panel behind and select its text on mobile.
   const mobilePanelNav = (
-    <div className="absolute inset-x-3 bottom-3 z-20 md:hidden">
-      <div className="border-border/70 bg-card/75 rounded-full border p-1 shadow-lg backdrop-blur-md backdrop-saturate-150">
+    <div className="absolute inset-x-3 bottom-3 z-20 select-none [-webkit-touch-callout:none] before:absolute before:-inset-2 before:content-[''] md:hidden">
+      <div className="border-border/70 bg-card/75 relative rounded-full border p-1 shadow-lg backdrop-blur-md backdrop-saturate-150">
         <Tabs value={currentPanel} onValueChange={(value) => changePanel(value as PanelTab)} className="w-full gap-0">
           <TabsList
             variant="line"
