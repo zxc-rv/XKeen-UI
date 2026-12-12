@@ -49,7 +49,6 @@ import {
   TEMPO_CSS,
   clamp,
   cohesionSoftness,
-  getGlassEngine,
   lerp,
   mixRgb,
   rgbCss,
@@ -62,7 +61,9 @@ import {
   type GlassView,
   type Rgb,
   type Spring,
+  getGlassEngine,
 } from './engine'
+import { useGlassEngine } from './use-glass-engine'
 
 export type GlassMaterial = 'clear' | 'tinted'
 export type GlassDroplet = 'none' | 'apart' | 'merged'
@@ -552,11 +553,11 @@ export function GlassLayer({
     pulseRef.current?.()
   }, [pulse])
 
+  const engine = useGlassEngine(disabled)
   useEffect(() => {
     const canvas = canvasRef.current
     const host = canvas?.parentElement
     const ctx = canvas?.getContext('2d')
-    const engine = disabled ? null : getGlassEngine()
     if (!canvas || !host || !ctx || !engine) return
 
     const clear = material === 'clear'
@@ -1296,7 +1297,7 @@ export function GlassLayer({
       nodRef.current = null
       unlit()
     }
-  }, [material, backdrop, live, roomX, roomY, fixedWidth, except, trigger, disabled, swell, pull])
+  }, [material, backdrop, live, roomX, roomY, fixedWidth, except, trigger, engine, swell, pull])
 
   return (
     <>
