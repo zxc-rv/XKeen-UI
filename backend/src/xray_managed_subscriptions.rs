@@ -105,8 +105,32 @@ fn files_in(config_dir: &Path, store: &Path, id: &str) -> SubscriptionFiles {
     }
 }
 
+fn config_owners(name: &str) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(STORE)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| matches!(path.extension().and_then(|value| value.to_str()), Some("json" | "journal")))
+        .filter(|path| {
+            std::fs::read_to_string(path)
+                .ok()
+                .and_then(|data| serde_json::from_str::<Value>(&data).ok())
+                .is_some_and(|value| value["config_name"] == name)
+        })
+        .collect()
+}
+
+fn subscription_config_name(file: &Path) -> Option<&str> {
+    file.parent()
+        .filter(|parent| *parent == Path::new(XRAY_CONF_DIR))
+        .and_then(|_| file.file_name()?.to_str())
+        .filter(|name| valid_config_name(name))
+}
+
 pub(crate) fn owns_config(file: &Path) -> bool {
-    owned_configs(Path::new(STORE), Path::new(XRAY_CONF_DIR)).contains(file)
+    subscription_config_name(file).is_some_and(|name| !config_owners(name).is_empty())
+        || owned_configs(Path::new(STORE), Path::new(XRAY_CONF_DIR)).contains(file)
 }
 
 fn owned_configs(store: &Path, config_dir: &Path) -> BTreeSet<std::path::PathBuf> {
@@ -394,26 +418,41 @@ async fn remove_target(target: RemoveTarget<'_>) -> Result<(), String> {
     };
     recover().await?;
     let _writer = CONFIG_WRITER.lock().await;
-    let saved = match target {
-        RemoveTarget::Id(id) => read_saved(id).await?,
-        RemoveTarget::Config(file) => {
-            let mut owners = read_all()
-                .await?
-                .into_iter()
-                .filter(|record| files(&record.id).config.as_path() == file);
-            let owner = owners.next().ok_or("Подписка для файла не найдена")?;
-            if owners.next().is_some() {
-                return Err("У файла несколько владельцев подписок".into());
-            }
-            owner
+    match target {
+        RemoveTarget::Id(id) => {
+            let paths = files(&read_saved(id).await?.id);
+            let config_path = paths.config.clone();
+            delete_subscription_and_history(&config_path, delete_saved(&paths), |file| async move {
+                config_history::remove_history(&file).await
+            })
+            .await
         }
-    };
-    let paths = files(&saved.id);
-    let config_path = paths.config.clone();
-    delete_subscription_and_history(&config_path, delete_saved(&paths), |file| async move {
-        config_history::remove_history(&file).await
-    })
-    .await
+        RemoveTarget::Config(file) => {
+            let owners = subscription_config_name(file)
+                .map(config_owners)
+                .filter(|owners| !owners.is_empty())
+                .ok_or("Подписка для файла не найдена")?;
+            delete_subscription_and_history(file, delete_config_owners(file, &owners), |file| async move {
+                config_history::remove_history(&file).await
+            })
+            .await
+        }
+    }
+}
+
+async fn delete_config_owners(file: &Path, owners: &[std::path::PathBuf]) -> Result<(), String> {
+    remove_if_present(file)
+        .await
+        .map_err(|_| "Не удалось удалить Outbounds подписки")?;
+    let stems: BTreeSet<_> = owners.iter().map(|path| path.with_extension("")).collect();
+    for stem in stems {
+        for extension in ["json", "journal"] {
+            remove_if_present(&stem.with_extension(extension))
+                .await
+                .map_err(|_| "Не удалось удалить подписку")?;
+        }
+    }
+    Ok(())
 }
 
 async fn delete_subscription_and_history<Fut, C, ClearFut>(
