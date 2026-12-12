@@ -2420,8 +2420,10 @@ async function createEngine(): Promise<GlassEngine | null> {
     let on = shown.get(v)
     if (!on) shown.set(v, (on = { sent: [], box: '' }))
     if (!m || m.width < 2 || m.height < 2) {
-      v.ctx.clearRect(0, 0, v.canvas.width, v.canvas.height)
-      on.sent.length = 0
+      if (on.sent.length) {
+        v.ctx.clearRect(0, 0, v.canvas.width, v.canvas.height)
+        on.sent.length = 0
+      }
       return
     }
     // The canvas's box is written only when it changes.
@@ -2438,8 +2440,8 @@ async function createEngine(): Promise<GlassEngine | null> {
     const devW = Math.max(2, Math.round(m.width * dpr))
     const devH = Math.max(2, Math.round(m.height * dpr))
     if (v.canvas.width !== devW || v.canvas.height !== devH) {
-      v.canvas.width = devW
-      v.canvas.height = devH
+      if (v.canvas.width !== devW) v.canvas.width = devW
+      if (v.canvas.height !== devH) v.canvas.height = devH
       on.sent.length = 0
     }
 
@@ -2712,7 +2714,8 @@ async function createEngine(): Promise<GlassEngine | null> {
     }
     // The same layers and the same uniforms as the frame on the canvas: nothing to draw.
     if (fresh && on.sent.length === sent.length && sent.every((value, i) => value === on.sent[i])) return
-    on.sent = sent.slice()
+    on.sent.length = sent.length
+    for (let i = 0; i < sent.length; i++) on.sent[i] = sent[i]
     // The shared GL canvas only grows; each view is drawn into its bottom-left corner.
     if (glCanvas.width < devW || glCanvas.height < devH) {
       glCanvas.width = Math.max(glCanvas.width, devW)
