@@ -40,7 +40,7 @@ webpki-roots = "1"
 rust-embed = { version = "8", features = ["axum"] }
 rustix = { version = "1.1", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 tar = "0.4.45"
 tokio = { version = "1", features = [
   "rt-multi-thread",

@@ -94,6 +94,21 @@ pub async fn parse(body: String) -> Result<Vec<serde_json::Value>, &'static str>
     result.map_err(|_| "Не удалось обработать подписку")?
 }
 
+const LEADING_NODE_KEYS: [&str; 4] = ["tag", "protocol", "settings", "streamSettings"];
+
+fn order_node_keys(node: &mut serde_json::Value) {
+    if let serde_json::Value::Object(object) = node {
+        let mut entries: Vec<_> = std::mem::take(object).into_iter().collect();
+        entries.sort_by_key(|(key, _)| {
+            LEADING_NODE_KEYS
+                .iter()
+                .position(|leading| *leading == key.as_str())
+                .unwrap_or(LEADING_NODE_KEYS.len())
+        });
+        object.extend(entries);
+    }
+}
+
 fn parse_inner(body: &str) -> Result<Vec<serde_json::Value>, &'static str> {
     use base64::engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
     use serde_json::Value;
@@ -210,6 +225,7 @@ fn parse_inner(body: &str) -> Result<Vec<serde_json::Value>, &'static str> {
     if is_json {
         for node in &mut nodes {
             crate::xray_subscription_nodes::migrate_vless_vnext(node)?;
+            order_node_keys(node);
         }
     }
     if nodes.is_empty()
