@@ -131,7 +131,8 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const activeCore = useCurrentCore()
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false)
   const mountSubscriptions = useLazyMount(subscriptionsOpen)
-  const [activePanel, setActivePanel] = useState<PanelTab>('selectors')
+  const [logVisible, setLogVisible] = useState(false)
+  const handlePanelChange = useCallback((panel: PanelTab) => setLogVisible(panel === 'log'), [])
   const editorRef = useRef<CodeMirrorRef | null>(null)
   const configActionsRef = useRef<{ switchTab: (index: number) => void; getActiveIndex: () => number }>({
     switchTab: () => {},
@@ -696,12 +697,12 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
               openModal('showUpdateModal')
             }}
             onLogout={logout}
-            className={activePanel === 'log' ? undefined : 'max-md:hidden'}
+            className={logVisible ? undefined : 'max-md:hidden'}
           />
           <ConfigPanel
             editorRef={editorRef}
             configActionsRef={configActionsRef}
-            onPanelChange={setActivePanel}
+            onPanelChange={handlePanelChange}
             onOpenImport={() => openModal('showImportModal')}
             onOpenXraySubscriptions={() => setSubscriptionsOpen(true)}
             onOpenImportAmnezia={() => openModal('showImportAmneziaModal')}
