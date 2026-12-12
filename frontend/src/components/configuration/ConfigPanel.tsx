@@ -81,8 +81,8 @@ const GuiRouting = lazyLoad(() => import('./xray/GuiRouting'), 'GuiRouting')
 const GuiLog = lazyLoad(() => import('./xray/GuiLog'), 'GuiLog')
 const GuiOutbounds = lazyLoad(() => import('./xray/GuiOutbounds'), 'GuiOutbounds')
 const loadConnections = () => import('./mihomo/Connections')
-const ConnectionsPanel = lazyLoad(loadConnections, 'ConnectionsPanel')
-const SelectorsPanel = lazyLoad(() => import('./mihomo/Selectors'), 'SelectorsPanel')
+const ConnectionsPanel = memo(lazyLoad(loadConnections, 'ConnectionsPanel'))
+const SelectorsPanel = memo(lazyLoad(() => import('./mihomo/Selectors'), 'SelectorsPanel'))
 const GlassLens = lazyLoad(() => import('../ui/liquid-glass/glass-lens'), 'GlassLens')
 import { DnsPanel } from './mihomo/DnsPanel'
 import { getMihomoSectionHeaderLine, getMihomoSections, type MihomoSectionKey } from './mihomo/sectionNavigation'
