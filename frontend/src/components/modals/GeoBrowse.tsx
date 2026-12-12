@@ -517,7 +517,7 @@ export function GeoBrowseModal() {
             <IconCopy data-icon="inline-start" />
             <span className="truncate">{ruleStr()}</span>
           </Button>
-          <span className="text-muted-foreground shrink-0 font-mono text-[11px] md:text-sm">{counter}</span>
+          <span className="text-muted-foreground shrink-0 font-mono text-[11px] md:text-xs">{counter}</span>
         </div>
         {entries.length === 0 ? (
           <Empty className="min-h-48 p-6">
