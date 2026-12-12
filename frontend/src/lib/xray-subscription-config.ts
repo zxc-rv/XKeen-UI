@@ -252,7 +252,7 @@ export type ManagedSubscription = {
   settings: ManagedSubscriptionSettings
   last_success: number | null
   next_update: number
-  error: string | null
+  lastError: string | null
   usage?: SubscriptionUsage
   tags: Record<string, string>
   hwid: string

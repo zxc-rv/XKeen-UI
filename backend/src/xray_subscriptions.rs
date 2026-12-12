@@ -3,7 +3,7 @@ use axum::http::StatusCode;
 use reqwest::cookie::Jar;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, LOCATION};
 use reqwest::{RequestBuilder, Url};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
 use std::collections::VecDeque;
@@ -54,17 +54,9 @@ fn public_address(ip: IpAddr) -> bool {
     }
 }
 
-#[derive(Clone, Default, Deserialize, Serialize)]
-pub(crate) struct Validators {
-    resource: String,
-    etag: Option<String>,
-    last_modified: Option<String>,
-}
-
 struct Downloaded {
-    content: Option<String>,
+    content: String,
     usage: serde_json::Map<String, Value>,
-    validators: Validators,
     profile_title: Option<String>,
 }
 
@@ -73,7 +65,7 @@ pub async fn fetch(Json(input): Json<FetchSubscription>) -> Result<Json<Value>, 
     let url = input.url.clone();
     #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
     let headers = input.headers.clone();
-    let response = fetch_with_validators(input, Validators::default()).await?;
+    let response = fetch_subscription(input).await?;
     #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
     let response = remember_preview(&url, &headers, response).await?;
     Ok(Json(response))
@@ -191,22 +183,16 @@ fn parse_request_headers(raw: &str) -> Result<HeaderMap, &'static str> {
     Ok(headers)
 }
 
-pub(crate) async fn fetch_with_validators(
-    input: FetchSubscription, validators: Validators,
-) -> Result<Value, FetchError> {
+pub(crate) async fn fetch_subscription(input: FetchSubscription) -> Result<Value, FetchError> {
     let url = Url::parse(&input.url).map_err(|_| error("Некорректный URL подписки"))?;
     let headers = parse_request_headers(&input.headers).map_err(error)?;
     let Downloaded {
         content,
         usage,
-        validators,
         profile_title,
-    } = tokio::time::timeout(Duration::from_secs(20), download(url, headers, validators))
+    } = tokio::time::timeout(Duration::from_secs(20), download(url, headers))
         .await
         .map_err(|_| error("Подписка не ответила вовремя"))??;
-    let Some(content) = content else {
-        return Ok(json!({ "not_modified": true, "usage": usage, "validators": validators }));
-    };
     #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
     {
         let nodes = crate::xray_subscription_generator::parse(content)
@@ -215,7 +201,7 @@ pub(crate) async fn fetch_with_validators(
         let identities =
             crate::xray_subscription_nodes::subscription_identities(&nodes, &Default::default()).map_err(error)?;
         Ok(
-            json!({ "nodes": nodes, "identities": identities, "usage": usage, "managed": true, "validators": validators, "profile_title": profile_title }),
+            json!({ "nodes": nodes, "identities": identities, "usage": usage, "managed": true, "profile_title": profile_title }),
         )
     }
     #[cfg(not(any(target_arch = "aarch64", target_arch = "mips")))]
@@ -246,8 +232,8 @@ fn add_origin_headers(request: RequestBuilder, initial: &Url, url: &Url, headers
     }
 }
 
-async fn download(url: Url, headers: HeaderMap, validators: Validators) -> Result<Downloaded, FetchError> {
-    download_with_client(url, headers, validators, async |host, port, cookies| {
+async fn download(url: Url, headers: HeaderMap) -> Result<Downloaded, FetchError> {
+    download_with_client(url, headers, async |host, port, cookies| {
         let addresses: Vec<_> = tokio::net::lookup_host((host, port))
             .await
             .map_err(|_| error(&format!("Не удалось разрешить домен {host}")))?
@@ -272,7 +258,7 @@ fn subscription_client(cookies: Arc<Jar>) -> reqwest::ClientBuilder {
 }
 
 async fn download_with_client(
-    mut url: Url, headers: HeaderMap, validators: Validators,
+    mut url: Url, headers: HeaderMap,
     mut client_for: impl AsyncFnMut(&str, u16, Arc<Jar>) -> Result<reqwest::Client, FetchError>,
 ) -> Result<Downloaded, FetchError> {
     let initial = url.clone();
@@ -286,47 +272,12 @@ async fn download_with_client(
             return Err(error("Нужен HTTPS URL без логина и пароля"));
         }
         let client = client_for(host, url.port_or_known_default().unwrap_or(443), cookies.clone()).await?;
-        let resource = format!("{:x}", md5::compute(url.as_str()));
-        let conditional =
-            resource == validators.resource && (validators.etag.is_some() || validators.last_modified.is_some());
         let request = || {
-            let mut request = client.get(url.clone()).header("accept-encoding", "gzip");
-            if conditional {
-                if let Some(etag) = &validators.etag {
-                    request = request.header("if-none-match", etag);
-                }
-                if let Some(last_modified) = &validators.last_modified {
-                    request = request.header("if-modified-since", last_modified);
-                }
-            }
+            let request = client.get(url.clone()).header("accept-encoding", "gzip");
             add_origin_headers(request, &initial, &url, &headers)
         };
         let request_error = |_| error(&format!("Не удалось загрузить подписку с {host}"));
         let mut response = request().send().await.map_err(request_error)?;
-        if response.status() == StatusCode::NOT_MODIFIED {
-            if !conditional {
-                return Err(error("Сервер вернул 304 без кеш-валидатора"));
-            }
-            let header = |key| {
-                response
-                    .headers()
-                    .get(key)
-                    .and_then(|value| value.to_str().ok())
-                    .filter(|value| value.len() <= 1024)
-                    .map(str::to_owned)
-            };
-            let validators = Validators {
-                resource,
-                etag: header("etag").or(validators.etag),
-                last_modified: header("last-modified").or(validators.last_modified),
-            };
-            return Ok(Downloaded {
-                content: None,
-                usage: subscription_usage(response.headers()),
-                validators,
-                profile_title: None,
-            });
-        }
         if response.status() == StatusCode::TOO_MANY_REQUESTS {
             let retry_after = retry_delay(response.headers());
             return Err((
@@ -383,11 +334,6 @@ async fn download_with_client(
                 .filter(|value| value.len() <= 1024)
                 .map(str::to_owned)
         };
-        let validators = Validators {
-            resource,
-            etag: header("etag"),
-            last_modified: header("last-modified"),
-        };
         let encoding = header("content-encoding");
         let is_gzip = content_encoding_is_gzip(encoding.as_deref())?;
         let mut bytes = Vec::new();
@@ -410,9 +356,8 @@ async fn download_with_client(
         };
         let content = String::from_utf8(content).map_err(|_| error("Подписка не в кодировке UTF-8"))?;
         return Ok(Downloaded {
-            content: Some(content),
+            content,
             usage,
-            validators,
             profile_title,
         });
     }
@@ -687,7 +632,7 @@ mod tests {
                 .unwrap();
         let fetched = tokio::time::timeout(
             Duration::from_secs(5),
-            download_with_client(url, headers, Validators::default(), async |host, _, cookies| {
+            download_with_client(url, headers, async |host, _, cookies| {
                 subscription_client(cookies)
                     .add_root_certificate(root.clone())
                     .resolve(host, address)
@@ -699,7 +644,7 @@ mod tests {
         .unwrap()
         .unwrap();
         server.await.unwrap();
-        assert_eq!(fetched.content.as_deref(), Some("ok"));
+        assert_eq!(fetched.content, "ok");
     }
 
     #[test]
@@ -746,48 +691,38 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "requires an external HTTPS test service"]
-    async fn conditional_get_and_same_origin_cookie_redirect() {
+    async fn same_origin_cookie_redirect_and_request_headers() {
         let origin = std::env::var("XKEEN_TEST_HTTP_ORIGIN").expect("HTTPS test origin");
-        let url = Url::parse(&format!("{origin}/etag/xkeen-fixture")).unwrap();
-        let first = download(url.clone(), HeaderMap::new(), Validators::default())
-            .await
-            .unwrap();
-        assert!(first.content.is_some());
-        assert!(first.validators.etag.is_some());
-        let again = download(url, HeaderMap::new(), first.validators).await.unwrap();
-        assert!(again.content.is_none());
         let url = Url::parse(&format!("{origin}/cookies/set?sample=xkeen-fixture")).unwrap();
-        let cookies = download(url, HeaderMap::new(), Validators::default()).await.unwrap();
-        let document: Value = serde_json::from_str(&cookies.content.unwrap()).unwrap();
+        let cookies = download(url, HeaderMap::new()).await.unwrap();
+        let document: Value = serde_json::from_str(&cookies.content).unwrap();
         assert_eq!(document["cookies"]["sample"], "xkeen-fixture");
 
         let mut headers = HeaderMap::new();
         headers.insert("x-xkeen-fixture", HeaderValue::from_static("custom-header"));
         headers.insert("cookie", HeaderValue::from_static("manual=fixture"));
         let url = Url::parse(&format!("{origin}/headers")).unwrap();
-        let echoed = download(url, headers, Validators::default()).await.unwrap();
-        let document: Value = serde_json::from_str(&echoed.content.unwrap()).unwrap();
+        let echoed = download(url, headers).await.unwrap();
+        let document: Value = serde_json::from_str(&echoed.content).unwrap();
         assert_eq!(document["headers"]["X-Xkeen-Fixture"], "custom-header");
         assert_eq!(document["headers"]["Cookie"], "manual=fixture");
 
         let url = Url::parse(&format!("{origin}/headers")).unwrap();
-        let default_ua = download(url.clone(), HeaderMap::new(), Validators::default())
-            .await
-            .unwrap();
-        let document: Value = serde_json::from_str(&default_ua.content.unwrap()).unwrap();
+        let default_ua = download(url.clone(), HeaderMap::new()).await.unwrap();
+        let document: Value = serde_json::from_str(&default_ua.content).unwrap();
         assert_eq!(document["headers"]["User-Agent"], "XKeen-UI");
 
         let mut headers = HeaderMap::new();
         headers.insert("user-agent", HeaderValue::from_static("fixture-agent/1.0"));
         headers.insert("x-hwid", HeaderValue::from_static("fixture-device"));
-        let overridden = download(url, headers, Validators::default()).await.unwrap();
-        let document: Value = serde_json::from_str(&overridden.content.unwrap()).unwrap();
+        let overridden = download(url, headers).await.unwrap();
+        let document: Value = serde_json::from_str(&overridden.content).unwrap();
         assert_eq!(document["headers"]["User-Agent"], "fixture-agent/1.0");
         assert_eq!(document["headers"]["X-Hwid"], "fixture-device");
 
         let url = Url::parse(&format!("{origin}/gzip")).unwrap();
-        let gzipped = download(url, HeaderMap::new(), Validators::default()).await.unwrap();
-        let document: Value = serde_json::from_str(&gzipped.content.unwrap()).unwrap();
+        let gzipped = download(url, HeaderMap::new()).await.unwrap();
+        let document: Value = serde_json::from_str(&gzipped.content).unwrap();
         assert!(document["gzipped"].as_bool().unwrap_or(false));
     }
 

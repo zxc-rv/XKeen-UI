@@ -5,7 +5,7 @@ use crate::logger::log;
 use crate::types::{AppState, XRAY_CONF_DIR};
 use crate::xray_subscription_nodes::{FINGERPRINTS, is_service_outbound, migrate_split_identities, reconcile};
 use crate::xray_subscription_transaction::{SubscriptionFiles, read_optional, remove_if_present, write_atomic};
-use crate::xray_subscriptions::{FetchSubscription, Validators, fetch_with_validators, load_preview, prune_previews};
+use crate::xray_subscriptions::{FetchSubscription, fetch_subscription, load_preview, prune_previews};
 use axum::extract::{Path as RoutePath, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -61,11 +61,10 @@ struct Saved {
     next_update: i64,
     #[serde(default)]
     retry_attempts: u32,
-    error: Option<String>,
+    #[serde(rename = "lastError")]
+    last_error: Option<String>,
     hwid: String,
     usage: Option<Value>,
-    #[serde(default)]
-    validators: Validators,
 }
 
 fn files(id: &str) -> SubscriptionFiles {
@@ -345,10 +344,9 @@ async fn add(State(state): State<AppState>, Json(mut settings): Json<Settings>) 
         last_success: None,
         next_update: 0,
         retry_attempts: 0,
-        error: None,
+        last_error: None,
         hwid,
         usage: None,
-        validators: Validators::default(),
     };
     reply(update(Some(&state), saved, &mut 300).await.map(|record| json!(record)))
 }
@@ -388,7 +386,6 @@ async fn edit(
         }
         saved.settings = settings;
         saved.hwid = hwid;
-        saved.validators = Validators::default();
         update(Some(&state), saved, &mut 300).await.map(|record| json!(record))
     }
     .await;
@@ -480,7 +477,7 @@ async fn refresh_saved(state: Option<&AppState>, mut saved: Saved) -> Result<Val
         Err(error) => {
             let metadata = Path::new(STORE).join(format!("{}.json", saved.id));
             if matches!(fs::try_exists(metadata.with_extension("journal")).await, Ok(false)) {
-                saved.error = Some(error.clone());
+                saved.last_error = Some(error.clone());
                 saved.retry_attempts = saved.retry_attempts.saturating_add(1);
                 saved.next_update = if saved.settings.interval_seconds == 0 {
                     0
@@ -1020,23 +1017,10 @@ async fn update_runtime_outbounds(previous: &[Value], current: &[Value]) -> Resu
 
 async fn download_saved(saved: &Saved, retry_seconds: &mut i64) -> Result<Value, String> {
     let headers = format!("{}\nx-hwid: {}", saved.settings.headers, saved.hwid);
-    // A cached 304 cannot rebuild a missing managed file.
-    let validators = if let Some(name) = saved.config_name.as_deref().filter(|name| valid_config_name(name))
-        && fs::try_exists(Path::new(XRAY_CONF_DIR).join(name))
-            .await
-            .map_err(|_| "Не удалось проверить файл подписки")?
-    {
-        saved.validators.clone()
-    } else {
-        Validators::default()
-    };
-    fetch_with_validators(
-        FetchSubscription {
-            url: saved.settings.url.clone(),
-            headers,
-        },
-        validators,
-    )
+    fetch_subscription(FetchSubscription {
+        url: saved.settings.url.clone(),
+        headers,
+    })
     .await
     .map_err(|(_, Json(error))| {
         if let Some(seconds) = error["retry_after"].as_i64() {
@@ -1076,36 +1060,6 @@ where
     let previous = read_optional(&paths.config)
         .await
         .map_err(|_| "Не удалось прочитать Outbounds подписки")?;
-    if response["not_modified"] == true {
-        if previous.is_none() {
-            return Err("Файл подписки отсутствует; повторите обновление".into());
-        }
-        saved.last_success = Some(now());
-        saved.next_update = next_update(saved.settings.interval_seconds);
-        saved.retry_attempts = 0;
-        saved.error = None;
-        if let Some(incoming) = response["usage"].as_object().filter(|usage| !usage.is_empty()) {
-            let mut merged = saved
-                .usage
-                .as_ref()
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
-            merged.extend(incoming.clone());
-            saved.usage = Some(Value::Object(merged));
-        }
-        if let Ok(validators) = serde_json::from_value(response["validators"].clone()) {
-            saved.validators = validators;
-        }
-        saved.settings.preview_revision = None;
-        write_atomic(
-            &paths.metadata,
-            &serde_json::to_string(&saved).map_err(|_| "Ошибка сохранения")?,
-        )
-        .await
-        .map_err(|_| "Ошибка записи настроек")?;
-        return Ok(AppliedDownload { saved, revision: None });
-    }
     let Value::Array(nodes) = response["nodes"].take() else {
         return Err("Подписка не содержит Outbounds".into());
     };
@@ -1212,9 +1166,8 @@ where
         saved.last_success = Some(now());
         saved.next_update = next_update(saved.settings.interval_seconds);
         saved.retry_attempts = 0;
-        saved.error = None;
+        saved.last_error = None;
         saved.usage = response.get("usage").cloned();
-        saved.validators = serde_json::from_value(response["validators"].clone()).unwrap_or_default();
         write_atomic(
             &paths.metadata,
             &serde_json::to_string(&saved).map_err(|_| "Ошибка сохранения")?,
@@ -1783,10 +1736,9 @@ mod tests {
             last_success: None,
             next_update: 0,
             retry_attempts: 0,
-            error: None,
+            last_error: None,
             hwid: "fixed".into(),
             usage: None,
-            validators: Validators::default(),
         };
         let records = [saved];
 
@@ -1903,10 +1855,9 @@ mod tests {
             last_success: None,
             next_update: 0,
             retry_attempts: 0,
-            error: None,
+            last_error: None,
             hwid: "fixed".into(),
             usage: None,
-            validators: Validators::default(),
         };
         let opened_revision = edit_revision(&saved);
         saved.last_success = Some(now());
@@ -1979,10 +1930,9 @@ mod tests {
             last_success: None,
             next_update: 0,
             retry_attempts: 0,
-            error: None,
+            last_error: None,
             hwid: "test-hwid".into(),
             usage: None,
-            validators: Validators::default(),
         };
         write_atomic(&paths.metadata, &serde_json::to_string(&saved).unwrap())
             .await
@@ -2041,10 +1991,9 @@ mod tests {
             last_success: None,
             next_update: deadline,
             retry_attempts: 0,
-            error: None,
+            last_error: None,
             hwid: "fixed".into(),
             usage: None,
-            validators: Validators::default(),
         };
         let attempted: Vec<_> = due_ids(
             vec![
@@ -2102,10 +2051,9 @@ mod tests {
             last_success: None,
             next_update: 0,
             retry_attempts: 0,
-            error: None,
+            last_error: None,
             hwid: "fixed".into(),
             usage: None,
-            validators: Validators::default(),
         };
         let first = json!({"nodes":[{"tag":"node","protocol":"socks","settings":{
             "servers":[{"address":"127.0.0.1","port":1080}]
@@ -2147,7 +2095,6 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), commented_config);
-        let unchanged_content = fs::read_to_string(&paths.config).await.unwrap();
         let before_metadata = fs::read_to_string(&paths.metadata).await.unwrap();
         let calls = AtomicUsize::new(0);
         let next = json!({"nodes":[{"tag":"node","protocol":"socks","settings":{
@@ -2173,114 +2120,9 @@ mod tests {
         .unwrap();
         assert_eq!(failure, "Ошибка применения конфигурации");
         assert_eq!(calls.load(Ordering::SeqCst), 2);
-        assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), unchanged_content);
+        assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), commented_config);
         assert_eq!(fs::read_to_string(&paths.metadata).await.unwrap(), before_metadata);
         assert!(paths.read_journal().await.unwrap().is_none());
-        let mut saved: Saved = serde_json::from_str(&before_metadata).unwrap();
-        saved.usage = Some(json!({"total": 900, "download": 100, "expire": 1800000000}));
-        saved.validators = serde_json::from_value(json!({
-            "resource": "previous-resource",
-            "etag": "previous-etag",
-            "last_modified": "previous-date"
-        }))
-        .unwrap();
-        let saved = apply_downloaded(
-            None,
-            saved,
-            json!({
-                "not_modified": true,
-                "usage": {"download": 200},
-                "validators": {
-                    "resource": "current-resource",
-                    "etag": "current-etag",
-                    "last_modified": "current-date"
-                }
-            }),
-            &paths,
-            &config,
-            || true,
-            || async { panic!("HTTP 304 must not restart Xray") },
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            saved.usage,
-            Some(json!({"total": 900, "download": 200, "expire": 1800000000}))
-        );
-        let validators = serde_json::to_value(&saved.validators).unwrap();
-        assert_eq!(validators["resource"], "current-resource");
-        assert_eq!(validators["etag"], "current-etag");
-        assert_eq!(validators["last_modified"], "current-date");
-        assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), unchanged_content);
-        let saved = apply_downloaded(
-            None,
-            saved,
-            json!({"not_modified": true}),
-            &paths,
-            &config,
-            || true,
-            || async { panic!("a 304 without usage must not restart Xray") },
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            saved.usage,
-            Some(json!({"total": 900, "download": 200, "expire": 1800000000}))
-        );
-        assert_eq!(serde_json::to_value(&saved.validators).unwrap()["etag"], "current-etag");
-        assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), unchanged_content);
-        // A 304 cannot report success when the managed file disappeared.
-        fs::remove_file(&paths.config).await.unwrap();
-        let missing = apply_downloaded(
-            None,
-            saved.clone(),
-            json!({"not_modified": true}),
-            &paths,
-            &config,
-            || true,
-            || async { panic!("a missing file must not restart Xray") },
-        )
-        .await
-        .err()
-        .unwrap();
-        assert_eq!(missing, "Файл подписки отсутствует; повторите обновление");
-        // Manual edits are allowed; a 304 must not revert or block them.
-        let manual_content = r#"{"outbounds":[{"tag":"manual","protocol":"freedom"}]}"#;
-        fs::write(&paths.config, manual_content).await.unwrap();
-        apply_downloaded(
-            None,
-            saved.clone(),
-            json!({"not_modified": true}),
-            &paths,
-            &config,
-            || true,
-            || async { panic!("manual edits must not restart Xray") },
-        )
-        .await
-        .unwrap();
-        assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), manual_content);
-        let metadata_after_manual = fs::read_to_string(&paths.metadata).await.unwrap();
-        fs::write(&paths.config, &unchanged_content).await.unwrap();
-        paths.prepare(false, read_optional(&paths.config).await.unwrap()).await.unwrap();
-        let blocked = apply_downloaded(
-            None,
-            saved,
-            json!({"not_modified": true}),
-            &paths,
-            &config,
-            || false,
-            || async { panic!("pending recovery must not restart Xray") },
-        )
-        .await
-        .err()
-        .unwrap();
-        assert_eq!(blocked, "Предыдущее обновление требует восстановления");
-        assert_eq!(
-            fs::read_to_string(&paths.metadata).await.unwrap(),
-            metadata_after_manual
-        );
-        assert!(paths.read_journal().await.unwrap().is_some());
-        paths.commit().await.unwrap();
         for path in [
             &paths.config,
             &paths.metadata,

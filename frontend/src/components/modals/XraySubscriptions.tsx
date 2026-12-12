@@ -256,7 +256,7 @@ export function XraySubscriptions({
         usage: record.usage,
         updated: record.last_success ? record.last_success * 1000 : undefined,
         nextUpdate: record.settings.interval_seconds > 0 ? record.next_update * 1000 : undefined,
-        error: record.error,
+        lastError: record.lastError,
         edit: () => setManagedEditing(record),
         refresh: () => void refreshManaged([record.id]),
         remove: () => setRemoving({ id: record.id }),
@@ -278,7 +278,7 @@ export function XraySubscriptions({
           subscription.intervalSeconds && subscription.intervalSeconds > 0 && subscription.refreshedAt
             ? subscription.refreshedAt + subscription.intervalSeconds * 1000
             : undefined,
-        error: null,
+        lastError: null,
         edit: () => setEditing(selection),
         refresh: () => setEditing(selection),
         remove: () => setRemoving(selection),
@@ -479,7 +479,7 @@ export function XraySubscriptions({
                               <RowStat label="Обновлено" value={dateLabel(row.updated)} />
                               <RowStat label="Следующее обновление" value={row.nextUpdate ? dateLabel(row.nextUpdate) : 'Выключено'} />
                             </dl>
-                            {row.error && <p className="text-destructive text-xs wrap-anywhere">{row.error}</p>}
+                            {row.lastError && <p className="text-destructive text-xs wrap-anywhere">{row.lastError}</p>}
                           </CardContent>
                         </Card>
                       </li>
