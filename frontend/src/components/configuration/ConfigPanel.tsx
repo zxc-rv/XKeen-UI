@@ -145,6 +145,7 @@ interface ConfigTabProps {
   config: Config
   currentCore: string
   isActive: boolean
+  isPanelVisible: boolean
   subscriptionId?: string
   showToast: (msg: string, type?: 'success' | 'error') => void
   onRefreshConfigs: () => Promise<Config[]>
@@ -164,6 +165,7 @@ function ConfigTab({
   config,
   currentCore,
   isActive,
+  isPanelVisible,
   subscriptionId,
   showToast,
   onRefreshConfigs,
@@ -209,13 +211,13 @@ function ConfigTab({
       aria-busy={deletingFile}
       className={cn('dark:data-[state=active]:bg-input-background! relative data-[state=active]:bg-white!', subscriptionId && 'pr-7')}
       onPointerEnter={(event) => {
-        if (event.pointerType === 'mouse' && isActive) {
+        if (event.pointerType === 'mouse' && isActive && isPanelVisible) {
           sectionHoverSessionRef.current = true
           keepSectionMenuOpen()
         }
       }}
       onPointerLeave={(event) => {
-        if (event.pointerType === 'mouse' && isActive) closeSectionMenuSoon()
+        if (event.pointerType === 'mouse' && isActive && isPanelVisible) closeSectionMenuSoon()
       }}
       onPointerDown={(event) => {
         touchStartedOnActiveConfigRef.current = event.pointerType !== 'mouse' && isActive
@@ -226,7 +228,7 @@ function ConfigTab({
         if (openFromSecondTouchTap && !contextMenuOpenRef.current) setSectionMenuOpen((open) => !open)
       }}
       onKeyDown={(event) => {
-        if (isActive && !contextMenuOpenRef.current && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+        if (isActive && isPanelVisible && !contextMenuOpenRef.current && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
           event.preventDefault()
           setSectionMenuOpen(true)
         }
@@ -247,6 +249,13 @@ function ConfigTab({
   )
 
   const closeSectionMenuSoon = () => {
+    if (!isPanelVisible) {
+      if (sectionMenuCloseTimerRef.current) clearTimeout(sectionMenuCloseTimerRef.current)
+      sectionMenuCloseTimerRef.current = null
+      sectionHoverSessionRef.current = false
+      setSectionMenuOpen(false)
+      return
+    }
     if (sectionMenuCloseTimerRef.current) clearTimeout(sectionMenuCloseTimerRef.current)
     sectionMenuCloseTimerRef.current = setTimeout(() => {
       sectionHoverSessionRef.current = false
@@ -254,6 +263,7 @@ function ConfigTab({
     }, 500)
   }
   const keepSectionMenuOpen = () => {
+    if (!isPanelVisible) return
     if (sectionMenuCloseTimerRef.current) clearTimeout(sectionMenuCloseTimerRef.current)
     sectionMenuCloseTimerRef.current = null
     setSectionMenuOpen(true)
@@ -264,11 +274,18 @@ function ConfigTab({
     },
     []
   )
+  useEffect(() => {
+    if (isPanelVisible) return
+    if (sectionMenuCloseTimerRef.current) clearTimeout(sectionMenuCloseTimerRef.current)
+    sectionMenuCloseTimerRef.current = null
+    sectionHoverSessionRef.current = false
+    setSectionMenuOpen(false)
+  }, [isPanelVisible])
 
   const sectionNavigation =
     availableSections.length > 0 ? (
       <DropdownMenu
-        open={sectionMenuOpen}
+        open={sectionMenuOpen && isPanelVisible}
         modal={false}
         onOpenChange={(open, details) => {
           if (
@@ -286,34 +303,36 @@ function ConfigTab({
         }}
       >
         {tabsTrigger}
-        <DropdownMenuContent
-          anchor={sectionTabRef}
-          align="start"
-          side="bottom"
-          sideOffset={5}
-          className="w-52 min-w-52"
-          onPointerEnter={(event) => {
-            if (event.pointerType === 'mouse') {
-              sectionHoverSessionRef.current = true
-              keepSectionMenuOpen()
-            }
-          }}
-          onPointerLeave={(event) => {
-            if (event.pointerType === 'mouse') closeSectionMenuSoon()
-          }}
-        >
-          {availableSections.map((section) => (
-            <DropdownMenuItem
-              key={section}
-              onSelect={() => {
-                setSectionMenuOpen(false)
-                onNavigateToSection(config.file, section)
-              }}
-            >
-              {section}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
+        {isPanelVisible && (
+          <DropdownMenuContent
+            anchor={sectionTabRef}
+            align="start"
+            side="bottom"
+            sideOffset={5}
+            className="w-52 min-w-52"
+            onPointerEnter={(event) => {
+              if (event.pointerType === 'mouse') {
+                sectionHoverSessionRef.current = true
+                keepSectionMenuOpen()
+              }
+            }}
+            onPointerLeave={(event) => {
+              if (event.pointerType === 'mouse') closeSectionMenuSoon()
+            }}
+          >
+            {availableSections.map((section) => (
+              <DropdownMenuItem
+                key={section}
+                onSelect={() => {
+                  setSectionMenuOpen(false)
+                  onNavigateToSection(config.file, section)
+                }}
+              >
+                {section}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        )}
       </DropdownMenu>
     ) : (
       <TooltipTrigger render={<span className="inline-flex">{tabsTrigger}</span>} />
@@ -1608,6 +1627,7 @@ export function ConfigPanel({
                             config={config}
                             currentCore={currentCore}
                             isActive={config.file === activeConfigFile}
+                            isPanelVisible={currentPanel === 'config'}
                             subscriptionId={subscriptionIdByFile[fileBaseName(config.file)]}
                             showToast={showToast}
                             onRefreshConfigs={refreshConfigsAndEditor}
@@ -1627,6 +1647,7 @@ export function ConfigPanel({
                             config={config}
                             currentCore={currentCore}
                             isActive={config.file === activeConfigFile}
+                            isPanelVisible={currentPanel === 'config'}
                             subscriptionId={subscriptionIdByFile[fileBaseName(config.file)]}
                             showToast={showToast}
                             onRefreshConfigs={refreshConfigsAndEditor}
