@@ -479,6 +479,9 @@ async function preloadIcons(urls: string[]) {
   }
 }
 
+const reuseUnchanged = <Value extends object>(previous: Value | undefined, next: Value): Value =>
+  previous && JSON.stringify(previous) === JSON.stringify(next) ? previous : next
+
 export async function fetchClashProxies(port: string, secret?: string | null, silent = false, unix?: string | null): Promise<void> {
   if (!silent) useProxiesStore.setState({ loading: true, error: false })
   try {
@@ -519,14 +522,20 @@ export async function fetchClashProxies(port: string, secret?: string | null, si
           if (iconCache.has(p.icon)) p.icon = iconCache.get(p.icon)
           else if (typeof p.icon === 'string' && !p.icon.startsWith('blob:')) urlsToFetch.add(p.icon)
         }
+        proxies[key] = reuseUnchanged(previousProxies[key], p)
       }
 
+      const previousProviders = useProxiesStore.getState().proxyProviders
+      const proxyKeys = Object.keys(proxies)
+      const hasChanges =
+        proxyKeys.length !== Object.keys(previousProxies).length || proxyKeys.some((key) => proxies[key] !== previousProxies[key])
+
       useProxiesStore.setState({
-        proxies,
+        ...(hasChanges && { proxies }),
         ...(providersData.providers && {
-          proxyProviders: Object.values(providersData.providers).filter((provider) =>
-            ALLOWED_PROXY_VEHICLE_TYPES.has(normalizeVehicleType(provider.vehicleType))
-          ),
+          proxyProviders: Object.values(providersData.providers)
+            .filter((provider) => ALLOWED_PROXY_VEHICLE_TYPES.has(normalizeVehicleType(provider.vehicleType)))
+            .map((provider) => reuseUnchanged(previousProviders.find((previous) => previous.name === provider.name), provider)),
           proxyProvidersLoaded: true,
         }),
         ...(!silent && { loading: false }),
