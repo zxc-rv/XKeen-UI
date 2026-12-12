@@ -34,7 +34,8 @@ import { useEffect, useRef } from 'react'
 
 import { drawAround } from './dom-snapshot'
 import { GlassStyles } from './glass-layer'
-import { SPRINGS, clamp, getGlassEngine, lerp, stepSpring, surfaceColorOf, type GlassView, type Rgb, type Spring } from './engine'
+import { useGlassEngine } from './use-glass-engine'
+import { SPRINGS, clamp, lerp, stepSpring, surfaceColorOf, type GlassView, type Rgb, type Spring } from './engine'
 
 /** One option is designed 80 units tall; the optics are scaled to the slider's 120-unit lens. */
 const OPTION_UNITS = 80
@@ -174,6 +175,7 @@ export type GlassLensProps = {
 }
 
 export function GlassLens({ value, orientation, disabled = false }: GlassLensProps) {
+  const engine = useGlassEngine(disabled)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const syncRef = useRef<((slide: boolean) => void) | null>(null)
 
@@ -181,7 +183,6 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
     const canvas = canvasRef.current
     const root = canvas?.parentElement
     const ctx = canvas?.getContext('2d')
-    const engine = disabled ? null : getGlassEngine()
     if (!canvas || !root || !ctx || !engine) return
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
 
@@ -659,7 +660,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       delete root.dataset.glassMoving
       delete root.dataset.glassTraveling
     }
-  }, [disabled, orientation])
+  }, [engine, orientation])
 
   useEffect(() => {
     syncRef.current?.(true)

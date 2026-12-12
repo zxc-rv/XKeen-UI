@@ -1601,10 +1601,11 @@ void main() {
 }
 `
 
-function createEngine(): GlassEngine | null {
+async function createEngine(): Promise<GlassEngine | null> {
   const glCanvas = document.createElement('canvas')
   const gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false })
   if (!gl) return null
+  const parallel = gl.getExtension('KHR_parallel_shader_compile')
   const compile = (type: number, src: string) => {
     const s = gl.createShader(type)
     if (!s) return null
@@ -1619,6 +1620,10 @@ function createEngine(): GlassEngine | null {
   gl.attachShader(program, vs)
   gl.attachShader(program, fs)
   gl.linkProgram(program)
+  do {
+    await new Promise(requestAnimationFrame)
+    if (gl.isContextLost()) return null
+  } while (parallel && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR))
   // A shader's own status is asked for only when linking fails: every such question waits for
   // the GPU, and a program that linked has answered it.
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
@@ -3127,7 +3132,8 @@ function createEngine(): GlassEngine | null {
     }
     pulls.clear()
     startCoast()
-    engine = undefined
+    pending = undefined
+    engine = null
   })
 
   return {
@@ -3185,11 +3191,13 @@ function createEngine(): GlassEngine | null {
   }
 }
 
-let engine: GlassEngine | null | undefined
+let engine: GlassEngine | null = null
+let pending: Promise<GlassEngine | null> | undefined
 
-/** The shared engine (created on first use, client only). `null` = no WebGL2: use the CSS look. */
-export function getGlassEngine(): GlassEngine | null {
-  if (typeof window === 'undefined') return null
-  if (engine === undefined) engine = createEngine()
+export function getGlassEngine() {
   return engine
+}
+
+export function prepareGlassEngine() {
+  return (pending ??= createEngine().then((result) => (engine = result)))
 }

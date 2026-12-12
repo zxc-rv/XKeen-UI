@@ -49,7 +49,7 @@ import {
   IconBlocks,
 } from '@tabler/icons-react'
 import * as jsyaml from 'js-yaml'
-import { useCallback, useEffect, useMemo, useRef, useState, memo, Suspense } from 'react'
+import { Activity, startTransition, useCallback, useEffect, useMemo, useRef, useState, memo, Suspense } from 'react'
 import { apiCall, capitalize, clashFetch, getFileLanguage } from '../../lib/api'
 import { saveConfigRevision, supportsConfigHistory } from '../../lib/config-history'
 import { LazyBoundary, lazyLoad, useLazyMount } from '../../lib/loader'
@@ -62,7 +62,7 @@ import {
 } from '../../lib/multi-routers/actions'
 import { LOCAL_ROUTER_ID } from '../../lib/multi-routers/model'
 import { useRoutersStore } from '../../lib/multi-routers/store'
-import { syncClashApiPort, useAppContext, useConnectionsSync, useModalContext, useSettings } from '../../lib/store'
+import { syncClashApiPort, useAppContext, useConnectionsSync, useModalContext, useProxiesStore, useSettings } from '../../lib/store'
 import type { Config } from '../../lib/types'
 import { cn } from '../../lib/utils'
 import { parse as parseJsonc } from 'jsonc-parser'
@@ -80,7 +80,8 @@ import type { CodeMirrorRef } from './CodeMirror'
 const GuiRouting = lazyLoad(() => import('./xray/GuiRouting'), 'GuiRouting')
 const GuiLog = lazyLoad(() => import('./xray/GuiLog'), 'GuiLog')
 const GuiOutbounds = lazyLoad(() => import('./xray/GuiOutbounds'), 'GuiOutbounds')
-const ConnectionsPanel = lazyLoad(() => import('./mihomo/Connections'), 'ConnectionsPanel')
+const loadConnections = () => import('./mihomo/Connections')
+const ConnectionsPanel = lazyLoad(loadConnections, 'ConnectionsPanel')
 const SelectorsPanel = lazyLoad(() => import('./mihomo/Selectors'), 'SelectorsPanel')
 const GlassLens = lazyLoad(() => import('../ui/liquid-glass/glass-lens'), 'GlassLens')
 import { DnsPanel } from './mihomo/DnsPanel'
@@ -599,6 +600,8 @@ export function ConfigPanel({
   const activeClashApiUnix = isRunning ? clashApiUnix : null
 
   const isCoreMihomo = currentCore === 'mihomo'
+  const isMihomo = isCoreMihomo && (!!activeClashApiPort || !!activeClashApiUnix)
+  const proxiesLoading = useProxiesStore((s) => s.loading)
 
   useConnectionsSync(isCoreMihomo ? activeClashApiPort : null, clashApiSecret, serviceStatus, activeClashApiUnix)
 
@@ -661,18 +664,24 @@ export function ConfigPanel({
   const [isEditorMounted, setIsEditorMounted] = useState(false)
 
   const [activePanel, setActivePanel] = useState<PanelTab>('selectors')
-  const [mountedPanels, setMountedPanels] = useState<Set<string>>(() => new Set(['selectors']))
+  const [mountedPanels, setMountedPanels] = useState<Set<PanelTab>>(() => new Set(['selectors']))
   const panelScrollRefs = useRef<Partial<Record<PanelTab, HTMLDivElement | null>>>({})
   const panelPointerDownRef = useRef<PanelTab | null>(null)
   const [navKeyboardFocus, setNavKeyboardFocus] = useState(false)
   const scrollPanelToTop = useCallback((panel: PanelTab) => {
     panelScrollRefs.current[panel]?.querySelector<HTMLElement>('[data-panel-scroll]')?.scrollTo({ top: 0, behavior: 'smooth' })
   }, [])
-  const changePanel = useCallback((panel: PanelTab) => {
-    setActivePanel(panel)
-    if (panel !== 'config') setConfigHistoryFile(null)
+  const mountPanel = useCallback((panel: PanelTab) => {
     setMountedPanels((prev) => (prev.has(panel) ? prev : new Set([...prev, panel])))
   }, [])
+  const changePanel = useCallback(
+    (panel: PanelTab) => {
+      setActivePanel(panel)
+      if (panel !== 'config') setConfigHistoryFile(null)
+      mountPanel(panel)
+    },
+    [mountPanel]
+  )
   const [mode, setMode] = useState<ClashMode>('rule')
   const [allSelectorsCollapsed, setAllSelectorsCollapsed] = useState(false)
   const [selectorDisplay, setSelectorDisplay] = useState(readSelectorDisplay)
@@ -698,11 +707,51 @@ export function ConfigPanel({
   const [isProvidersModalOpen, setIsProvidersModalOpen] = useState(false)
   const [xkeenCommandsOpen, setXkeenCommandsOpen] = useState(false)
   const mountProvidersModal = useLazyMount(isProvidersModalOpen)
-  const currentPanel = activePanel === 'log' ? (isMobile ? 'log' : 'config') : isCoreMihomo && isRunning ? activePanel : 'config'
+  const currentPanel = activePanel === 'log' ? (isMobile ? 'log' : 'config') : isMihomo ? activePanel : 'config'
   const isLogPanel = currentPanel === 'log'
   useEffect(() => {
-    if (!isMobile && activePanel === 'log') setActivePanel('config')
-  }, [isMobile, activePanel])
+    if (!isMobile && activePanel === 'log') changePanel('config')
+  }, [isMobile, activePanel, changePanel])
+
+  useEffect(() => {
+    if (currentPanel === 'config' && isEditorMounted) editorRef.current?.layout()
+  }, [currentPanel, isEditorMounted, editorRef])
+
+  useEffect(() => {
+    if (isConfigsLoading || serviceStatus === 'loading' || serviceStatus === 'pending' || (isMihomo && proxiesLoading)) return
+    const queue: PanelTab[] = isMihomo ? ['config', 'connections', 'dns'] : []
+    if (isMobile) queue.push('log')
+    const next = queue.find((panel) => !mountedPanels.has(panel))
+    if (!next || (next !== 'config' && !isEditorMounted)) return
+
+    let cancelled = false
+    let cancelIdle: (() => void) | undefined
+    const prepare = async () => {
+      if (next === 'connections') {
+        try {
+          await loadConnections()
+        } catch {
+          // Leave failed preloads to the tab's error boundary on demand.
+          return
+        }
+      }
+      if (!cancelled) startTransition(() => mountPanel(next))
+    }
+    const frame = requestAnimationFrame(() => {
+      if (window.requestIdleCallback) {
+        const id = window.requestIdleCallback(prepare, { timeout: 1000 })
+        cancelIdle = () => window.cancelIdleCallback(id)
+      } else {
+        const id = window.setTimeout(prepare, 0)
+        cancelIdle = () => window.clearTimeout(id)
+      }
+    })
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(frame)
+      cancelIdle?.()
+    }
+  }, [isConfigsLoading, serviceStatus, isMihomo, proxiesLoading, isMobile, mountedPanels, isEditorMounted, mountPanel])
   useEffect(() => {
     onPanelChange?.(currentPanel)
   }, [currentPanel, onPanelChange])
@@ -798,8 +847,7 @@ export function ConfigPanel({
   function openConfigHistory(file: string) {
     const index = configsRef.current.findIndex((config) => config.file === file)
     if (index >= 0 && index !== activeIndexRef.current) switchTab(index)
-    setActivePanel('config')
-    setMountedPanels((prev) => (prev.has('config') ? prev : new Set([...prev, 'config'])))
+    changePanel('config')
     setConfigHistoryFile(file)
   }
 
@@ -921,10 +969,9 @@ export function ConfigPanel({
       if (index < 0) return
       setPendingSectionJump({ file, section })
       if (index !== activeIndexRef.current) switchTab(index)
-      setActivePanel('config')
-      setMountedPanels((previous) => (previous.has('config') ? previous : new Set([...previous, 'config'])))
+      changePanel('config')
     },
-    [switchTab]
+    [switchTab, changePanel]
   )
 
   useEffect(() => {
@@ -1308,7 +1355,6 @@ export function ConfigPanel({
     showToast(reason instanceof Error ? reason.message : 'Не удалось отменить изменение', 'error')
   }
 
-  const isMihomo = isCoreMihomo && (!!activeClashApiPort || !!activeClashApiUnix)
   const panelNavItems: { value: PanelTab; label: string; icon: typeof IconWorld; disabled?: boolean }[] = isMihomo
     ? [
         { value: 'selectors', label: 'Селекторы', icon: IconAdjustmentsHorizontal, disabled: !isRunning },
@@ -1352,7 +1398,7 @@ export function ConfigPanel({
           <TabsList
             variant="line"
             data-glass-host=""
-            className={cn('relative isolate h-auto! gap-0 rounded-full bg-transparent p-0', navWidth)}
+            className={cn('relative isolate h-auto! touch-pan-y gap-0 rounded-full bg-transparent p-0', navWidth)}
             onKeyDownCapture={() => setNavKeyboardFocus(true)}
             onPointerDownCapture={() => setNavKeyboardFocus(false)}
           >
@@ -1628,13 +1674,17 @@ export function ConfigPanel({
                     }}
                     className={cn(currentPanel !== 'connections' && 'hidden')}
                   >
-                    <LazyBoundary>
-                      <ConnectionsPanel
-                        clashApiPort={(activeClashApiPort ?? '') as string}
-                        clashApiSecret={clashApiSecret ?? null}
-                        clashApiUnix={activeClashApiUnix ?? null}
-                      />
-                    </LazyBoundary>
+                    <Suspense fallback={null}>
+                      <Activity mode={currentPanel === 'connections' ? 'visible' : 'hidden'}>
+                        <LazyBoundary>
+                          <ConnectionsPanel
+                            clashApiPort={(activeClashApiPort ?? '') as string}
+                            clashApiSecret={clashApiSecret ?? null}
+                            clashApiUnix={activeClashApiUnix ?? null}
+                          />
+                        </LazyBoundary>
+                      </Activity>
+                    </Suspense>
                   </div>
                 )}
                 {mountedPanels.has('dns') && (
@@ -1645,14 +1695,14 @@ export function ConfigPanel({
                     className={cn(currentPanel !== 'dns' && 'hidden')}
                   >
                     <LazyBoundary>
-                      <DnsPanel />
+                      <DnsPanel active={currentPanel === 'dns'} />
                     </LazyBoundary>
                   </div>
                 )}
               </>
             )}
 
-            {!isConfigsLoading && (!isMihomo || mountedPanels.has('config')) && (
+            {!isConfigsLoading && (currentPanel === 'config' || mountedPanels.has('config') || isEditorMounted) && (
               <div
                 className={cn(
                   'absolute inset-0',
@@ -1660,26 +1710,30 @@ export function ConfigPanel({
                   isMihomo && currentPanel !== 'config' && 'hidden'
                 )}
               >
-                <CodeMirrorEditorLazy
-                  ref={editorRef}
-                  onContentChange={handleContentChange}
-                  onValidationChange={handleValidationChange}
-                  onReady={handleEditorReady}
-                  onSave={() => saveCurrentConfig()}
-                />
+                <Suspense fallback={null}>
+                  <CodeMirrorEditorLazy
+                    ref={editorRef}
+                    onContentChange={handleContentChange}
+                    onValidationChange={handleValidationChange}
+                    onReady={handleEditorReady}
+                    onSave={() => saveCurrentConfig()}
+                  />
+                </Suspense>
               </div>
             )}
           </div>
 
-          {isLogPanel && (
-            <div className="relative min-h-0 flex-1">
-              <fieldset className="border-border absolute inset-x-2.5 top-1.5 bottom-21 rounded-xl border px-4">
-                {!multiRouter && <legend className="px-1 text-sm font-medium">Журнал</legend>}
-                <div className="absolute inset-0">
-                  <LogPanel embedded />
-                </div>
-              </fieldset>
-            </div>
+          {isMobile && mountedPanels.has('log') && (
+            <Activity mode={isLogPanel ? 'visible' : 'hidden'}>
+              <div className="relative min-h-0 flex-1">
+                <fieldset className="border-border absolute inset-x-2.5 top-1.5 bottom-21 rounded-xl border px-4">
+                  {!multiRouter && <legend className="px-1 text-sm font-medium">Журнал</legend>}
+                  <div className="absolute inset-0">
+                    <LogPanel embedded />
+                  </div>
+                </fieldset>
+              </div>
+            </Activity>
           )}
 
           {!isLogPanel && (!isMihomo || currentPanel === 'config') && (
