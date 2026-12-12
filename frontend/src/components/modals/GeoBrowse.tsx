@@ -489,7 +489,7 @@ export function GeoBrowseModal() {
                   )}
                 </ItemContent>
                 <ItemActions className="shrink-0 gap-1.5">
-                  <span className="text-muted-foreground text-[11px] whitespace-nowrap md:text-xs">
+                  <span className="text-muted-foreground text-[11px] whitespace-nowrap md:text-sm">
                     {t.total} {unit(t.total)}
                   </span>
                   <IconChevronRight className="text-muted-foreground size-4" />
@@ -517,7 +517,7 @@ export function GeoBrowseModal() {
             <IconCopy data-icon="inline-start" />
             <span className="truncate">{ruleStr()}</span>
           </Button>
-          <span className="text-muted-foreground shrink-0 font-mono text-[11px] md:text-xs">{counter}</span>
+          <span className="text-muted-foreground shrink-0 font-mono text-[11px] md:text-sm">{counter}</span>
         </div>
         {entries.length === 0 ? (
           <Empty className="min-h-48 p-6">
