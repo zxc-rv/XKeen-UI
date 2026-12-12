@@ -1,15 +1,20 @@
 import { Badge } from '@/components/ui/badge'
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { ClearIcon } from '@/components/ui/clear-icon'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSeparator, ItemTitle } from '@/components/ui/item'
+import { Progress, ProgressLabel, ProgressValue } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { IconChevronRight, IconCopy, IconFile, IconFolder, IconGlobe, IconServer, IconWorld } from '@tabler/icons-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { IconChevronRight, IconCopy, IconFile, IconFolder, IconGlobe, IconSearch, IconServer, IconWorld } from '@tabler/icons-react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { entryType, parseGeoFile, parseIpQuery, valueMatches, type ParsedGeoFile } from '../../lib/geo'
 import { useAppContext, useCurrentCore, useModalContext } from '../../lib/store'
-import { cn, copyText } from '../../lib/utils'
+import { copyText } from '../../lib/utils'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '../ui/input-group'
 
 type GeoType = 'site' | 'ip'
@@ -315,16 +320,16 @@ export function GeoBrowseModal() {
   function renderFileLoader() {
     const pct = progress && progress.total > 0 ? Math.min(100, Math.round((progress.loaded / progress.total) * 100)) : null
     const name = file ? file.name : ''
-    const text = fileLoading === 'download' ? (pct !== null ? `Загрузка ${name}… ${pct}%` : `Загрузка ${name}…`) : 'Разбор файла…'
+    const text = fileLoading === 'download' ? `Загрузка ${name}…` : 'Разбор файла…'
     return (
-      <div className="space-y-2 p-1.5">
-        <div className="bg-muted h-1 overflow-hidden rounded-full">
-          {pct !== null && <div className="bg-primary h-full" style={{ width: `${pct}%` }} />}
-        </div>
-        <p className="text-muted-foreground text-[11px] tracking-wide">{text}</p>
-        <div className="space-y-1">
+      <div className="flex flex-col gap-2 p-1">
+        <Progress value={fileLoading === 'parse' ? 100 : (pct ?? 0)} className="gap-1.5">
+          <ProgressLabel className="text-muted-foreground text-xs font-normal">{text}</ProgressLabel>
+          {fileLoading === 'download' && pct !== null && <ProgressValue className="text-xs" />}
+        </Progress>
+        <div className="flex flex-col gap-1.5">
           {Array.from({ length: 8 }).map((_, i) => (
-            <Skeleton key={i} className="h-8 rounded-md" />
+            <Skeleton key={i} className="h-9 rounded-md" />
           ))}
         </div>
       </div>
@@ -333,36 +338,45 @@ export function GeoBrowseModal() {
 
   function renderFileError() {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 py-10">
-        <p className="text-muted-foreground text-xs tracking-wide">{fileError || 'Не удалось загрузить файл'}</p>
-        <Button variant="ghost" size="sm" className="h-7" onClick={() => file && void loadFile(file)}>
-          Повторить
-        </Button>
-      </div>
+      <Empty className="min-h-56 p-6">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <IconFile />
+          </EmptyMedia>
+          <EmptyTitle className="text-sm">{fileError || 'Не удалось загрузить файл'}</EmptyTitle>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button variant="outline" size="sm" onClick={() => file && void loadFile(file)}>
+            Повторить
+          </Button>
+        </EmptyContent>
+      </Empty>
     )
   }
 
   function renderFileList() {
     if (filesLoading) {
       return (
-        <div className="space-y-1 p-1.5">
+        <div className="flex flex-col gap-1.5 p-1">
           {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-10 rounded-md" />
+            <Skeleton key={i} className="h-12 rounded-md" />
           ))}
         </div>
       )
     }
     if (visibleFiles.length === 0) {
       return (
-        <div className="absolute inset-0 flex items-center justify-center p-6">
-          <p className="text-muted-foreground max-w-64 text-center text-xs tracking-wide">
-            {core === 'mihomo'
-              ? 'Геофайлы mihomo не найдены. Проверь geodata-mode / лог mihomo'
-              : q
-                ? 'Совпадений не найдено'
-                : 'Геофайлы не найдены'}
-          </p>
-        </div>
+        <Empty className="min-h-56 p-6">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <IconGlobe />
+            </EmptyMedia>
+            <EmptyTitle className="text-sm">
+              {core === 'mihomo' ? 'Геофайлы mihomo не найдены' : q ? 'Совпадений не найдено' : 'Геофайлы не найдены'}
+            </EmptyTitle>
+            {core === 'mihomo' && <EmptyDescription className="text-xs">Проверь geodata-mode или лог mihomo</EmptyDescription>}
+          </EmptyHeader>
+        </Empty>
       )
     }
     const groups: { dir: string; entries: FileEntry[] }[] =
@@ -373,40 +387,47 @@ export function GeoBrowseModal() {
           ].filter((g) => g.entries.length > 0)
         : [{ dir: '', entries: visibleFiles }]
     return (
-      <div className="space-y-2">
+      <div className="flex flex-col gap-3">
         {groups.map((g) => (
-          <div key={g.dir}>
+          <div key={g.dir} className="flex min-w-0 flex-col gap-1.5">
             {g.dir && (
-              <div className="text-muted-foreground flex items-center gap-1.5 pt-1 pb-1 text-[11px]">
-                <IconFolder size={13} className="opacity-70" />
-                <span className="font-mono tracking-normal">{g.dir}</span>
+              <div className="text-muted-foreground flex items-center gap-1.5 px-1 text-xs">
+                <IconFolder className="size-3.5 shrink-0 opacity-70" />
+                <span className="truncate font-mono">{g.dir}</span>
               </div>
             )}
-            <div className="divide-border/50 border-border bg-input-background divide-y overflow-hidden rounded-lg border">
-              {g.entries.map((f) => (
-                <div
-                  key={`${f.source}-${f.name}`}
-                  className="hover:bg-muted/50 flex cursor-pointer items-center gap-3 px-3 py-1.5 transition-colors"
-                  onClick={() => selectFile(f)}
-                >
-                  <IconFile size={16} className="text-muted-foreground shrink-0" />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-mono text-xs tracking-wide">{f.name}</div>
-                    {f.source === 'mihomo' && f.geox_url && (
-                      <span title={f.geox_url} className="text-muted-foreground block truncate text-[11px]">
-                        источник: {f.geox_url}
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-muted-foreground shrink-0 text-[11px] tracking-wide">
-                    {f.tag_count} {plural(f.tag_count, 'тег', 'тега', 'тегов')}
-                  </span>
-                  <span className="text-muted-foreground hidden shrink-0 text-[11px] tracking-wide sm:inline">{formatSize(f.size)}</span>
-                  <span className="text-muted-foreground shrink-0 text-[11px] tracking-wide">обновлен: {formatMtime(f.mtime)}</span>
-                  <IconChevronRight size={14} className="text-muted-foreground shrink-0" />
-                </div>
+            <ItemGroup className="border-border bg-input-background gap-0 overflow-hidden rounded-lg border has-data-[size=sm]:gap-0 has-data-[size=xs]:gap-0">
+              {g.entries.map((f, idx) => (
+                <Fragment key={`${f.source}-${f.name}`}>
+                  {idx > 0 && <ItemSeparator className="my-0" />}
+                  <Item
+                    size="sm"
+                    className="hover:bg-muted/50 flex-nowrap gap-3 rounded-none border-0 px-3 py-2.5 text-left"
+                    render={<button type="button" onClick={() => selectFile(f)} />}
+                  >
+                    <ItemMedia variant="icon">
+                      <IconFile />
+                    </ItemMedia>
+                    <ItemContent className="min-w-0 gap-0.5">
+                      <ItemTitle className="w-full min-w-0">
+                        <span className="truncate font-mono text-xs">{f.name}</span>
+                      </ItemTitle>
+                      <ItemDescription className="line-clamp-1 text-[11px]">
+                        {f.tag_count} {plural(f.tag_count, 'тег', 'тега', 'тегов')} · {formatSize(f.size)} · {formatMtime(f.mtime)}
+                      </ItemDescription>
+                      {f.source === 'mihomo' && f.geox_url && (
+                        <ItemDescription title={f.geox_url} className="line-clamp-1 text-[11px]">
+                          источник: {f.geox_url}
+                        </ItemDescription>
+                      )}
+                    </ItemContent>
+                    <ItemActions className="shrink-0">
+                      <IconChevronRight className="text-muted-foreground size-4" />
+                    </ItemActions>
+                  </Item>
+                </Fragment>
               ))}
-            </div>
+            </ItemGroup>
           </div>
         ))}
       </div>
@@ -416,117 +437,130 @@ export function GeoBrowseModal() {
   function renderTagList() {
     if (!parsed) {
       return (
-        <div className="space-y-1 p-1.5">
+        <div className="flex flex-col gap-1.5 p-1">
           {Array.from({ length: 8 }).map((_, i) => (
-            <Skeleton key={i} className="h-8 rounded-md" />
+            <Skeleton key={i} className="h-9 rounded-md" />
           ))}
         </div>
       )
     }
     if (visibleTags.length === 0) {
       return (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <p className="text-muted-foreground text-xs tracking-wide">{q ? 'Совпадений не найдено' : 'Тегов нет'}</p>
-        </div>
+        <Empty className="min-h-56 p-6">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <IconSearch />
+            </EmptyMedia>
+            <EmptyTitle className="text-sm">{q ? 'Совпадений не найдено' : 'Тегов нет'}</EmptyTitle>
+          </EmptyHeader>
+        </Empty>
       )
     }
     const unit = (n: number) => (geoType === 'site' ? plural(n, 'домен', 'домена', 'доменов') : 'CIDR')
     const vsTagCount = q ? tagData.filter((t) => t.matched > 0).length : 0
     const vsValCount = q ? tagData.reduce((s, t) => s + t.matched, 0) : 0
     return (
-      <>
+      <div className="flex flex-col gap-2">
         {q && vsTagCount > 0 && (
-          <p className="text-muted-foreground mb-1.5 text-[11px] tracking-wide">
+          <p className="text-muted-foreground px-1 text-xs">
             Совпало тегов: {vsTagCount} · значений: {vsValCount}
           </p>
         )}
-        <div className="border-border divide-border/50 bg-input-background divide-y overflow-hidden rounded-lg border">
-          {visibleTags.map((t) => (
-            <div
-              key={t.code}
-              className="hover:bg-muted/50 flex cursor-pointer items-center gap-2.5 px-3 py-1.5 transition-colors"
-              onClick={() => selectTag(t.code)}
-            >
-              <span className="min-w-0 truncate font-mono text-xs tracking-wide">{t.code}</span>
-              {q && t.matched > 0 && (
-                <>
-                  <Badge
-                    variant="outline"
-                    className="text-muted-foreground border-border h-5 shrink-0 rounded-sm px-1.5 py-0 text-[11px] font-normal"
-                  >
-                    знач. {t.matched}
-                  </Badge>
-                  {t.firstHit && (
-                    <span className="text-muted-foreground hidden truncate font-mono text-[11px] md:inline">{t.firstHit}</span>
+        <ItemGroup className="border-border bg-input-background gap-0 overflow-hidden rounded-lg border has-data-[size=sm]:gap-0 has-data-[size=xs]:gap-0">
+          {visibleTags.map((t, idx) => (
+            <Fragment key={t.code}>
+              {idx > 0 && <ItemSeparator className="my-0" />}
+              <Item
+                size="sm"
+                className="hover:bg-muted/50 flex-nowrap gap-2.5 rounded-none border-0 px-3 py-2.5 text-left"
+                render={<button type="button" onClick={() => selectTag(t.code)} />}
+              >
+                <ItemContent className="min-w-0 gap-0.5">
+                  <ItemTitle className="w-full min-w-0">
+                    <span className="truncate font-mono text-xs">{t.code}</span>
+                  </ItemTitle>
+                  {q && t.matched > 0 && (
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <Badge variant="secondary" className="shrink-0 font-normal">
+                        знач. {t.matched}
+                      </Badge>
+                      {t.firstHit && <span className="text-muted-foreground truncate font-mono text-[11px]">{t.firstHit}</span>}
+                    </div>
                   )}
-                </>
-              )}
-              <span className="text-muted-foreground ml-auto shrink-0 text-[11px] tracking-wide">
-                {t.total} {unit(t.total)}
-              </span>
-              <IconChevronRight size={14} className="text-muted-foreground shrink-0" />
-            </div>
+                </ItemContent>
+                <ItemActions className="shrink-0 gap-1.5">
+                  <span className="text-muted-foreground text-[11px] whitespace-nowrap">
+                    {t.total} {unit(t.total)}
+                  </span>
+                  <IconChevronRight className="text-muted-foreground size-4" />
+                </ItemActions>
+              </Item>
+            </Fragment>
           ))}
-        </div>
-      </>
+        </ItemGroup>
+      </div>
     )
   }
 
   function renderEntries() {
     const counter = q ? `совпало ${total} · показано ${entries.length}` : `показано ${entries.length} из ${total}`
     return (
-      <div>
-        <div className="flex items-center gap-2 pt-1.5 pb-1.5">
+      <div className="flex flex-col gap-2">
+        <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
           <Button
             variant="outline"
             size="sm"
             title="Скопировать для правила"
             onClick={copyRule}
-            className="h-7 max-w-full shrink gap-1.5 rounded-md px-2.5 font-mono text-xs"
+            className="max-w-full min-w-0 shrink justify-start font-mono text-xs sm:max-w-[70%]"
           >
-            <IconCopy size={13} className="shrink-0" />
+            <IconCopy data-icon="inline-start" />
             <span className="truncate">{ruleStr()}</span>
           </Button>
-          <span className="text-muted-foreground ml-auto shrink-0 font-mono text-[11px]">{counter}</span>
+          <span className="text-muted-foreground shrink-0 font-mono text-[11px]">{counter}</span>
         </div>
         {entries.length === 0 ? (
-          <div className="py-12 text-center">
-            <p className="text-muted-foreground text-xs tracking-wide">{q ? 'Совпадений не найдено' : 'Записей нет'}</p>
-          </div>
+          <Empty className="min-h-48 p-6">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <IconSearch />
+              </EmptyMedia>
+              <EmptyTitle className="text-sm">{q ? 'Совпадений не найдено' : 'Записей нет'}</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
         ) : (
-          <div className="border-border divide-border/50 bg-input-background divide-y overflow-hidden rounded-lg border">
+          <ItemGroup className="border-border bg-input-background gap-0 overflow-hidden rounded-lg border has-data-[size=sm]:gap-0 has-data-[size=xs]:gap-0">
             {entries.map((e, i) => {
               const t = entryType(e)
               return (
-                <div
-                  key={i}
-                  className="group hover:bg-muted/50 flex cursor-pointer items-center gap-2 px-3 py-1.5 transition-colors"
-                  onClick={() => copyEntry(e.v)}
-                >
-                  {t !== null && (
-                    <Badge
-                      variant="outline"
-                      className="text-muted-foreground border-border h-5 shrink-0 rounded-sm px-1.5 py-0 text-[11px] font-normal"
-                    >
-                      {TYPE_LABELS[t] ?? 'domain'}
-                    </Badge>
-                  )}
-                  <span className="truncate font-mono text-xs">{e.v}</span>
-                  <IconCopy
-                    size={12}
-                    className="text-muted-foreground ml-auto shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                  />
-                </div>
+                <Fragment key={`${e.v}-${i}`}>
+                  {i > 0 && <ItemSeparator className="my-0" />}
+                  <Item
+                    size="xs"
+                    className="group hover:bg-muted/50 flex-nowrap gap-2.5 rounded-none border-0 px-3 py-2.5 text-left"
+                    render={<button type="button" onClick={() => copyEntry(e.v)} />}
+                  >
+                    {t !== null && (
+                      <Badge variant="secondary" className="shrink-0 font-normal">
+                        {TYPE_LABELS[t] ?? 'domain'}
+                      </Badge>
+                    )}
+                    <ItemContent className="min-w-0">
+                      <span className="wrap-anywhere whitespace-normal font-mono text-xs">{e.v}</span>
+                    </ItemContent>
+                    <ItemActions className="shrink-0">
+                      <IconCopy className="text-muted-foreground size-3.5 opacity-60 transition-opacity sm:opacity-0 sm:group-hover:opacity-100" />
+                    </ItemActions>
+                  </Item>
+                </Fragment>
               )
             })}
-          </div>
+          </ItemGroup>
         )}
         {truncated && (
-          <div className="pt-1.5">
-            <Button variant="ghost" className="h-8 w-full" onClick={() => setOffset(offset + PAGE)}>
-              Показать ещё ({Math.min(total - entries.length, PAGE)})
-            </Button>
-          </div>
+          <Button variant="outline" size="sm" className="w-full" onClick={() => setOffset(offset + PAGE)}>
+            Показать ещё ({Math.min(total - entries.length, PAGE)})
+          </Button>
         )}
       </div>
     )
@@ -535,108 +569,116 @@ export function GeoBrowseModal() {
   return (
     <Dialog open={modals.showGeoBrowseModal} onOpenChange={(open) => !open && close()}>
       <DialogContent
-        className="flex flex-col gap-3 overflow-hidden px-5!"
-        style={{
-          maxHeight: '95vh',
-          maxWidth: '48rem',
-          width: 'calc(100vw - 2rem)',
-        }}
+        className="flex max-h-[95dvh] w-full max-w-[calc(100%-2rem)] flex-col gap-3.5 overflow-hidden p-4 sm:max-w-3xl sm:p-5 sm:[&>[data-slot=dialog-close]]:top-5"
         onEscapeKeyDown={onEscapeKeyDown}
       >
-        <DialogHeader className="shrink-0">
-          <DialogTitle className="flex items-center gap-2 pb-3">
-            <IconGlobe size={24} className="text-chart-2" />
+        <DialogHeader className="min-h-9 shrink-0 justify-center pr-10">
+          <DialogTitle className="flex items-center gap-2">
+            <IconGlobe className="text-chart-2 size-5 shrink-0 sm:size-6" />
             Геофайлы
           </DialogTitle>
-          <DialogDescription>Просмотр содержимого geo-файлов · только чтение</DialogDescription>
         </DialogHeader>
 
-        <div className="flex shrink-0 items-center gap-2">
-          <Tabs value={geoType} onValueChange={(value) => switchType(value as GeoType)} className="min-w-0 flex-1">
-            <TabsList className="border-border h-full! w-full! overflow-hidden rounded-lg border bg-transparent p-0">
+        <div className="flex shrink-0 flex-col gap-2.5 sm:flex-row sm:items-center">
+          <Tabs value={geoType} onValueChange={(value) => switchType(value as GeoType)} className="min-w-0 sm:flex-1">
+            <TabsList className="border-border h-9 w-full overflow-hidden rounded-lg border bg-transparent p-0">
               <TabsTrigger
                 value="site"
-                className="bg-input-background! data-active:bg-primary! hover:bg-muted! data-active:hover:bg-primary! dark:data-active:text-foreground! h-full flex-1 gap-1.5 rounded-none border-none! py-2 data-active:text-white!"
+                className="bg-input-background! data-active:bg-primary! hover:bg-muted! data-active:hover:bg-primary! data-active:text-primary-foreground! h-full flex-1 rounded-none border-none! py-2"
               >
-                <IconWorld size={16} /> GeoSite
+                <IconWorld data-icon="inline-start" />
+                GeoSite
               </TabsTrigger>
               <TabsTrigger
                 value="ip"
-                className="bg-input-background! data-active:bg-primary! hover:bg-muted! data-active:hover:bg-primary! dark:data-active:text-foreground! h-full flex-1 gap-1.5 rounded-none border-none! py-2 data-active:text-white!"
+                className="bg-input-background! data-active:bg-primary! hover:bg-muted! data-active:hover:bg-primary! data-active:text-primary-foreground! h-full flex-1 rounded-none border-none! py-2"
               >
-                <IconServer size={16} /> GeoIP
+                <IconServer data-icon="inline-start" />
+                GeoIP
               </TabsTrigger>
             </TabsList>
           </Tabs>
-          <div className="bg-input-background! border-border flex h-9 shrink-0 items-center gap-1 rounded-lg border p-1">
+          <ToggleGroup
+            value={[core]}
+            onValueChange={(values) => {
+              const next = values[0]
+              if (next) switchCore(next as Core)
+            }}
+            size="sm"
+            spacing={1}
+            aria-label="Фильтр по ядру"
+            className="bg-input-background border-border h-9 w-full rounded-lg border p-1 sm:w-auto sm:shrink-0"
+          >
             {(['all', 'xray', 'mihomo'] as Core[]).map((c) => (
-              <button
+              <ToggleGroupItem
                 key={c}
-                type="button"
-                onClick={() => switchCore(c)}
-                className={cn(
-                  'h-full rounded-md px-3 text-xs font-medium transition-colors',
-                  core === c ? 'bg-primary text-white' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                )}
+                value={c}
+                className="text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary h-full flex-1 rounded-md px-3 text-xs sm:flex-initial"
               >
                 {c === 'all' ? 'Все' : c}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
         </div>
 
-        <InputGroup>
+        <InputGroup className="shrink-0">
+          <InputGroupAddon align="inline-start">
+            <IconSearch />
+          </InputGroupAddon>
           <InputGroupInput
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={file ? (tag ? `Поиск внутри тега ${tag}...` : 'Тег или значение...') : 'Имя файла...'}
           />
-          <InputGroupAddon align="inline-end">
-            {query && (
-              <InputGroupButton
-                variant="ghost"
-                size="icon-xs"
-                onClick={() => setQuery('')}
-                className="text-muted-foreground hover:text-destructive hover:bg-transparent!"
-              >
-                <ClearIcon className="size-3.5" />
+          {query && (
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton variant="ghost" size="icon-xs" aria-label="Очистить поиск" onClick={() => setQuery('')}>
+                <ClearIcon />
               </InputGroupButton>
-            )}
-          </InputGroupAddon>
+            </InputGroupAddon>
+          )}
         </InputGroup>
 
         {file && (
-          <div className="-my-1 flex shrink-0 items-center gap-1 text-xs">
-            <button type="button" onClick={backToFiles} className="text-muted-foreground hover:text-foreground">
-              Файлы
-            </button>
-            <IconChevronRight size={12} className="text-muted-foreground" />
-            {tag ? (
-              <button type="button" onClick={() => setTag(null)} className="text-muted-foreground hover:text-foreground truncate font-mono">
-                {file.name}
-              </button>
-            ) : (
-              <span className="truncate font-mono">{file.name}</span>
-            )}
-            {tag && (
-              <>
-                <IconChevronRight size={12} className="text-muted-foreground" />
-                <span className="truncate font-mono">{tag}</span>
-              </>
-            )}
-          </div>
+          <Breadcrumb className="min-w-0 shrink-0 px-0.5">
+            <BreadcrumbList className="flex-nowrap gap-1.5 overflow-hidden text-xs">
+              <BreadcrumbItem className="shrink-0">
+                <BreadcrumbLink render={<button type="button" onClick={backToFiles} />}>Файлы</BreadcrumbLink>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator className="shrink-0" />
+              <BreadcrumbItem className="min-w-0">
+                {tag ? (
+                  <BreadcrumbLink className="truncate font-mono" render={<button type="button" onClick={() => setTag(null)} />}>
+                    {file.name}
+                  </BreadcrumbLink>
+                ) : (
+                  <BreadcrumbPage className="truncate font-mono">{file.name}</BreadcrumbPage>
+                )}
+              </BreadcrumbItem>
+              {tag && (
+                <>
+                  <BreadcrumbSeparator className="shrink-0" />
+                  <BreadcrumbItem className="min-w-0">
+                    <BreadcrumbPage className="truncate font-mono">{tag}</BreadcrumbPage>
+                  </BreadcrumbItem>
+                </>
+              )}
+            </BreadcrumbList>
+          </Breadcrumb>
         )}
 
-        <ScrollArea className="relative max-h-62.5 min-h-62.5 scrollbar-thin overflow-y-auto">
-          {!file
-            ? renderFileList()
-            : fileLoading
-              ? renderFileLoader()
-              : fileError
-                ? renderFileError()
-                : !tag
-                  ? renderTagList()
-                  : renderEntries()}
+        <ScrollArea className="h-[52dvh] max-h-88 min-h-0 w-full min-w-0 [&_[data-slot=scroll-area-viewport]>div]:w-full [&_[data-slot=scroll-area-viewport]>div]:min-w-0!">
+          <div className="min-w-0">
+            {!file
+              ? renderFileList()
+              : fileLoading
+                ? renderFileLoader()
+                : fileError
+                  ? renderFileError()
+                  : !tag
+                    ? renderTagList()
+                    : renderEntries()}
+          </div>
         </ScrollArea>
       </DialogContent>
     </Dialog>
