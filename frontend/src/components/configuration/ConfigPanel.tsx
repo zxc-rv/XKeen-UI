@@ -198,7 +198,10 @@ function ConfigTab({
   const fileName = config.file.split('/').pop() ?? config.file
   const tabLabel = fileName.replace(/\.[^.]+$/, '')
   const isMainMihomoConfig = fileName.toLowerCase() === 'config.yaml'
-  const availableSections = isCoreMihomo && isMainMihomoConfig && !isXkeenFile(config.file) ? getMihomoSections(config.content) : []
+  const availableSections = useMemo(
+    () => (isCoreMihomo && isMainMihomoConfig && !isXkeenFile(config.file) ? getMihomoSections(config.content) : []),
+    [isCoreMihomo, isMainMihomoConfig, config.file, config.content]
+  )
   const tabsTrigger = (
     <TabsTrigger
       ref={setTabTriggerRef}
@@ -709,6 +712,8 @@ export function ConfigPanel({
   const mountProvidersModal = useLazyMount(isProvidersModalOpen)
   const currentPanel = activePanel === 'log' ? (isMobile ? 'log' : 'config') : isMihomo ? activePanel : 'config'
   const isLogPanel = currentPanel === 'log'
+  const showConfig = currentPanel === 'config'
+  const mountConfig = showConfig || mountedPanels.has('config') || isEditorMounted
   useEffect(() => {
     if (!isMobile && activePanel === 'log') changePanel('config')
   }, [isMobile, activePanel, changePanel])
@@ -1575,8 +1580,11 @@ export function ConfigPanel({
               </div>
             )}
 
-            {!isLogPanel && (!isMihomo || currentPanel === 'config') && (
-              <div className="scrollbar-none overflow-x-auto overflow-y-hidden [-ms-overflow-style:none] md:ml-auto [&::-webkit-scrollbar]:hidden">
+            {mountConfig && (
+              <div
+                hidden={!showConfig}
+                className="scrollbar-none overflow-x-auto overflow-y-hidden [-ms-overflow-style:none] md:ml-auto [&::-webkit-scrollbar]:hidden"
+              >
                 {isConfigsLoading ? (
                   <div className="flex gap-2">
                     {[525, 310].map((w) => (
@@ -1702,14 +1710,8 @@ export function ConfigPanel({
               </>
             )}
 
-            {!isConfigsLoading && (currentPanel === 'config' || mountedPanels.has('config') || isEditorMounted) && (
-              <div
-                className={cn(
-                  'absolute inset-0',
-                  isAnyGui && 'pointer-events-none invisible opacity-0',
-                  isMihomo && currentPanel !== 'config' && 'hidden'
-                )}
-              >
+            {!isConfigsLoading && mountConfig && (
+              <div className={cn('absolute inset-0', (isAnyGui || !showConfig) && 'pointer-events-none invisible opacity-0')}>
                 <Suspense fallback={null}>
                   <CodeMirrorEditorLazy
                     ref={editorRef}
@@ -1736,8 +1738,8 @@ export function ConfigPanel({
             </Activity>
           )}
 
-          {!isLogPanel && (!isMihomo || currentPanel === 'config') && (
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 px-2.5 pb-21 md:px-4 md:pb-4">
+          {mountConfig && (
+            <div hidden={!showConfig} className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 px-2.5 pb-21 md:px-4 md:pb-4">
               <div className="min-w-0 text-xs">
                 {isConfigsLoading ? (
                   <Skeleton className="h-4 w-30" />
