@@ -1096,7 +1096,44 @@ const SelectorRow = memo(function SelectorRow({
   const hideUnavailable = useSettings((s) => s.hideUnavailableProxies)
   const hideCounter = useSettings((s) => s.hideUnavailableProxiesCounter)
   const sortOrder = useSettings((s) => s.proxySortOrder)
-  const allProxiesMap = useProxiesStore((s) => s.proxies as Record<string, ProxyInfo | undefined>)
+  const proxyRenderData = useProxiesStore(
+    useShallow((s) =>
+      allProxies.flatMap((name) => {
+        const proxy = s.proxies[name] as ProxyInfo | undefined
+        return [
+          name,
+          proxy?.type ?? '',
+          proxy?.['provider-name'] ?? '',
+          proxy?.icon ?? '',
+          proxy ? getLastDelay(proxy) : null,
+          hideUnavailable && hasNConsecutiveTimeouts(proxy, hideCounter),
+        ]
+      })
+    )
+  )
+  const allProxiesMap = useMemo(() => {
+    const proxies: Record<string, ProxyInfo> = {}
+    for (let index = 0; index < proxyRenderData.length; index += 6) {
+      const [rawName, rawType, rawProviderName, rawIcon, rawDelay, rawTimedOut] = proxyRenderData.slice(index, index + 6)
+      const name = String(rawName)
+      const type = String(rawType)
+      const providerName = String(rawProviderName)
+      const icon = String(rawIcon)
+      const delay = typeof rawDelay === 'number' ? rawDelay : null
+      const timedOut = rawTimedOut === true
+      proxies[name] = {
+        name,
+        type,
+        udp: false,
+        alive: true,
+        history: delay === null ? [] : [{ time: '', delay: Number(delay) }],
+        'provider-name': providerName || undefined,
+        icon: icon || undefined,
+        ...(timedOut && hideUnavailable ? { history: Array.from({ length: hideCounter }, () => ({ time: '', delay: 0 })) } : {}),
+      }
+    }
+    return proxies
+  }, [proxyRenderData, hideUnavailable, hideCounter])
   const subscriptionProviders = useProxiesStore(
     useShallow((s) => s.proxyProviders.filter((provider) => ALLOWED_PROXY_VEHICLE_TYPES.has(normalizeVehicleType(provider.vehicleType))))
   )
