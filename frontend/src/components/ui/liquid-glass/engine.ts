@@ -21,6 +21,7 @@ export type Rgba = [number, number, number, number]
 
 /** One frame of one glass shape. Lengths in CSS px; origin = the canvas's top-left. */
 export type GlassLens = {
+  maxDpr?: number
   /** Canvas position inside its positioned parent, and its size. */
   left: number
   top: number
@@ -100,6 +101,7 @@ export type GlassLens = {
   outline?: { color: Rgb; alpha: number; width: number }
   /** Textured lens: paints what lies beneath and bends it. */
   refraction?: {
+    staticLayers?: boolean
     /**
      * Return `false` when both layers came out exactly as the last time, colours included: they
      * are not uploaded again, not even on a frame that re-read sizes and colours.
@@ -2432,7 +2434,7 @@ async function createEngine(): Promise<GlassEngine | null> {
       st.width = `${m.width}px`
       st.height = `${m.height}px`
     }
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const dpr = Math.min(window.devicePixelRatio || 1, m.maxDpr ?? 2)
     const devW = Math.max(2, Math.round(m.width * dpr))
     const devH = Math.max(2, Math.round(m.height * dpr))
     if (v.canvas.width !== devW || v.canvas.height !== devH) {
@@ -2462,7 +2464,7 @@ async function createEngine(): Promise<GlassEngine | null> {
       const sized = p.w === devW && p.h === devH && p.skip === skip
       // (A texture that holds only a part of the picture is painted again once the glass reads past it.)
       const held = holds(p.held, part)
-      fresh = !repaint && sized && held && now - p.at < REPAINT_EVERY
+      fresh = sized && held && (r.staticLayers ? !refresh : !repaint && now - p.at < REPAINT_EVERY)
       if (!fresh) {
         // The page's picture, smaller where the frost never reads it at full size (BACK_SKIP),
         // and fitted to its canvas, so that it covers the glass's canvas exactly as before.
