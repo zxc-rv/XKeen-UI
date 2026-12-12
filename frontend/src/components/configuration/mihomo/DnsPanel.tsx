@@ -25,7 +25,7 @@ import { Badge } from '@/components/ui/badge'
 import { IconAlertCircle, IconDeviceFloppy, IconInfoCircle, IconSearch, IconTrash, IconX } from '@tabler/icons-react'
 import * as jsyaml from 'js-yaml'
 import { isMap, isNode, isSeq, parseDocument, YAMLMap, type Document } from 'yaml'
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fetchAsn, getCachedAsn } from '@/lib/utils'
 import { apiCall, clashFetch } from '../../../lib/api'
 import { useAppContext, useDnsStatusStore, fetchDnsStatus } from '../../../lib/store'
@@ -297,7 +297,7 @@ export function ensureDnsEnabled(content: string, config: DnsConfig): string {
   return trimFlowSeqPadding(doc.toString({ lineWidth: YAML_LINE_WIDTH }))
 }
 
-export const DnsPanel = memo(function DnsPanel() {
+export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) {
   const { state, dispatch, showToast } = useAppContext({ includeConfigs: true })
   const { configs, clashApiPort, clashApiSecret, clashApiUnix } = state
   const dnsRefreshToken = useDnsStatusStore((s) => s.token)
@@ -350,14 +350,16 @@ export const DnsPanel = memo(function DnsPanel() {
     }
   }, [showToast])
 
+  const lastRefresh = useRef(0)
   useEffect(() => {
-    if (dnsRefreshToken === 0) return
+    if (!active || dnsRefreshToken === lastRefresh.current) return
+    lastRefresh.current = dnsRefreshToken
     fetchStatus()
-  }, [fetchStatus, dnsRefreshToken])
+  }, [active, fetchStatus, dnsRefreshToken])
 
+  const content = yamlConfig?.savedContent || yamlConfig?.content
   useEffect(() => {
-    if (!yamlConfig) return
-    const content = yamlConfig.savedContent || yamlConfig.content
+    if (!content) return
 
     let parsed: Record<string, unknown>
     try {
@@ -409,7 +411,7 @@ export const DnsPanel = memo(function DnsPanel() {
       nameserverPolicy,
       fallback,
     })
-  }, [yamlConfig])
+  }, [content])
 
   const handleToggleEnable = useCallback((value: boolean) => {
     if (value) {

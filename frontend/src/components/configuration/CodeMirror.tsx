@@ -477,6 +477,7 @@ export const CodeMirrorEditor = forwardRef<CodeMirrorRef, Props>(({ onContentCha
     })
     viewRef.current = view
     document.fonts.ready.then(() => {
+      if (viewRef.current !== view) return
       view.requestMeasure()
       onReadyRef.current?.()
     })
