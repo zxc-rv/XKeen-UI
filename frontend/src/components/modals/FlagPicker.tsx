@@ -60,6 +60,7 @@ const FLAG_OPTIONS: { emoji: string; label: string; en: string }[] = [
   { emoji: '🇦🇺', label: 'Австралия', en: 'Australia' },
   { emoji: '🇳🇿', label: 'Новая Зеландия', en: 'New Zealand' },
   { emoji: '🇿🇦', label: 'ЮАР', en: 'South Africa' },
+  { emoji: '🇪🇺', label: 'Евросоюз', en: 'European Union' },
 ]
 
 function appendFlags(value: string, flags: string[]): string {
