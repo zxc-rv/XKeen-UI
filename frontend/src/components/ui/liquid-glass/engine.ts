@@ -1882,6 +1882,7 @@ async function createEngine(): Promise<GlassEngine | null> {
   const views = new Set<GlassView>()
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   let dead = false
+  let hasDrawn = false
 
   // Colour resolving: paint any CSS colour into a 1×1 canvas and read it back.
   const probeCanvas = document.createElement('canvas')
@@ -2768,6 +2769,7 @@ async function createEngine(): Promise<GlassEngine | null> {
       gl.scissor(only.x, devH - only.y - only.h, only.w, only.h)
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+    hasDrawn = true
     v.ctx.clearRect(0, 0, devW, devH)
     if (only) {
       gl.disable(gl.SCISSOR_TEST)
@@ -3122,6 +3124,26 @@ async function createEngine(): Promise<GlassEngine | null> {
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', invalidateAll)
   // A radial bend scales with the viewport.
   window.addEventListener('resize', invalidateAll, { passive: true })
+  // Linking may leave the driver's first draw pipeline unprepared. Exercise it
+  // on the private canvas during idle time without touching any visible view.
+  const warmFirstDraw = () => {
+    if (hasDrawn || dead || document.hidden || gl.isContextLost()) return
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, blank.back)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, blank.front)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, blank.back)
+    gl.viewport(0, 0, 1, 1)
+    gl.enable(gl.SCISSOR_TEST)
+    gl.scissor(0, 0, 1, 1)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gl.disable(gl.SCISSOR_TEST)
+    gl.flush()
+    hasDrawn = true
+  }
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(warmFirstDraw)
+  else window.setTimeout(warmFirstDraw, 250)
   glCanvas.addEventListener('webglcontextlost', () => {
     dead = true
     for (const v of views) {
