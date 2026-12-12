@@ -374,7 +374,7 @@ async fn edit(
             }
             saved.settings = settings;
             write_atomic(
-                &files(&id).metadata,
+                &Path::new(STORE).join(format!("{id}.json")),
                 &serde_json::to_string(&saved).map_err(|_| "Ошибка сохранения")?,
             )
             .await
@@ -465,17 +465,19 @@ async fn refresh_inner(state: Option<&AppState>, id: &str) -> Json<Value> {
     if let Err(error) = recover().await {
         return reply(Err(error));
     }
-    reply(refresh_saved(state, id).await)
+    reply(async {
+        refresh_saved(state, read_saved(id).await?).await
+    }.await)
 }
 
-async fn refresh_saved(state: Option<&AppState>, id: &str) -> Result<Value, String> {
-    let mut saved = read_saved(id).await?;
+async fn refresh_saved(state: Option<&AppState>, mut saved: Saved) -> Result<Value, String> {
     saved.settings.preview_revision = None;
     let mut retry_seconds = 300;
     match update(state, saved.clone(), &mut retry_seconds).await {
         Ok(record) => Ok(json!(record)),
         Err(error) => {
-            if matches!(files(id).read_journal().await, Ok(None)) {
+            let metadata = Path::new(STORE).join(format!("{}.json", saved.id));
+            if matches!(fs::try_exists(metadata.with_extension("journal")).await, Ok(false)) {
                 saved.error = Some(error.clone());
                 saved.retry_attempts = saved.retry_attempts.saturating_add(1);
                 saved.next_update = if saved.settings.interval_seconds == 0 {
@@ -484,7 +486,7 @@ async fn refresh_saved(state: Option<&AppState>, id: &str) -> Result<Value, Stri
                     now() + retry_delay(saved.retry_attempts, retry_seconds)
                 };
                 let _ = write_atomic(
-                    &files(id).metadata,
+                    &metadata,
                     &serde_json::to_string(&saved).map_err(|_| "Ошибка сохранения")?,
                 )
                 .await;
@@ -520,7 +522,7 @@ pub async fn scheduler(state: AppState) {
             if let Ok(current) = read_saved(&id).await
                 && is_due(&current, now())
             {
-                let _ = refresh_saved(Some(&state), &id).await;
+                let _ = refresh_saved(Some(&state), current).await;
             }
         }
     }
@@ -807,10 +809,12 @@ async fn subscription_api(args: &[&str]) -> Result<String, String> {
 }
 
 fn configured_subscription_api(files: &[ConfigReq]) -> Result<Option<bool>, String> {
-    // Preserve user-provided API configuration, even when it lives in a different file.
-    for file in files {
+    // Xray's confdir merge uses the last non-null API in filename order.
+    let mut sorted: Vec<_> = files.iter().collect();
+    sorted.sort_by(|a, b| Path::new(&a.file).file_name().cmp(&Path::new(&b.file).file_name()));
+    for file in sorted.into_iter().rev() {
         let config = parse_xray_json(&file.content).map_err(|_| "Не удалось прочитать конфигурацию Xray API")?;
-        if let Some(api) = config.get("api") {
+        if let Some(api) = config.get("api").filter(|api| !api.is_null()) {
             return Ok(Some(
                 api["listen"].as_str() == Some(SUBSCRIPTION_API_LISTEN)
                     && api["services"]
@@ -866,11 +870,12 @@ async fn runtime_outbound_tags() -> Result<BTreeSet<String>, String> {
         .as_array()
         .ok_or_else(|| "Xray API не вернул Outbounds".to_owned())?
         .iter()
-        .map(|node| {
-            node["tag"]
-                .as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| "Xray API не вернул тег".to_owned())
+        .filter_map(|node| match node.get("tag") {
+            // Xray omits the empty tag of an untagged outbound.
+            None | Some(Value::Null) if node.is_object() => None,
+            Some(Value::String(tag)) if tag.is_empty() => None,
+            Some(Value::String(tag)) => Some(Ok(tag.clone())),
+            _ => Some(Err("Xray API вернул некорректный Outbound".to_owned())),
         })
         .collect()
 }
@@ -1005,11 +1010,9 @@ where
     F: Fn() -> R,
     R: Future<Output = Result<(), String>>,
 {
-    if paths
-        .read_journal()
+    if fs::try_exists(&paths.journal)
         .await
         .map_err(|_| "Ошибка чтения журнала")?
-        .is_some()
     {
         return Err("Предыдущее обновление требует восстановления".into());
     }
@@ -1122,7 +1125,7 @@ where
     let journal = if changed {
         Some(
             paths
-                .prepare(running)
+                .prepare(running, previous.clone())
                 .await
                 .map_err(|_| "Не удалось создать журнал обновления")?,
         )
@@ -1518,6 +1521,26 @@ mod tests {
     }
 
     #[test]
+    fn subscription_api_uses_last_non_null_api_in_filename_order() {
+        let configs = [
+            ConfigReq {
+                file: "90_api.json".into(),
+                content: json!({"api":{"listen":"127.0.0.1:10085","services":["HandlerService"]}}).to_string(),
+            },
+            ConfigReq {
+                file: "00_api.json".into(),
+                content: json!({"api":{"listen":SUBSCRIPTION_API_LISTEN,"services":["HandlerService"]}}).to_string(),
+            },
+            ConfigReq {
+                file: "99_null.json".into(),
+                content: json!({"api":null}).to_string(),
+            },
+        ];
+        assert_eq!(configured_subscription_api(&configs).unwrap(), Some(false));
+        assert_eq!(configured_subscription_api(&configs[1..]).unwrap(), Some(true));
+    }
+
+    #[test]
     fn runtime_diff_handles_initial_addition_deletion_and_update() {
         let nodes = vec![json!({"tag":"z","protocol":"socks"}), json!({"tag":"a","protocol":"vless"})];
         let empty = outbounds_by_tag(&[]).unwrap();
@@ -1739,7 +1762,7 @@ mod tests {
         fs::create_dir_all(&store).await.unwrap();
         let id = uuid::Uuid::new_v4().simple().to_string();
         let paths = files_in(&config, &store, &id);
-        paths.prepare(true).await.unwrap();
+        paths.prepare(true, read_optional(&paths.config).await.unwrap()).await.unwrap();
 
         record_manual_xray_stop_in(&config, &store).await.unwrap();
         assert!(!paths.read_journal().await.unwrap().unwrap().was_running);
@@ -2173,7 +2196,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&paths.config).await.unwrap(), manual_content);
         let metadata_after_manual = fs::read_to_string(&paths.metadata).await.unwrap();
         fs::write(&paths.config, &unchanged_content).await.unwrap();
-        paths.prepare(false).await.unwrap();
+        paths.prepare(false, read_optional(&paths.config).await.unwrap()).await.unwrap();
         let blocked = apply_downloaded(
             None,
             saved,
