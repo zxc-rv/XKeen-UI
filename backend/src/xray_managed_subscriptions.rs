@@ -30,7 +30,7 @@ struct Settings {
     name: String,
     url: String,
     #[serde(default)]
-    headers: String,
+    headers: BTreeMap<String, String>,
     #[serde(default)]
     interval_seconds: u32,
     fingerprint: String,
@@ -63,7 +63,6 @@ struct Saved {
     retry_attempts: u32,
     #[serde(rename = "lastError")]
     last_error: Option<String>,
-    hwid: String,
     usage: Option<Value>,
 }
 
@@ -232,9 +231,7 @@ async fn read_saved(id: &str) -> Result<Saved, String> {
     if saved.id != id {
         return Err("Некорректные данные подписки".into());
     }
-    let (headers, hwid) = normalize_hwid(&saved.settings.headers, &saved.hwid)?;
-    saved.settings.headers = headers;
-    saved.hwid = hwid;
+    normalize_headers(&mut saved.settings.headers, None)?;
     Ok(saved)
 }
 
@@ -270,7 +267,7 @@ async fn list() -> Json<Value> {
 }
 
 fn edit_revision(saved: &Saved) -> String {
-    let data = serde_json::to_vec(&(&saved.id, &saved.settings, &saved.hwid, &saved.config_hash))
+    let data = serde_json::to_vec(&(&saved.id, &saved.settings, &saved.config_hash))
         .expect("subscription settings are serializable");
     format!("{:x}", md5::compute(data))
 }
@@ -326,12 +323,9 @@ async fn add(State(state): State<AppState>, Json(mut settings): Json<Settings>) 
         Ok(None) => {}
         Err(error) => return reply(Err(error.into())),
     }
-    let generated_hwid = uuid::Uuid::new_v4().simple().to_string()[..12].to_ascii_uppercase();
-    let (headers, hwid) = match normalize_hwid(&settings.headers, &generated_hwid) {
-        Ok(value) => value,
-        Err(error) => return reply(Err(error)),
-    };
-    settings.headers = headers;
+    if let Err(error) = normalize_headers(&mut settings.headers, None) {
+        return reply(Err(error));
+    }
     let id = uuid::Uuid::new_v4().simple().to_string();
     let saved = Saved {
         id,
@@ -345,7 +339,6 @@ async fn add(State(state): State<AppState>, Json(mut settings): Json<Settings>) 
         next_update: 0,
         retry_attempts: 0,
         last_error: None,
-        hwid,
         usage: None,
     };
     reply(update(Some(&state), saved, &mut 300).await.map(|record| json!(record)))
@@ -364,10 +357,10 @@ async fn edit(
             return Err("Подписка изменилась. Откройте настройки заново.".into());
         }
         let mut settings = request.settings;
-        let (headers, hwid) = normalize_hwid(&settings.headers, &saved.hwid)?;
-        settings.headers = headers;
+        let existing_hwid = saved.settings.headers.get("x-hwid").cloned();
+        normalize_headers(&mut settings.headers, existing_hwid.as_deref())?;
         validate_settings(&settings)?;
-        if same_download_settings(&saved.settings, &settings) && saved.hwid == hwid {
+        if same_download_settings(&saved.settings, &settings) {
             settings.preview_revision = None;
             if saved.settings.interval_seconds != settings.interval_seconds {
                 saved.next_update = next_update(settings.interval_seconds);
@@ -385,7 +378,6 @@ async fn edit(
             return Err("Сначала загрузите и проверьте предпросмотр подписки".into());
         }
         saved.settings = settings;
-        saved.hwid = hwid;
         update(Some(&state), saved, &mut 300).await.map(|record| json!(record))
     }
     .await;
@@ -610,12 +602,7 @@ fn should_log_recovery_error(last_error: &mut Option<String>, current_error: &st
 async fn update(state: Option<&AppState>, mut saved: Saved, retry_seconds: &mut i64) -> Result<Saved, String> {
     validate_settings(&saved.settings)?;
     let response = if let Some(id) = &saved.settings.preview_revision {
-        load_preview(
-            id,
-            &saved.settings.url,
-            &format!("{}\nx-hwid: {}", saved.settings.headers, saved.hwid),
-        )
-        .await?
+        load_preview(id, &saved.settings.url, &request_headers(&saved.settings.headers)).await?
     } else {
         download_saved(&saved, retry_seconds).await?
     };
@@ -719,7 +706,7 @@ fn validate_settings(settings: &Settings) -> Result<(), String> {
         || settings.name.chars().any(char::is_control)
         || settings.url.trim().is_empty()
         || settings.url.len() > 8192
-        || settings.headers.len() > 8192
+        || validate_headers(&settings.headers).is_err()
         || (settings.interval_seconds != 0 && settings.interval_seconds < 60)
         || settings.interval_seconds > 2_592_000
         || (settings.fingerprint != "inherit" && !FINGERPRINTS.contains(&settings.fingerprint.as_str()))
@@ -736,33 +723,62 @@ fn validate_settings(settings: &Settings) -> Result<(), String> {
     Ok(())
 }
 
-fn normalize_hwid(headers: &str, fallback: &str) -> Result<(String, String), String> {
-    let mut filtered = Vec::new();
-    let mut hwid = None;
-    for line in headers.lines() {
-        let trimmed = line.trim();
-        let Some((name, value)) = trimmed.split_once(':') else {
-            if !trimmed.is_empty() {
-                filtered.push(trimmed);
-            }
-            continue;
-        };
-        if !name.trim().eq_ignore_ascii_case("x-hwid") {
-            if !trimmed.is_empty() {
-                filtered.push(trimmed);
-            }
-            continue;
+fn generate_hwid() -> String {
+    uuid::Uuid::new_v4().simple().to_string()[..12].to_ascii_uppercase()
+}
+
+fn request_headers(headers: &BTreeMap<String, String>) -> String {
+    headers
+        .iter()
+        .map(|(name, value)| format!("{}: {}", name.trim(), value.trim()))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn validate_headers(headers: &BTreeMap<String, String>) -> Result<(), String> {
+    let mut names = BTreeSet::new();
+    let mut total = 0usize;
+    for (name, value) in headers {
+        if !names.insert(name.trim().to_ascii_lowercase()) {
+            return Err("Указаны повторяющиеся заголовки".into());
         }
-        let value = value.trim();
-        if value.is_empty() || value.len() > 256 || value.chars().any(char::is_control) {
-            return Err("Некорректное значение x-hwid".into());
-        }
-        if hwid.as_deref().is_some_and(|previous| previous != value) {
-            return Err("Указаны конфликтующие значения x-hwid".into());
-        }
-        hwid = Some(value.to_owned());
+        total = total
+            .saturating_add(name.len())
+            .saturating_add(value.len())
+            .saturating_add(4);
     }
-    Ok((filtered.join("\n"), hwid.unwrap_or_else(|| fallback.to_owned())))
+    if total > 8192 {
+        return Err("Некорректные настройки подписки".into());
+    }
+    crate::xray_subscriptions::parse_request_headers(&request_headers(headers)).map_err(str::to_owned)?;
+    Ok(())
+}
+
+/// A subscription always sends a User-Agent and a single canonical `x-hwid`.
+fn normalize_headers(headers: &mut BTreeMap<String, String>, fallback_hwid: Option<&str>) -> Result<(), String> {
+    if !headers.keys().any(|name| name.eq_ignore_ascii_case("user-agent")) {
+        headers.insert(
+            "User-Agent".into(),
+            crate::xray_subscriptions::DEFAULT_USER_AGENT.to_owned(),
+        );
+    }
+    let hwid = match headers.keys().find(|name| name.eq_ignore_ascii_case("x-hwid")).cloned() {
+        Some(key) => {
+            let value = headers.remove(&key).unwrap_or_default();
+            let value = value.trim().to_owned();
+            if value.is_empty() || value.len() > 256 || value.chars().any(char::is_control) {
+                return Err("Некорректное значение x-hwid".into());
+            }
+            value
+        }
+        None => fallback_hwid
+            .filter(|value| !value.trim().is_empty() && value.len() <= 256 && !value.chars().any(char::is_control))
+            .map(str::trim)
+            .map(str::to_owned)
+            .unwrap_or_else(generate_hwid),
+    };
+    headers.insert("x-hwid".into(), hwid);
+    validate_headers(headers)
 }
 
 async fn restart_xray_verified() -> Result<(), String> {
@@ -1016,10 +1032,9 @@ async fn update_runtime_outbounds(previous: &[Value], current: &[Value]) -> Resu
 }
 
 async fn download_saved(saved: &Saved, retry_seconds: &mut i64) -> Result<Value, String> {
-    let headers = format!("{}\nx-hwid: {}", saved.settings.headers, saved.hwid);
     fetch_subscription(FetchSubscription {
         url: saved.settings.url.clone(),
-        headers,
+        headers: request_headers(&saved.settings.headers),
     })
     .await
     .map_err(|(_, Json(error))| {
@@ -1406,6 +1421,10 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex as StdMutex};
 
+    fn test_headers() -> BTreeMap<String, String> {
+        BTreeMap::from([("User-Agent".to_owned(), "test".to_owned())])
+    }
+
     #[tokio::test]
     async fn subscription_name_selection_skips_history_cleanup_failures() {
         let config_dir = std::env::temp_dir().join(format!("xkeen-subscription-name-{}", uuid::Uuid::new_v4()));
@@ -1686,7 +1705,7 @@ mod tests {
         let valid = Settings {
             name: "home".into(),
             url: "https://example.test/sub".into(),
-            headers: "User-Agent: test".into(),
+            headers: test_headers(),
             interval_seconds: 86_400,
             fingerprint: "inherit".into(),
             exclude_tags: BTreeSet::new(),
@@ -1717,7 +1736,7 @@ mod tests {
         let settings = Settings {
             name: "home".into(),
             url: "https://example.test/sub".into(),
-            headers: "User-Agent: test".into(),
+            headers: test_headers(),
             interval_seconds: 86_400,
             fingerprint: "inherit".into(),
             exclude_tags: BTreeSet::new(),
@@ -1737,7 +1756,6 @@ mod tests {
             next_update: 0,
             retry_attempts: 0,
             last_error: None,
-            hwid: "fixed".into(),
             usage: None,
         };
         let records = [saved];
@@ -1800,7 +1818,7 @@ mod tests {
         let original = Settings {
             name: "home".into(),
             url: "https://example.test/sub".into(),
-            headers: "User-Agent: test".into(),
+            headers: test_headers(),
             interval_seconds: 86_400,
             fingerprint: "inherit".into(),
             exclude_tags: BTreeSet::new(),
@@ -1822,7 +1840,7 @@ mod tests {
         let mut settings = Settings {
             name: "home".into(),
             url: "https://example.test/sub".into(),
-            headers: String::new(),
+            headers: BTreeMap::new(),
             interval_seconds: 3_600,
             fingerprint: "inherit".into(),
             exclude_tags: BTreeSet::new(),
@@ -1841,7 +1859,7 @@ mod tests {
             settings: Settings {
                 name: "home".into(),
                 url: "https://example.test/sub".into(),
-                headers: "User-Agent: test".into(),
+                headers: test_headers(),
                 interval_seconds: 86_400,
                 fingerprint: "inherit".into(),
                 exclude_tags: BTreeSet::new(),
@@ -1856,7 +1874,6 @@ mod tests {
             next_update: 0,
             retry_attempts: 0,
             last_error: None,
-            hwid: "fixed".into(),
             usage: None,
         };
         let opened_revision = edit_revision(&saved);
@@ -1885,11 +1902,26 @@ mod tests {
 
     #[test]
     fn hwid_has_one_canonical_value_and_conflicts_are_rejected() {
-        let (headers, hwid) = normalize_hwid("User-Agent: test\nx-hwid: DEVICE-1\nAccept: */*", "generated").unwrap();
-        assert_eq!(headers, "User-Agent: test\nAccept: */*");
-        assert_eq!(hwid, "DEVICE-1");
-        assert!(normalize_hwid("x-hwid: one\nX-HWID: two", "generated").is_err());
-        assert_eq!(normalize_hwid("User-Agent: test", "stored").unwrap().1, "stored");
+        let mut headers = BTreeMap::from([
+            ("User-Agent".to_owned(), "test".to_owned()),
+            ("x-hwid".to_owned(), "DEVICE-1".to_owned()),
+            ("Accept".to_owned(), "*/*".to_owned()),
+        ]);
+        normalize_headers(&mut headers, None).unwrap();
+        assert_eq!(headers.get("User-Agent").map(String::as_str), Some("test"));
+        assert_eq!(headers.get("Accept").map(String::as_str), Some("*/*"));
+        assert_eq!(headers.get("x-hwid").map(String::as_str), Some("DEVICE-1"));
+
+        let mut fallback = BTreeMap::from([("User-Agent".to_owned(), "test".to_owned())]);
+        normalize_headers(&mut fallback, Some("stored")).unwrap();
+        assert_eq!(fallback.get("x-hwid").map(String::as_str), Some("stored"));
+
+        let mut empty = BTreeMap::from([("x-hwid".to_owned(), String::new())]);
+        assert!(normalize_headers(&mut empty, Some("stored")).is_err());
+
+        let mut duplicate =
+            BTreeMap::from([("x-hwid".to_owned(), "one".to_owned()), ("X-HWID".to_owned(), "two".to_owned())]);
+        assert!(normalize_headers(&mut duplicate, None).is_err());
     }
 
     #[tokio::test]
@@ -1916,7 +1948,7 @@ mod tests {
             settings: Settings {
                 name: "Fixture".into(),
                 url,
-                headers: String::new(),
+                headers: BTreeMap::new(),
                 interval_seconds: 3_600,
                 fingerprint: "firefox".into(),
                 exclude_tags: BTreeSet::new(),
@@ -1931,7 +1963,6 @@ mod tests {
             next_update: 0,
             retry_attempts: 0,
             last_error: None,
-            hwid: "test-hwid".into(),
             usage: None,
         };
         write_atomic(&paths.metadata, &serde_json::to_string(&saved).unwrap())
@@ -1977,7 +2008,7 @@ mod tests {
             settings: Settings {
                 name: id.into(),
                 url: "https://example.test/fixture".into(),
-                headers: String::new(),
+                headers: BTreeMap::new(),
                 interval_seconds,
                 fingerprint: "inherit".into(),
                 exclude_tags: BTreeSet::new(),
@@ -1992,7 +2023,6 @@ mod tests {
             next_update: deadline,
             retry_attempts: 0,
             last_error: None,
-            hwid: "fixed".into(),
             usage: None,
         };
         let attempted: Vec<_> = due_ids(
@@ -2037,7 +2067,7 @@ mod tests {
             settings: Settings {
                 name: "Fixture".into(),
                 url: "https://example.test/fixture".into(),
-                headers: String::new(),
+                headers: BTreeMap::from([("x-hwid".into(), "fixed".into())]),
                 interval_seconds: 3_600,
                 fingerprint: "inherit".into(),
                 exclude_tags: BTreeSet::new(),
@@ -2052,7 +2082,6 @@ mod tests {
             next_update: 0,
             retry_attempts: 0,
             last_error: None,
-            hwid: "fixed".into(),
             usage: None,
         };
         let first = json!({"nodes":[{"tag":"node","protocol":"socks","settings":{
@@ -2070,7 +2099,7 @@ mod tests {
         .await
         .unwrap();
         let before_config = fs::read_to_string(&paths.config).await.unwrap();
-        assert_eq!(saved.hwid, "fixed");
+        assert_eq!(saved.settings.headers.get("x-hwid").map(String::as_str), Some("fixed"));
         assert!(saved.settings.preview_revision.is_none());
         assert!(saved.next_update > now());
 

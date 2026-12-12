@@ -7,7 +7,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react'
 import { useState } from 'react'
 
-export const SUBSCRIPTION_HWID_PATTERN = /^x-hwid\s*:/i
+export type SubscriptionHeaders = Record<string, string>
+
+const normalizeHeaderName = (name: string) => name.trim().toLowerCase()
+const DEFAULT_USER_AGENT_PATTERN = /^XKeen-UI(\/|$)/i
+const isDefaultUserAgent = (value: string) => DEFAULT_USER_AGENT_PATTERN.test(value.trim())
 
 export function generateXrayHwid(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(6)), (byte) => byte.toString(16).padStart(2, '0'))
@@ -15,22 +19,52 @@ export function generateXrayHwid(): string {
     .toUpperCase()
 }
 
-export function subscriptionHwid(headers: string, fallback: string): string {
-  const line = headers.split('\n').find((line) => SUBSCRIPTION_HWID_PATTERN.test(line.trim()))
-  return line === undefined ? fallback : line.split(':').slice(1).join(':').trim()
+export function headerValue(headers: SubscriptionHeaders, name: string): string | undefined {
+  const normalized = normalizeHeaderName(name)
+  const key = Object.keys(headers).find((key) => normalizeHeaderName(key) === normalized)
+  return key === undefined ? undefined : headers[key]
 }
 
-export function withSubscriptionHwid(headers: string, value: string): string {
-  return [...headers.split('\n').filter((line) => line.trim() && !SUBSCRIPTION_HWID_PATTERN.test(line.trim())), 'x-hwid: ' + value].join(
-    '\n'
-  )
+export function withHeader(headers: SubscriptionHeaders, name: string, value: string): SubscriptionHeaders {
+  const normalized = normalizeHeaderName(name)
+  const key = name.trim()
+  const trimmed = value.trim()
+  const next = Object.fromEntries(Object.entries(headers).filter(([entry]) => normalizeHeaderName(entry) !== normalized))
+  return key && trimmed ? { ...next, [key]: trimmed } : next
 }
 
-export function subscriptionRequestHeaders(headers: string, fallbackHwid: string): string {
-  const lines = headers.split('\n').filter((line) => line.trim() && !SUBSCRIPTION_HWID_PATTERN.test(line.trim()))
-  if (!lines.some((line) => /^user-agent\s*:/i.test(line))) lines.push('User-Agent: ' + DEFAULT_XRAY_USER_AGENT)
-  lines.push('x-hwid: ' + (subscriptionHwid(headers, fallbackHwid) || fallbackHwid))
-  return lines.join('\n')
+export function parseSubscriptionHeaders(raw: string): SubscriptionHeaders {
+  let headers: SubscriptionHeaders = {}
+  for (const line of raw.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    const colon = trimmed.indexOf(':')
+    if (colon <= 0) continue
+    const name = trimmed.slice(0, colon).trim()
+    const value = trimmed.slice(colon + 1).trim()
+    if (!name) continue
+    headers = withHeader(headers, name, value)
+  }
+  return headers
+}
+
+export function serializeSubscriptionHeaders(headers: SubscriptionHeaders): string {
+  return Object.entries(headers)
+    .filter(([name, value]) => name.trim() && value.trim())
+    .map(([name, value]) => `${name.trim()}: ${value.trim()}`)
+    .join('\n')
+}
+
+export function subscriptionHwid(headers: SubscriptionHeaders, fallback: string): string {
+  return headerValue(headers, 'x-hwid') || fallback
+}
+
+export function withSubscriptionHwid(headers: SubscriptionHeaders, value: string): SubscriptionHeaders {
+  return withHeader(headers, 'x-hwid', value)
+}
+
+export function subscriptionRequestHeaders(headers: SubscriptionHeaders, fallbackHwid: string): SubscriptionHeaders {
+  return withSubscriptionHwid(headers, subscriptionHwid(headers, fallbackHwid) || fallbackHwid)
 }
 
 export function XraySubscriptionHeaders({
@@ -41,35 +75,26 @@ export function XraySubscriptionHeaders({
   onError,
   id = 'subscription-hwid',
 }: {
-  headers: string
+  headers: SubscriptionHeaders
   defaultHwid: string
-  onChange: (headers: string) => void
+  onChange: (headers: SubscriptionHeaders) => void
   disabled?: boolean
   onError?: (message: string) => void
   id?: string
 }) {
   const hwid = subscriptionHwid(headers, defaultHwid)
-  const headerPairs = headers
-    .split('\n')
-    .filter((line) => line.includes(':'))
-    .map((line) => {
-      const colon = line.indexOf(':')
-      return { name: line.slice(0, colon).trim(), value: line.slice(colon + 1).trim() }
-    })
-  const userAgent = headerPairs.find(({ name }) => name.toLowerCase() === 'user-agent')?.value ?? DEFAULT_XRAY_USER_AGENT
+  const userAgent = headerValue(headers, 'user-agent') ?? DEFAULT_XRAY_USER_AGENT
+  const defaultAgent = isDefaultUserAgent(userAgent)
   const [customAgent, setCustomAgent] = useState(false)
-  const showCustomAgent = customAgent || Boolean(userAgent && !XRAY_USER_AGENTS.includes(userAgent))
+  const showCustomAgent = customAgent || Boolean(userAgent && !defaultAgent && !XRAY_USER_AGENTS.includes(userAgent))
   const [headerName, setHeaderName] = useState('')
-  const [headerValue, setHeaderValue] = useState('')
-  const extraHeaders = headerPairs.filter(({ name }) => !['user-agent', 'x-hwid'].includes(name.toLowerCase()))
+  const [newHeaderValue, setNewHeaderValue] = useState('')
+  const extraHeaders = Object.entries(headers)
+    .filter(([name]) => !['user-agent', 'x-hwid'].includes(normalizeHeaderName(name)))
+    .map(([name, value]) => ({ name, value }))
 
   function updateHeader(name: string, value: string) {
-    onChange(
-      [
-        ...headers.split('\n').filter((line) => line.trim() && line.split(':')[0].trim().toLowerCase() !== name.toLowerCase()),
-        ...(value ? [name + ': ' + value] : []),
-      ].join('\n')
-    )
+    onChange(withHeader(headers, name, value))
   }
 
   function addHeader() {
@@ -78,9 +103,9 @@ export function XraySubscriptionHeaders({
       onError?.('Укажите допустимое имя дополнительного HTTP-заголовка')
       return
     }
-    updateHeader(name, headerValue.trim())
+    updateHeader(name, newHeaderValue)
     setHeaderName('')
-    setHeaderValue('')
+    setNewHeaderValue('')
     onError?.('')
   }
 
@@ -91,18 +116,18 @@ export function XraySubscriptionHeaders({
         <div className="grid content-start gap-1.5">
           <Label className="flex h-4 items-center text-xs">User-Agent</Label>
           <Select
-            value={showCustomAgent ? 'custom' : userAgent}
+            value={showCustomAgent ? 'custom' : defaultAgent ? DEFAULT_XRAY_USER_AGENT : userAgent}
             onValueChange={(value) => {
               if (!value) return
               setCustomAgent(value === 'custom')
-              if (value !== 'custom') updateHeader('User-Agent', value)
+              if (value !== 'custom') updateHeader('User-Agent', value === DEFAULT_XRAY_USER_AGENT ? '' : value)
             }}
           >
             <SelectTrigger size="sm" className="h-8 w-full text-xs" aria-label="User-Agent">
               {showCustomAgent ? (
                 <span className="text-muted-foreground text-xs">Свой User-Agent...</span>
               ) : (
-                <SelectValue>{userAgent === DEFAULT_XRAY_USER_AGENT ? 'По умолчанию' : userAgent}</SelectValue>
+                <SelectValue>{defaultAgent ? 'По умолчанию' : userAgent}</SelectValue>
               )}
             </SelectTrigger>
             <SelectContent>
@@ -164,14 +189,14 @@ export function XraySubscriptionHeaders({
       <div className="mt-3 flex flex-col gap-2">
         <Label className="text-xs">Дополнительные HTTP-заголовки</Label>
         {extraHeaders.map(({ name, value }) => (
-          <div key={name.toLowerCase()} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] items-center gap-2">
+          <div key={normalizeHeaderName(name)} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] items-center gap-2">
             <Input className="h-8 min-w-0" aria-label="Название заголовка" value={name} readOnly />
             <Input
               className="h-8 min-w-0"
               aria-label={name}
               defaultValue={value}
               onBlur={(event) => {
-                if (event.target.value.trim() !== value) updateHeader(name, event.target.value.trim())
+                if (event.target.value.trim() !== value) updateHeader(name, event.target.value)
               }}
             />
             <Tooltip>
@@ -205,14 +230,14 @@ export function XraySubscriptionHeaders({
             className="h-8 min-w-0"
             aria-label="Значение заголовка"
             placeholder="Значение"
-            value={headerValue}
-            onChange={(event) => setHeaderValue(event.target.value)}
+            value={newHeaderValue}
+            onChange={(event) => setNewHeaderValue(event.target.value)}
           />
           <Button
             type="button"
             size="icon-sm"
             aria-label="Добавить заголовок"
-            disabled={disabled || !headerName.trim() || !headerValue.trim()}
+            disabled={disabled || !headerName.trim() || !newHeaderValue.trim()}
             onClick={addHeader}
           >
             <IconPlus />

@@ -237,7 +237,7 @@ export function parseXraySubscriptionResponse(response: SubscriptionResponse) {
 export type ManagedSubscriptionSettings = {
   name: string
   url: string
-  headers: string
+  headers: Record<string, string>
   interval_seconds: number
   fingerprint: string
   excludeTags?: string[]
@@ -255,7 +255,6 @@ export type ManagedSubscription = {
   lastError: string | null
   usage?: SubscriptionUsage
   tags: Record<string, string>
-  hwid: string
 }
 
 export const MANAGED_XRAY_SUBSCRIPTIONS_CHANGED = 'xkeen:xray-managed-subscriptions-changed'

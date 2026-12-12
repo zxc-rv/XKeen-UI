@@ -1,10 +1,17 @@
 import { GraveIcon } from '@/components/ui/ping-failed-icon'
-import { DEFAULT_XRAY_USER_AGENT } from './subscription-user-agents'
 import { useLayoutEffect } from 'react'
 import { ProviderEditor } from '@/components/configuration/editor/ProviderEditor'
 import { SubscriptionInterval } from './SubscriptionInterval'
 import { FlagPicker } from './FlagPicker'
-import { generateXrayHwid, SUBSCRIPTION_HWID_PATTERN, subscriptionRequestHeaders, XraySubscriptionHeaders } from './XraySubscriptionHeaders'
+import {
+  generateXrayHwid,
+  parseSubscriptionHeaders,
+  serializeSubscriptionHeaders,
+  subscriptionHwid,
+  subscriptionRequestHeaders,
+  type SubscriptionHeaders,
+  XraySubscriptionHeaders,
+} from './XraySubscriptionHeaders'
 import {
   parseXraySubscriptionResponse,
   applyXraySubscriptionFingerprint,
@@ -96,13 +103,14 @@ export function XraySubscriptionDialog({
         ?.intervalSeconds ??
       0
   )
-  const [subscriptionHeaders, setSubscriptionHeaders] = useState(
-    () =>
-      managedRecord?.settings.headers ??
-      readSubscriptions(XRAY_SUBSCRIPTION_PREFIX + (subscriptionFile ?? '')).find((entry) => entry.url === initialUrl.trim())?.headers ??
-      ''
-  )
-  const [defaultHwid] = useState(() => managedRecord?.hwid ?? generateXrayHwid())
+  const [subscriptionHeaders, setSubscriptionHeaders] = useState<SubscriptionHeaders>(() => {
+    if (managedRecord) return managedRecord.settings.headers
+    const saved = readSubscriptions(XRAY_SUBSCRIPTION_PREFIX + (subscriptionFile ?? '')).find(
+      (entry) => entry.url === initialUrl.trim()
+    )?.headers
+    return saved ? parseSubscriptionHeaders(saved) : {}
+  })
+  const [defaultHwid] = useState(() => subscriptionHwid(managedRecord?.settings.headers ?? {}, generateXrayHwid()))
   const requestHeaders = () => subscriptionRequestHeaders(subscriptionHeaders, defaultHwid)
 
   const [subscriptionUrl, setSubscriptionUrl] = useState(initialUrl)
@@ -172,7 +180,12 @@ export function XraySubscriptionDialog({
     downloadInProgress.current = true
     const url = subscriptionUrl.trim()
     const previous = readSubscriptions(subscriptionsKey).find((entry) => entry.url === url)
-    const source = { ...previous, url, headers: requestHeaders(), nodes: previous?.nodes ?? {} }
+    const source = {
+      ...previous,
+      url,
+      headers: serializeSubscriptionHeaders(requestHeaders()),
+      nodes: previous?.nodes ?? {},
+    }
     setLatency({})
     setSubscriptionLoading(true)
     setSubscriptionError('')
@@ -282,31 +295,20 @@ export function XraySubscriptionDialog({
   const savedExcludeTags = (savedSettings?.excludeTags ?? []).filter((tag) => visibleNodes.some((node) => String(node.tag) === tag)).sort()
   const exclusionsChanged = JSON.stringify(currentExcludeTags) !== JSON.stringify(savedExcludeTags)
   const regexChanged = excludeRegex.trim() !== (savedSettings?.excludeRegex ?? '').trim()
-  const normalizeHeaders = (headers: string) =>
-    headers
-      .split('\n')
-      .filter((line) => line.trim())
-      .map((line) => {
-        const separator = line.indexOf(':')
-        return line.slice(0, separator).trim().toLowerCase() + ':' + line.slice(separator + 1).trim()
-      })
+  const normalizeHeaders = (headers: SubscriptionHeaders) =>
+    Object.entries(headers)
+      .filter(([name, value]) => name.trim() && value.trim())
+      .map(([name, value]) => name.trim().toLowerCase() + ':' + value.trim())
       .sort()
       .join('\n')
-  const savedHeaders = savedSettings?.headers ?? ''
-  const previousHeaders = [
-    savedHeaders,
-    ...(!savedHeaders.split('\n').some((line) => /^user-agent\s*:/i.test(line.trim())) ? ['User-Agent: ' + DEFAULT_XRAY_USER_AGENT] : []),
-    ...(!savedHeaders.split('\n').some((line) => SUBSCRIPTION_HWID_PATTERN.test(line.trim())) ? ['x-hwid: ' + defaultHwid] : []),
-  ]
-    .filter(Boolean)
-    .join('\n')
+  const savedHeaders = savedSettings?.headers ?? {}
   const subscriptionChanged =
     !savedSettings ||
     metadataChanged ||
     subscriptionUrl.trim() !== savedSettings.url.trim() ||
     fingerprint !== savedSettings.fingerprint ||
     regexChanged ||
-    normalizeHeaders(requestHeaders()) !== normalizeHeaders(previousHeaders) ||
+    normalizeHeaders(requestHeaders()) !== normalizeHeaders(savedHeaders) ||
     exclusionsChanged
 
   async function saveMetadata() {
@@ -479,7 +481,7 @@ export function XraySubscriptionDialog({
                             const url = event.target.value
                             const saved = readSubscriptions(subscriptionsKey).find((entry) => entry.url === url.trim())
                             setSubscriptionUrl(url)
-                            setSubscriptionHeaders(saved?.headers ?? '')
+                            setSubscriptionHeaders(saved ? parseSubscriptionHeaders(saved.headers) : {})
                             setIntervalSeconds(saved?.intervalSeconds ?? 0)
                             setExcludeRegex(saved?.excludeRegex ?? '')
                             setName('')
@@ -495,7 +497,7 @@ export function XraySubscriptionDialog({
                               className="text-muted-foreground hover:text-destructive hover:bg-transparent!"
                               onClick={() => {
                                 setSubscriptionUrl('')
-                                setSubscriptionHeaders('')
+                                setSubscriptionHeaders({})
                                 setIntervalSeconds(0)
                                 setExcludeRegex('')
                                 setName('')
@@ -888,7 +890,7 @@ export function XraySubscriptionDialog({
                     const url = event.target.value
                     setSubscriptionUrl(url)
                     const saved = readSubscriptions(subscriptionsKey).find((entry) => entry.url === url.trim())
-                    setSubscriptionHeaders(saved?.headers ?? '')
+                    setSubscriptionHeaders(saved ? parseSubscriptionHeaders(saved.headers) : {})
                     setIntervalSeconds(saved?.intervalSeconds ?? 0)
                     setExcludeRegex(saved?.excludeRegex ?? '')
                     setLatency({})

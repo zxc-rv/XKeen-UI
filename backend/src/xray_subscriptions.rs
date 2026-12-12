@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const MAX_BYTES: usize = 1024 * 1024;
-const DEFAULT_USER_AGENT: &str = "XKeen-UI";
+pub(crate) const DEFAULT_USER_AGENT: &str = concat!("XKeen-UI/v", env!("CARGO_PKG_VERSION"));
 type FetchError = (StatusCode, Json<Value>);
 
 #[derive(Deserialize)]
@@ -152,7 +152,7 @@ fn subscription_revision(url: &str, headers: &str, response: &Value) -> String {
     format!("{:x}", md5::compute(payload))
 }
 
-fn parse_request_headers(raw: &str) -> Result<HeaderMap, &'static str> {
+pub(crate) fn parse_request_headers(raw: &str) -> Result<HeaderMap, &'static str> {
     let mut headers = HeaderMap::new();
     if raw.len() > 8192 {
         return Err("Заголовки превышают 8 КБ");
@@ -578,7 +578,12 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(server.await.unwrap().contains("user-agent: xkeen-ui\r\n"));
+        assert!(
+            server
+                .await
+                .unwrap()
+                .contains(&format!("user-agent: {}\r\n", DEFAULT_USER_AGENT.to_ascii_lowercase()))
+        );
     }
 
     #[tokio::test]
@@ -650,10 +655,8 @@ mod tests {
     #[test]
     fn preview_revision_uses_the_effective_request_headers() {
         let revision = |headers| subscription_revision("https://example.test/sub", headers, &Value::Null);
-        assert_eq!(
-            revision("X-HWID: test"),
-            revision("user-agent: XKeen-UI\nx-hwid : test ")
-        );
+        let default_headers = format!("user-agent: {DEFAULT_USER_AGENT}\nx-hwid : test ");
+        assert_eq!(revision("X-HWID: test"), revision(&default_headers));
         assert_eq!(
             revision("User-Agent: custom\nX-HWID: test"),
             revision("x-hwid:test\nuser-agent:custom")
@@ -710,7 +713,7 @@ mod tests {
         let url = Url::parse(&format!("{origin}/headers")).unwrap();
         let default_ua = download(url.clone(), HeaderMap::new()).await.unwrap();
         let document: Value = serde_json::from_str(&default_ua.content).unwrap();
-        assert_eq!(document["headers"]["User-Agent"], "XKeen-UI");
+        assert_eq!(document["headers"]["User-Agent"], DEFAULT_USER_AGENT);
 
         let mut headers = HeaderMap::new();
         headers.insert("user-agent", HeaderValue::from_static("fixture-agent/1.0"));
