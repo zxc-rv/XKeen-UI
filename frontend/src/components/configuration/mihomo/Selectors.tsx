@@ -2125,7 +2125,7 @@ export function SelectorsPanel({ clashApiPort, mode, clashApiSecret, clashApiUni
     <TooltipProvider delayDuration={500}>
       <div
         data-panel-scroll
-        className="absolute inset-x-2.5 top-2.5 bottom-4 scrollbar-thin overflow-y-auto pb-16 md:inset-4 md:pb-0 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+        className="absolute inset-x-2.5 top-2.5 bottom-4 scrollbar-thin overflow-y-auto pb-17 md:inset-4 md:pb-0 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
       >
         {display === 'double_column' || display === 'triple_column' ? (
           <div className="flex items-start gap-4">

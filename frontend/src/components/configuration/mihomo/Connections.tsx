@@ -2062,7 +2062,7 @@ const MobileConnectionsView = memo(function MobileConnectionsView({
           </ButtonGroup>
         </div>
       </div>
-      <div data-panel-scroll className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-20">
+      <div data-panel-scroll className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-21">
         {connections.length ? (
           <div className="flex flex-col gap-2">
             {connections.slice(0, visibleLimit).map(({ conn, closed }) => (
@@ -2300,7 +2300,7 @@ export function ConnectionsPanel({ clashApiPort, clashApiSecret, clashApiUnix }:
   return (
     <TooltipProvider delayDuration={500} skipDelayDuration={0}>
       <div
-        className={`border-border bg-input-background absolute inset-x-2.5 top-1.5 bottom-20 flex flex-col overflow-hidden rounded-xl border md:inset-4 ${showMobileLayout ? 'hidden md:flex' : ''}`}
+        className={`border-border bg-input-background absolute inset-x-2.5 top-1.5 bottom-21 flex flex-col overflow-hidden rounded-xl border md:inset-4 ${showMobileLayout ? 'hidden md:flex' : ''}`}
       >
         <ConnectionsHeader
           filter={filter}

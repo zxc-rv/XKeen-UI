@@ -1341,8 +1341,13 @@ export function ConfigPanel({
   const compactNav = panelNavItems.length <= 3
   const navWidth = compactNav ? 'w-fit' : 'w-full'
   const mobilePanelNav = (
-    <div className="absolute inset-x-3 bottom-3 z-20 flex justify-center select-none [-webkit-touch-callout:none] before:absolute before:-inset-2 before:content-[''] md:hidden">
-      <div className={cn('border-border/70 bg-card/75 relative max-w-full rounded-full border p-1.5 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)] backdrop-blur-md backdrop-saturate-150', navWidth)}>
+    <div className="mobile-panel-nav absolute inset-x-3 z-20 flex justify-center select-none [-webkit-touch-callout:none] before:absolute before:-inset-2 before:content-[''] md:hidden">
+      <div
+        className={cn(
+          'border-border/70 bg-card/75 relative max-w-full rounded-full border p-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] backdrop-blur-md backdrop-saturate-150 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)]',
+          navWidth
+        )}
+      >
         <Tabs value={currentPanel} onValueChange={(value) => changePanel(value as PanelTab)} className={cn('gap-0', navWidth)}>
           <TabsList
             variant="line"
@@ -1668,7 +1673,7 @@ export function ConfigPanel({
 
           {isLogPanel && (
             <div className="relative min-h-0 flex-1">
-              <fieldset className="border-border absolute inset-x-2.5 top-1.5 bottom-20 rounded-xl border px-4">
+              <fieldset className="border-border absolute inset-x-2.5 top-1.5 bottom-21 rounded-xl border px-4">
                 {!multiRouter && <legend className="px-1 text-sm font-medium">Журнал</legend>}
                 <div className="absolute inset-0">
                   <LogPanel embedded />
@@ -1678,7 +1683,7 @@ export function ConfigPanel({
           )}
 
           {!isLogPanel && (!isMihomo || currentPanel === 'config') && (
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 px-2.5 pb-20 md:px-4 md:pb-4">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 px-2.5 pb-21 md:px-4 md:pb-4">
               <div className="min-w-0 text-xs">
                 {isConfigsLoading ? (
                   <Skeleton className="h-4 w-30" />

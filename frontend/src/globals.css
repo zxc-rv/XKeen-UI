@@ -373,6 +373,22 @@
   }
 }
 
+/*
+ * Mobile bottom tab navigation. In a regular browser the viewport already ends
+ * above the browser chrome, so the bar sits flush with the bottom edge. An
+ * installed iOS PWA draws the app under the home indicator, so lift the bar by
+ * a few pixels to keep it visually off the system gesture area.
+ */
+.mobile-panel-nav {
+  bottom: 0;
+}
+
+@media (max-width: 767px) {
+  html.app-standalone .mobile-panel-nav {
+    bottom: 1rem;
+  }
+}
+
 /* ─── Log badges (shadcn Badge style) ─── */
 .log-line {
   display: block;
