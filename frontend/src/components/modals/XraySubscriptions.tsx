@@ -46,7 +46,7 @@ import {
   IconSettings,
   IconTrash,
 } from '@tabler/icons-react'
-import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react'
+import { type ComponentProps, useEffect, useRef, useState } from 'react'
 import { formatBytes } from './Providers'
 import { SubscriptionJson, XraySubscriptionDialog } from './XraySubscriptionDialog'
 
@@ -217,7 +217,7 @@ export function XraySubscriptions({
   const [filter, setFilter] = useState('')
   const [caseSensitive, setCaseSensitive] = useState(false)
   const [viewing, setViewing] = useState<string | null>(null)
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState<{ file: string; outbounds: Record<string, any>[] } | null>(null)
   const [editing, setEditing] = useState<{ file: string; url: string } | null>(null)
   const [removing, setRemoving] = useState<{ file: string; url: string } | { id: string } | null>(null)
   const [, setRevision] = useState(0)
@@ -288,13 +288,17 @@ export function XraySubscriptions({
   const viewedRow = rows.find(({ key }) => key === viewing)
   const target = editing && configs.find(({ file }) => file === editing.file)
   const outbounds = target && readXrayOutbounds(target.content)
-  const addTarget = useMemo(() => {
-    if (!adding) return undefined
+
+  function startAdding() {
     const candidates = configs.filter((config) => readXrayOutbounds(config.content) !== null)
     const activeFile = localStorage.getItem('lastSelectedTab')
     const config = candidates.find(({ file }) => file === activeFile) ?? candidates[0]
-    return config ? { file: config.file, outbounds: readXrayOutbounds(config.content) ?? [] } : undefined
-  }, [adding, configs])
+    if (!config) {
+      showToast('Не удалось найти конфигурацию Xray для добавления подписки', 'error')
+      return
+    }
+    setAdding({ file: config.file, outbounds: readXrayOutbounds(config.content) ?? [] })
+  }
 
   function updateStoredSubscription(file: string, url: string, intervalSeconds?: number) {
     const key = XRAY_SUBSCRIPTION_PREFIX + file
@@ -323,13 +327,13 @@ export function XraySubscriptions({
     <>
       {adding && (
         <XraySubscriptionDialog
-          key={addTarget?.file ?? 'managed'}
+          key={adding.file}
           addMode
           initialUrl=""
-          subscriptionFile={addTarget?.file}
-          outbounds={addTarget?.outbounds ?? []}
-          onClose={() => setAdding(false)}
-          onImport={(expected, nodes) => (addTarget ? onImport(addTarget.file, expected, nodes) : false)}
+          subscriptionFile={adding.file}
+          outbounds={adding.outbounds}
+          onClose={() => setAdding(null)}
+          onImport={(expected, nodes) => onImport(adding.file, expected, nodes)}
         />
       )}
       {managedEditing && (
@@ -410,7 +414,7 @@ export function XraySubscriptions({
               </EmptyHeader>
               {managed.length + entries.length === 0 && (
                 <EmptyContent>
-                  <Button variant="outline" onClick={() => setAdding(true)}>
+                  <Button variant="outline" onClick={startAdding}>
                     <IconPlus data-icon="inline-start" />
                     Добавить подписку
                   </Button>
@@ -506,7 +510,7 @@ export function XraySubscriptions({
                   Обновить все
                 </Button>
               )}
-              <Button onClick={() => setAdding(true)}>
+              <Button onClick={startAdding}>
                 <IconPlus data-icon="inline-start" />
                 Добавить подписку
               </Button>
