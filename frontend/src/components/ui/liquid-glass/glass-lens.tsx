@@ -92,6 +92,11 @@ function paintOptions(
   redraw: () => void,
 ) {
   const o = root.getBoundingClientRect()
+  // Local change (XKeen UI): only the selected option's icon and label take the lens colour.
+  // Painting every option the lens passed made all tabs' icons turn into the selected tab's
+  // colour (for instance, green while dragging away from the Status tab).
+  const selectedOption = root.querySelector('[data-glass-highlight]')?.parentElement ?? null
+  const inSelected = (el: Element) => !!selectedOption && (el === selectedOption || selectedOption.contains(el))
   let lang: string | undefined
   try {
     lang = Intl.getCanonicalLocales(document.documentElement.lang)[0]
@@ -107,8 +112,9 @@ function paintOptions(
     const y = r.top - o.top
     if (el instanceof SVGSVGElement) {
       if (r.width < 1 || r.height < 1) return
-      drawSvg(back, el, through(st.color), x, y, r.width, r.height, redraw)
-      drawSvg(front, el, selectedColor, x, y, r.width, r.height, redraw)
+      const selected = inSelected(el)
+      drawSvg(back, el, selected ? through(st.color) : st.color, x, y, r.width, r.height, redraw)
+      drawSvg(front, el, selected ? selectedColor : st.color, x, y, r.width, r.height, redraw)
       return
     }
     if (st.display !== 'contents' && r.width > 1 && r.height > 1) {
@@ -138,9 +144,12 @@ function paintOptions(
         // Labels are drawn as the page shows them (`uppercase` tabs).
         const raw = n.textContent.trim()
         const text = st.textTransform === 'uppercase' ? raw.toLocaleUpperCase(lang) : st.textTransform === 'lowercase' ? raw.toLocaleLowerCase(lang) : raw
+        const selected = inSelected(el)
+        const backColor = selected ? through(st.color) : st.color
+        const frontColor = selected ? selectedColor : st.color
         for (const [ctx, color] of [
-          [back, through(st.color)],
-          [front, selectedColor],
+          [back, backColor],
+          [front, frontColor],
         ] as const) {
           ctx.font = `${st.fontStyle} ${st.fontWeight} ${st.fontSize} ${st.fontFamily}`
           ctx.letterSpacing = st.letterSpacing === 'normal' ? '0px' : st.letterSpacing
