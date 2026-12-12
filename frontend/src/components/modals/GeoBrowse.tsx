@@ -246,13 +246,6 @@ export function GeoBrowseModal() {
     setFileError(null)
   }
 
-  function onEscapeKeyDown(e: KeyboardEvent) {
-    e.preventDefault()
-    if (tag) setTag(null)
-    else if (file) setFile(null)
-    else close()
-  }
-
   function ruleStr() {
     if (!file || !tag) return ''
     return file.source === 'mihomo' ? `${geoType === 'site' ? 'GeoSite' : 'GeoIP'},${tag}` : `ext:${file.name}:${tag}`
@@ -567,10 +560,21 @@ export function GeoBrowseModal() {
   }
 
   return (
-    <Dialog open={modals.showGeoBrowseModal} onOpenChange={(open) => !open && close()}>
+    <Dialog
+      open={modals.showGeoBrowseModal}
+      onOpenChange={(open, details) => {
+        if (open) return
+        if (details.reason === 'escape-key' && file) {
+          details.cancel()
+          if (tag) setTag(null)
+          else backToFiles()
+          return
+        }
+        close()
+      }}
+    >
       <DialogContent
         className="flex max-h-[95dvh] w-full max-w-[calc(100%-2rem)] flex-col gap-3.5 overflow-hidden p-4 sm:max-w-3xl sm:p-5 sm:[&>[data-slot=dialog-close]]:top-5"
-        onEscapeKeyDown={onEscapeKeyDown}
       >
         <DialogHeader className="min-h-9 shrink-0 justify-center pr-10">
           <DialogTitle className="flex items-center gap-2">
@@ -581,7 +585,7 @@ export function GeoBrowseModal() {
 
         <div className="flex shrink-0 flex-col gap-2.5 sm:flex-row sm:items-center">
           <Tabs value={geoType} onValueChange={(value) => switchType(value as GeoType)} className="min-w-0 sm:flex-1">
-            <TabsList className="border-border h-9 w-full overflow-hidden rounded-lg border bg-transparent p-0">
+            <TabsList aria-label="Тип геофайла" className="border-border h-9 w-full overflow-hidden rounded-lg border bg-transparent p-0">
               <TabsTrigger
                 value="site"
                 className="bg-input-background! data-active:bg-primary! hover:bg-muted! data-active:hover:bg-primary! data-active:text-primary-foreground! h-full flex-1 rounded-none border-none! py-2"
@@ -626,6 +630,7 @@ export function GeoBrowseModal() {
             <IconSearch />
           </InputGroupAddon>
           <InputGroupInput
+            aria-label="Поиск по геофайлам"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={file ? (tag ? `Поиск внутри тега ${tag}...` : 'Тег или значение...') : 'Имя файла...'}
