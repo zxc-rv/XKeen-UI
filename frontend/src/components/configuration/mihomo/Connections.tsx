@@ -858,9 +858,8 @@ function ConnectionDialogTraffic({ conn }: { conn: Connection }) {
   return (
     <>
       <p className="text-muted-foreground mb-1 text-xs font-medium tracking-wider uppercase">Трафик</p>
-      <div className="mb-4 flex gap-4 text-xs">
-        <span>↑ {formatBytes(conn.upload)}</span>
-        <span>↓ {formatBytes(conn.download)}</span>
+      <div className="mb-4 text-xs">
+        <TrafficCell frozen={conn} />
       </div>
     </>
   )
