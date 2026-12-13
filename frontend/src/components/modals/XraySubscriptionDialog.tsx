@@ -4,8 +4,11 @@ import { ProviderEditor } from '@/components/configuration/editor/ProviderEditor
 import { SubscriptionInterval } from './SubscriptionInterval'
 import { FlagPicker } from './FlagPicker'
 import {
+  generateXrayHwid,
   parseSubscriptionHeaders,
   serializeSubscriptionHeaders,
+  subscriptionHwid,
+  subscriptionRequestHeaders,
   type SubscriptionHeaders,
   XraySubscriptionHeaders,
 } from './XraySubscriptionHeaders'
@@ -107,7 +110,8 @@ export function XraySubscriptionDialog({
     )?.headers
     return saved ? parseSubscriptionHeaders(saved) : {}
   })
-  const requestHeaders = () => subscriptionHeaders
+  const [defaultHwid] = useState(() => subscriptionHwid(managedRecord?.settings.headers ?? {}, generateXrayHwid()))
+  const requestHeaders = () => subscriptionRequestHeaders(subscriptionHeaders, defaultHwid)
 
   const [subscriptionUrl, setSubscriptionUrl] = useState(initialUrl)
   const [subscriptionLoading, setSubscriptionLoading] = useState(false)
@@ -510,6 +514,7 @@ export function XraySubscriptionDialog({
 
                   <XraySubscriptionHeaders
                     headers={subscriptionHeaders}
+                    defaultHwid={defaultHwid}
                     disabled={subscriptionLoading}
                     onChange={(next) => {
                       setSubscriptionHeaders(next)
@@ -792,6 +797,7 @@ export function XraySubscriptionDialog({
                     )}
                     <XraySubscriptionHeaders
                       headers={subscriptionHeaders}
+                      defaultHwid={defaultHwid}
                       disabled={subscriptionLoading}
                       onChange={(next) => {
                         setSubscriptionHeaders(next)
