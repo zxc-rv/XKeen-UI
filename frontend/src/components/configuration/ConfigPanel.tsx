@@ -1730,6 +1730,7 @@ export function ConfigPanel({
                             clashApiPort={(activeClashApiPort ?? '') as string}
                             clashApiSecret={clashApiSecret ?? null}
                             clashApiUnix={activeClashApiUnix ?? null}
+                            active={currentPanel === 'connections'}
                           />
                         </LazyBoundary>
                       </Activity>

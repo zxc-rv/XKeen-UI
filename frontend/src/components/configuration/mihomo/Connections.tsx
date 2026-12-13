@@ -117,6 +117,7 @@ interface Props {
   clashApiPort: string
   clashApiSecret: string | null
   clashApiUnix?: string | null
+  active?: boolean
 }
 
 interface DeviceListHost {
@@ -1829,15 +1830,12 @@ const MobileConnectionsView = memo(function MobileConnectionsView({
     [sourceSets]
   )
   const sourceLabels = useMemo(() => uniqueSourceLabels(sourceIPs, showSourceName), [sourceIPs, showSourceName, sourceNameVersion])
+  const activeIds = useMemo(() => new Set(sourceSets.active.map((conn) => conn.id)), [sourceSets.active])
   const connections = useMemo(() => {
     let result: { conn: Connection; closed: boolean }[] = []
     if (activeTab !== 'closed') result.push(...sourceSets.active.map((conn) => ({ conn, closed: false })))
     if (activeTab !== 'active')
-      result.push(
-        ...sourceSets.closed
-          .filter((conn) => !sourceSets.active.some((active) => active.id === conn.id))
-          .map((conn) => ({ conn, closed: true }))
-      )
+      result.push(...sourceSets.closed.filter((conn) => !activeIds.has(conn.id)).map((conn) => ({ conn, closed: true })))
     result = result.filter(({ conn }) => !conn.chains.some((c) => c.toLowerCase() === 'dns-out'))
     if (hideRegexEnabled) {
       const hideRegex = compileHideRegex(hideRegexPattern)
@@ -1896,9 +1894,7 @@ const MobileConnectionsView = memo(function MobileConnectionsView({
   const matchesSourceFilter = (conn: Connection) =>
     !selectedSourceLabels.size || selectedSourceLabels.has(getSourceLabel(conn.metadata.sourceIP, showSourceName))
   const activeCount = sourceSets.active.filter(matchesSourceFilter).length
-  const closedCount = sourceSets.closed.filter(
-    (conn) => !sourceSets.active.some((active) => active.id === conn.id) && matchesSourceFilter(conn)
-  ).length
+  const closedCount = sourceSets.closed.filter((conn) => !activeIds.has(conn.id) && matchesSourceFilter(conn)).length
   const triggerStyles = 'data-[state=active]:bg-background! data-[state=active]:text-foreground! data-[state=active]:shadow-sm!'
   const sortOptions = [
     ['chains', 'Цепочка'],
@@ -2065,7 +2061,7 @@ function writeSourceFilter(labels: string[]) {
 
 // ─── Main panel ────────────────────────────────────────────────────────────────
 
-export function ConnectionsPanel({ clashApiPort, clashApiSecret, clashApiUnix }: Props) {
+export function ConnectionsPanel({ clashApiPort, clashApiSecret, clashApiUnix, active = true }: Props) {
   const [filter, setFilter] = useState('')
   const [sortColumn, setSortColumn] = useState<SortColumn>('start')
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
@@ -2253,70 +2249,70 @@ export function ConnectionsPanel({ clashApiPort, clashApiSecret, clashApiUnix }:
 
   return (
     <TooltipProvider delayDuration={500} skipDelayDuration={0}>
-      <div
-        className={`border-border bg-input-background absolute inset-x-2.5 top-1.5 bottom-21 flex flex-col overflow-hidden rounded-xl border md:inset-4 ${showMobileLayout ? 'hidden md:flex' : ''}`}
-      >
-        <ConnectionsHeader
-          filter={filter}
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
-          onFilterChange={setFilter}
-          onClearFilter={clearFilter}
-          onCloseAll={closeAll}
-          caseSensitive={caseSensitive}
-          onToggleCaseSensitive={toggleCaseSensitive}
-          sourceLabels={sourceLabels}
-          selectedSourceLabels={sourceFilter}
-          onSourceFilterChange={setSourceFilter}
-          showSourceName={showSourceName}
-          hideRegexPattern={hideRegexPattern}
-          hideRegexEnabled={hideRegexEnabled}
-          onHideRegexChange={setHideRegexPattern}
-          onHideRegexEnabledChange={setHideRegexEnabled}
-        />
-        <div className="flex min-h-0 flex-1 scrollbar-thin flex-col overflow-auto [&>[data-slot=table-container]]:shrink-0 [&>[data-slot=table-container]]:overflow-visible!">
-          <Table className="min-w-240 md:min-w-190">
-            <ConnectionsTableHead sortColumn={sortColumn} sortDirection={sortDirection} onSort={toggleSort} />
-            {activeTab === 'active' ? (
-              <ConnectionsBody
-                filter={filter}
-                sourceFilter={sourceFilter}
-                sortColumn={sortColumn}
-                sortDirection={sortDirection}
-                onSelect={handleSelectConnection}
-                onClose={handleCloseConnection}
-                onBlock={handleBlockConnection}
-                onApplyFilter={handleApplyFilter}
-                showSourceName={showSourceName}
-                caseSensitive={caseSensitive}
-                hideRegexPattern={hideRegexPattern}
-                hideRegexEnabled={hideRegexEnabled}
-                onEmptyChange={setDesktopEmpty}
-              />
-            ) : (
-              <ClosedConnectionsBody
-                filter={filter}
-                sourceFilter={sourceFilter}
-                sortColumn={sortColumn}
-                sortDirection={sortDirection}
-                onSelect={handleSelectConnection}
-                onApplyFilter={handleApplyFilter}
-                showSourceName={showSourceName}
-                caseSensitive={caseSensitive}
-                hideRegexPattern={hideRegexPattern}
-                hideRegexEnabled={hideRegexEnabled}
-                onEmptyChange={setDesktopEmpty}
-              />
+      {active && !showMobileLayout && (
+        <div className="border-border bg-input-background absolute inset-x-2.5 top-1.5 bottom-21 flex flex-col overflow-hidden rounded-xl border md:inset-4">
+          <ConnectionsHeader
+            filter={filter}
+            activeTab={activeTab}
+            onTabChange={setActiveTab}
+            onFilterChange={setFilter}
+            onClearFilter={clearFilter}
+            onCloseAll={closeAll}
+            caseSensitive={caseSensitive}
+            onToggleCaseSensitive={toggleCaseSensitive}
+            sourceLabels={sourceLabels}
+            selectedSourceLabels={sourceFilter}
+            onSourceFilterChange={setSourceFilter}
+            showSourceName={showSourceName}
+            hideRegexPattern={hideRegexPattern}
+            hideRegexEnabled={hideRegexEnabled}
+            onHideRegexChange={setHideRegexPattern}
+            onHideRegexEnabledChange={setHideRegexEnabled}
+          />
+          <div className="flex min-h-0 flex-1 scrollbar-thin flex-col overflow-auto [&>[data-slot=table-container]]:shrink-0 [&>[data-slot=table-container]]:overflow-visible!">
+            <Table className="min-w-240 md:min-w-190">
+              <ConnectionsTableHead sortColumn={sortColumn} sortDirection={sortDirection} onSort={toggleSort} />
+              {activeTab === 'active' ? (
+                <ConnectionsBody
+                  filter={filter}
+                  sourceFilter={sourceFilter}
+                  sortColumn={sortColumn}
+                  sortDirection={sortDirection}
+                  onSelect={handleSelectConnection}
+                  onClose={handleCloseConnection}
+                  onBlock={handleBlockConnection}
+                  onApplyFilter={handleApplyFilter}
+                  showSourceName={showSourceName}
+                  caseSensitive={caseSensitive}
+                  hideRegexPattern={hideRegexPattern}
+                  hideRegexEnabled={hideRegexEnabled}
+                  onEmptyChange={setDesktopEmpty}
+                />
+              ) : (
+                <ClosedConnectionsBody
+                  filter={filter}
+                  sourceFilter={sourceFilter}
+                  sortColumn={sortColumn}
+                  sortDirection={sortDirection}
+                  onSelect={handleSelectConnection}
+                  onApplyFilter={handleApplyFilter}
+                  showSourceName={showSourceName}
+                  caseSensitive={caseSensitive}
+                  hideRegexPattern={hideRegexPattern}
+                  hideRegexEnabled={hideRegexEnabled}
+                  onEmptyChange={setDesktopEmpty}
+                />
+              )}
+            </Table>
+            {desktopEmpty && (
+              <div className="flex min-h-0 flex-1 items-center justify-center">
+                <ConnectionsEmpty className="h-full" />
+              </div>
             )}
-          </Table>
-          {desktopEmpty && (
-            <div className="flex min-h-0 flex-1 items-center justify-center">
-              <ConnectionsEmpty className="h-full" />
-            </div>
-          )}
+          </div>
         </div>
-      </div>
-      {showMobileLayout && (
+      )}
+      {active && showMobileLayout && (
         <MobileConnectionsView
           filter={mobileFilter}
           activeTab={mobileTab}
