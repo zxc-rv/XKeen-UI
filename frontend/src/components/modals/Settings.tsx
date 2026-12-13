@@ -1118,10 +1118,11 @@ export function SettingsModal() {
                       </SelectContent>
                     </Select>
                   </Field>
+                  <Separator className="my-2" />
                   <Field orientation="horizontal" className="px-0 py-3">
                     <FieldContent>
-                      <FieldLabel htmlFor="mobile-liquid-glass">Liquid Glass</FieldLabel>
-                      <FieldDescription className="text-[13px]">Эффект стекла на нижней панели телефона</FieldDescription>
+                      <FieldLabel htmlFor="mobile-liquid-glass">Эффекты стекла</FieldLabel>
+                      <FieldDescription className="text-[13px]">Использовать эффекты стекла на мобильной панели вкладок</FieldDescription>
                     </FieldContent>
                     <Switch id="mobile-liquid-glass" checked={liquidGlass} onCheckedChange={setLiquidGlass} />
                   </Field>
