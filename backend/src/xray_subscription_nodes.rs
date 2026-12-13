@@ -273,6 +273,9 @@ fn transport_identity(base: &str, node: &Value) -> Result<String, &'static str> 
 pub fn migrate_split_identities(
     downloaded: &[Value], installed: &[Value], known_tags: &mut BTreeMap<String, String>,
 ) -> Result<(), &'static str> {
+    if installed.is_empty() || known_tags.is_empty() {
+        return Ok(());
+    }
     let incoming = subscription_identities(downloaded, &BTreeMap::new())?;
     for old in installed {
         let Some(base) = stable_identity(old) else { continue };
@@ -725,11 +728,23 @@ mod tests {
         .unwrap();
         assert_eq!(reconciled.len(), 2);
         assert_eq!(tags.len(), 2);
-        let mut duplicate = first.clone();
-        duplicate["tag"] = "duplicate label".into();
+        let mut duplicate_distinct_tag = first.clone();
+        duplicate_distinct_tag["tag"] = "duplicate label".into();
+        let (reconciled_dup, dup_tags) = reconcile(
+            vec![first.clone(), duplicate_distinct_tag],
+            &BTreeSet::new(),
+            None,
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+            "inherit",
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert_eq!(reconciled_dup.len(), 2);
+        assert_eq!(dup_tags.len(), 2);
         assert!(
             reconcile(
-                vec![first, duplicate],
+                vec![first.clone(), first],
                 &BTreeSet::new(),
                 None,
                 &BTreeMap::new(),
@@ -864,5 +879,13 @@ mod tests {
 
         assert_eq!(updated[0]["tag"], "user-stable-tag");
         assert_eq!(tags.get(&identity).map(String::as_str), Some("user-stable-tag"));
+    }
+
+    #[test]
+    fn migrate_split_identities_skips_when_nothing_installed_or_known() {
+        let malformed = vec![json!({"protocol": "vless"})];
+        let mut empty_known = BTreeMap::new();
+        assert!(migrate_split_identities(&malformed, &[], &mut empty_known).is_ok());
+        assert!(migrate_split_identities(&malformed, &malformed, &mut empty_known).is_ok());
     }
 }
