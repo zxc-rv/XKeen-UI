@@ -385,7 +385,7 @@
 
 @media (max-width: 767px) {
   html.app-standalone .mobile-panel-nav {
-    bottom: 1rem;
+    bottom: 1.25rem;
   }
 }
 
