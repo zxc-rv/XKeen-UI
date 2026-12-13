@@ -10,9 +10,9 @@ import { formatBytesRu, formatSpeedRu } from './format'
 import type { TopologyGraphData, TopologyLinkItem, TopologyNodeItem, TopologyWeightMode } from './types'
 
 const LIMIT_ITEMS = [
-  { value: '6', label: 'Топ 6 на слой' },
-  { value: '10', label: 'Топ 10 на слой' },
-  { value: '16', label: 'Топ 16 на слой' },
+  { value: '6', label: 'До 6 узлов' },
+  { value: '10', label: 'До 10 узлов' },
+  { value: '16', label: 'До 16 узлов' },
 ]
 
 const LAYER_TITLES: Record<0 | 1 | 2 | 3, string> = {

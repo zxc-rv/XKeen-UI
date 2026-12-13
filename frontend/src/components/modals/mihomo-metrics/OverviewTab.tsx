@@ -278,7 +278,6 @@ export const OverviewTab = memo(function OverviewTab({
         <Card size="sm" className="border-border border">
           <CardHeader>
             <CardTitle>Скорости трафика</CardTitle>
-            <CardDescription>Скачивание и отдача за {windowSeconds / 60} мин</CardDescription>
             <CardAction>
               <div className="flex items-center gap-2 text-xs">
                 {SPEED_SERIES.map((s) => (
@@ -305,7 +304,6 @@ export const OverviewTab = memo(function OverviewTab({
         <Card size="sm" className="border-border border">
           <CardHeader>
             <CardTitle>Потребление памяти</CardTitle>
-            <CardDescription>Ядро Mihomo</CardDescription>
             <CardAction>
               <div className="flex items-center gap-2 text-xs">
                 {MEMORY_SERIES.map((s) => (
@@ -332,9 +330,7 @@ export const OverviewTab = memo(function OverviewTab({
         <Card size="sm" className="border-border border">
           <CardHeader>
             <CardTitle>Динамика нагрузки</CardTitle>
-            <CardDescription>
-              {loadChartMode === 'connections' ? 'Активные и новые соединения' : 'Загрузка CPU ядра и роутера'}
-            </CardDescription>
+            {loadChartMode === 'cpu' && <CardDescription>Загрузка CPU ядра и роутера</CardDescription>}
             <CardAction>
               <ToggleGroup
                 size="sm"
@@ -435,7 +431,6 @@ export const OverviewTab = memo(function OverviewTab({
         <Card size="sm" className="border-border border">
           <CardHeader>
             <CardTitle>Топ срабатываний правил</CardTitle>
-            <CardDescription>Наиболее частые маршруты (Hits)</CardDescription>
             <CardAction>
               <Button variant="ghost" size="xs" onClick={() => onSelectTab('rules')}>
                 Все ({rules.length})

@@ -20,7 +20,7 @@ const SORT_ITEMS = [
   { value: 'speed', label: 'По текущей скорости' },
   { value: 'download', label: 'По скачиванию' },
   { value: 'upload', label: 'По отдаче' },
-  { value: 'active', label: 'По активным соединениям' },
+  { value: 'active', label: 'По соединениям' },
   { value: 'name', label: 'По имени / IP' },
 ]
 
@@ -32,7 +32,14 @@ export const DevicesTab = memo(function DevicesTab({ devices }: Props) {
   const [query, setQuery] = useState('')
   const [sortKey, setSortKey] = useState<DeviceSortKey>('total')
   const [sortAsc, setSortAsc] = useState(false)
-  const [expandedIp, setExpandedIp] = useState<string | null>(null)
+  const [expandedIps, setExpandedIps] = useState<Set<string>>(() => new Set())
+  const toggleExpanded = (ip: string) =>
+    setExpandedIps((prev) => {
+      const next = new Set(prev)
+      if (next.has(ip)) next.delete(ip)
+      else next.add(ip)
+      return next
+    })
 
   const grandTotalBytes = useMemo(() => devices.reduce((acc, d) => acc + d.totalBytes, 0), [devices])
   const grandSpeedDown = useMemo(() => devices.reduce((acc, d) => acc + d.downloadSpeed, 0), [devices])
@@ -172,7 +179,7 @@ export const DevicesTab = memo(function DevicesTab({ devices }: Props) {
                   <TableRow>
                     <TableHead className="pl-4">
                       <button type="button" className="cursor-pointer font-medium" onClick={() => toggleSortColumn('name')}>
-                        Устройство / Источник
+                        Источник
                       </button>
                     </TableHead>
                     <TableHead className="text-right">
@@ -182,22 +189,22 @@ export const DevicesTab = memo(function DevicesTab({ devices }: Props) {
                     </TableHead>
                     <TableHead className="text-right">
                       <button type="button" className="cursor-pointer font-medium" onClick={() => toggleSortColumn('speed')}>
-                        Скорость (↓ / ↑)
+                        Скорость
                       </button>
                     </TableHead>
                     <TableHead className="text-right">
                       <button type="button" className="cursor-pointer font-medium" onClick={() => toggleSortColumn('download')}>
-                        Скачано
+                        Скачано ↓
                       </button>
                     </TableHead>
                     <TableHead className="text-right">
                       <button type="button" className="cursor-pointer font-medium" onClick={() => toggleSortColumn('upload')}>
-                        Отдано
+                        Отдано ↑
                       </button>
                     </TableHead>
                     <TableHead className="w-52 pr-4">
                       <button type="button" className="cursor-pointer font-medium" onClick={() => toggleSortColumn('total')}>
-                        Всего / Доля
+                        Всего
                       </button>
                     </TableHead>
                   </TableRow>
@@ -206,14 +213,14 @@ export const DevicesTab = memo(function DevicesTab({ devices }: Props) {
                   {filteredDevices.map((dev) => {
                     const primaryName = dev.name || dev.hostname || dev.ip
                     const share = grandTotalBytes > 0 ? (dev.totalBytes / grandTotalBytes) * 100 : 0
-                    const isExpanded = expandedIp === dev.ip
+                    const isExpanded = expandedIps.has(dev.ip)
 
                     return (
                       <Fragment key={dev.ip}>
                         <TableRow
                           className="cursor-pointer"
                           data-state={isExpanded ? 'selected' : undefined}
-                          onClick={() => setExpandedIp((prev) => (prev === dev.ip ? null : dev.ip))}
+                          onClick={() => toggleExpanded(dev.ip)}
                         >
                           <TableCell className="pl-4">
                             <div className="flex items-center gap-2">
@@ -228,7 +235,6 @@ export const DevicesTab = memo(function DevicesTab({ devices }: Props) {
                           </TableCell>
                           <TableCell className="text-right font-mono tabular-nums">
                             <Badge variant={dev.activeConnections > 0 ? 'emerald' : 'secondary'}>{dev.activeConnections} акт.</Badge>
-                            <span className="text-muted-foreground ml-1.5 text-xs">/ {dev.totalConnections}</span>
                           </TableCell>
                           <TableCell className="text-right font-mono text-xs tabular-nums">
                             <div className="flex flex-col items-end">
@@ -300,14 +306,9 @@ export const DevicesTab = memo(function DevicesTab({ devices }: Props) {
             {filteredDevices.map((dev) => {
               const primaryName = dev.name || dev.hostname || dev.ip
               const share = grandTotalBytes > 0 ? (dev.totalBytes / grandTotalBytes) * 100 : 0
-              const isExpanded = expandedIp === dev.ip
+              const isExpanded = expandedIps.has(dev.ip)
               return (
-                <Card
-                  key={dev.ip}
-                  size="sm"
-                  className="border-border cursor-pointer border"
-                  onClick={() => setExpandedIp((prev) => (prev === dev.ip ? null : dev.ip))}
-                >
+                <Card key={dev.ip} size="sm" className="border-border cursor-pointer border" onClick={() => toggleExpanded(dev.ip)}>
                   <CardHeader>
                     <CardTitle className="truncate">{primaryName}</CardTitle>
                     <CardDescription className="font-mono text-xs">{dev.ip}</CardDescription>
