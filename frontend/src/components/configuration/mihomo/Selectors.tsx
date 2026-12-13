@@ -146,6 +146,31 @@ function getProxyHistory(proxy?: ProxyInfo): ProxyHistory[] {
   return Array.isArray(proxy?.history) ? proxy.history : []
 }
 
+interface PickerBox {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+const PICKER_OPEN_CLIP_PATH = 'inset(0px 0px 0px 0px round 12px)'
+const PICKER_EASE = [0.32, 0.72, 0, 1] as const
+
+function getPickerClipPath(from: PickerBox, to: PickerBox): string {
+  const top = Math.max(0, from.top - to.top)
+  const left = Math.max(0, from.left - to.left)
+  const right = Math.max(0, to.left + to.width - from.left - from.width)
+  const bottom = Math.max(0, to.top + to.height - from.top - from.height)
+  return `inset(${top}px ${right}px ${bottom}px ${left}px round 12px)`
+}
+
+function readInheritedText(element: HTMLElement | null): React.CSSProperties {
+  if (!element) return {}
+  const { fontSize, lineHeight } = getComputedStyle(element)
+  const ratio = parseFloat(lineHeight) / parseFloat(fontSize)
+  return { fontSize, lineHeight: Number.isFinite(ratio) ? ratio : 'normal' }
+}
+
 function DelayHistoryList({ history }: { history: ProxyHistory[] }) {
   return (
     <div className="flex min-w-35 flex-col gap-1">
@@ -1022,10 +1047,8 @@ const SelectorRow = memo(function SelectorRow({
   const [searchQuery, setSearchQuery] = useState('')
   const [pickerAnimationReady, setPickerAnimationReady] = useState(false)
   const [pickerClosing, setPickerClosing] = useState(false)
-  const [pickerMotionBoxes, setPickerMotionBoxes] = useState<{
-    from: { left: number; top: number; width: number; height: number }
-    to: { left: number; top: number; width: number; height: number }
-  } | null>(null)
+  const [pickerTextStyle, setPickerTextStyle] = useState<React.CSSProperties>({})
+  const [pickerMotionBoxes, setPickerMotionBoxes] = useState<{ from: PickerBox; to: PickerBox } | null>(null)
   const pickerAnchorRef = useRef<HTMLDivElement>(null)
   const pickerCardRef = useRef<HTMLDivElement>(null)
   const pickerHeaderRef = useRef<HTMLDivElement>(null)
@@ -1069,7 +1092,7 @@ const SelectorRow = memo(function SelectorRow({
       const lastNode = pickerNodes && pickerNodes.length > 0 ? pickerNodes.item(pickerNodes.length - 1).getBoundingClientRect() : null
       const gridContentHeight =
         grid && firstNode && lastNode ? lastNode.bottom - grid.getBoundingClientRect().top : (grid?.scrollHeight ?? 0)
-      const contentHeight = Math.ceil(headerHeight + gridContentHeight + 36)
+      const contentHeight = Math.ceil(headerHeight + gridContentHeight + 34)
       const height = Math.min(contentHeight, heightLimit)
       if (card) card.style.width = originalWidth ?? ''
       setPickerMotionBoxes((current) =>
@@ -1219,20 +1242,27 @@ const SelectorRow = memo(function SelectorRow({
   if (display === 'tiles') {
     const selectedName = selectedProxy ? selector.now : isSmart ? 'Автовыбор' : 'Не выбрано'
     const isOpen = activePickerSelector === selectorName
+    const readAnchorBox = (): PickerBox | null => {
+      const rect = pickerAnchorRef.current?.getBoundingClientRect()
+      return rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null
+    }
     const onPickerOpenChange = (open: boolean) => {
       if (open) {
         setPickerClosing(false)
-        const rect = pickerAnchorRef.current?.getBoundingClientRect()
-        if (rect) {
-          const from = { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
-          setPickerMotionBoxes({ from, to: from })
-        }
+        const from = readAnchorBox()
+        if (from) setPickerMotionBoxes({ from, to: from })
+        setPickerTextStyle(readInheritedText(pickerAnchorRef.current))
         onPickerChange(selectorName)
       } else if (activePickerSelector === selectorName) {
-        if (isMobileViewport) setPickerClosing(true)
-        else onPickerChange(null)
+        if (!isMobileViewport) return onPickerChange(null)
+        const from = readAnchorBox()
+        if (from) setPickerMotionBoxes((current) => current && { ...current, from })
+        setPickerClosing(true)
       }
     }
+    const fallbackPickerBox: PickerBox = { left: 12, top: 12, width: window.innerWidth - 24, height: 120 }
+    const pickerBoxes = pickerMotionBoxes ?? { from: fallbackPickerBox, to: fallbackPickerBox }
+    const closedClipPath = getPickerClipPath(pickerBoxes.from, pickerBoxes.to)
     const trigger = (
       <button
         type="button"
@@ -1398,7 +1428,7 @@ const SelectorRow = memo(function SelectorRow({
                   onClick={() => onPickerOpenChange(false)}
                   initial={{ opacity: 0 }}
                   animate={{ opacity: pickerClosing ? 0 : 1 }}
-                  transition={{ duration: 0.25, ease: [0, 0, 0.2, 1] }}
+                  transition={{ duration: 0.3, ease: PICKER_EASE }}
                 />
               }
               className="!fixed !inset-0 !h-[100dvh] !w-screen !max-w-none !translate-x-0 !translate-y-0 !animate-none !gap-0 !overflow-hidden !bg-transparent !p-0 !ring-0 !transition-none !duration-0"
@@ -1415,15 +1445,16 @@ const SelectorRow = memo(function SelectorRow({
             >
               <m.div
                 ref={pickerCardRef}
-                initial={pickerMotionBoxes?.from ?? { left: 12, top: 12, width: window.innerWidth - 24, height: 120 }}
-                animate={
+                initial={{ clipPath: closedClipPath, ...pickerBoxes.from }}
+                animate={{
+                  clipPath: pickerClosing ? PICKER_OPEN_CLIP_PATH : pickerAnimationReady ? [closedClipPath, PICKER_OPEN_CLIP_PATH] : closedClipPath,
+                  ...(pickerClosing ? pickerBoxes.from : pickerBoxes.to),
+                }}
+                transition={
                   pickerClosing
-                    ? (pickerMotionBoxes?.from ?? { left: 12, top: 12, width: window.innerWidth - 24, height: 120 })
-                    : pickerAnimationReady
-                      ? (pickerMotionBoxes?.to ?? { left: 12, top: 12, width: window.innerWidth - 24, height: 120 })
-                      : (pickerMotionBoxes?.from ?? { left: 12, top: 12, width: window.innerWidth - 24, height: 120 })
+                    ? { duration: 0.3, ease: PICKER_EASE }
+                    : { duration: 0, clipPath: { duration: pickerAnimationReady ? 0.3 : 0, ease: PICKER_EASE } }
                 }
-                transition={{ duration: 0.2, ease: [0, 0, 0.2, 1] }}
                 onAnimationComplete={() => {
                   if (!pickerClosing) return
                   if (activePickerSelector === selectorName) onPickerChange(null)
@@ -1435,166 +1466,184 @@ const SelectorRow = memo(function SelectorRow({
                   setSearchOpen(false)
                   setSearchQuery('')
                 }}
-                className="bg-input-background border-border text-foreground flex max-h-[70dvh] min-w-0 flex-col gap-2.5 overflow-hidden rounded-xl border p-3 font-sans shadow-xl pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+                className="bg-input-background border-border text-foreground max-h-[70dvh] min-w-0 overflow-hidden rounded-xl font-sans shadow-xl ring-1 ring-border ring-inset pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
               >
-                <DialogHeader ref={pickerHeaderRef} className="gap-2">
-                  <DialogTitle className="sr-only">Выбор сервера для {selectorName}</DialogTitle>
-                  <div className="flex min-w-0 items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      {pickerHeading}
-                      <div className="text-muted-foreground mt-2 flex min-w-0 items-center gap-1.5 text-xs">
-                        <span className="shrink-0 text-xs tracking-wide uppercase">
-                          {selector.type} ({filteredSortedProxies.length})
-                        </span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          className="size-6 shrink-0"
-                          aria-label={searchOpen ? 'Закрыть поиск подключений' : 'Поиск подключений'}
-                          aria-expanded={searchOpen}
-                          onClick={() => {
-                            if (searchOpen) setSearchQuery('')
-                            setSearchOpen((open) => !open)
-                          }}
-                        >
-                          {searchOpen ? <IconX size={14} /> : <IconSearch size={14} />}
-                        </Button>
-                        <div
-                          role="button"
-                          tabIndex={0}
-                          aria-label="Свернуть окно выбора серверов"
-                          onClick={() => onPickerOpenChange(false)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter' || event.key === ' ') {
-                              event.preventDefault()
-                              onPickerOpenChange(false)
-                            }
-                          }}
-                          className="min-h-6 min-w-8 flex-1 cursor-pointer touch-manipulation rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-                        />
-                      </div>
-                    </div>
-                    <div className="-mt-1 flex shrink-0 flex-col items-center gap-1">
-                      {selector.icon && (
-                        <img
-                          src={selector.icon}
-                          alt=""
-                          className="size-8 rounded-sm object-contain"
-                          onError={(e) => ((e.target as HTMLImageElement).style.display = 'none')}
-                        />
-                      )}
-                      <div className="flex items-center gap-1">
-                        {isSmart && (
-                          <Popover open={flushConfirmOpen} onOpenChange={setFlushConfirmOpen}>
-                            <Tooltip>
-                              <TooltipTrigger
-                                render={
-                                  <PopoverTrigger
-                                    render={
-                                      <Button variant="outline" size="icon-sm" aria-label="Сбросить smart-веса" disabled={isFlushingSmart}>
-                                        {isFlushingSmart ? <IconLoader2 size={13} className="animate-spin" /> : <IconScaleOff size={13} />}
-                                      </Button>
-                                    }
-                                  />
-                                }
-                              />
-                              {!flushConfirmOpen && <TooltipContent>Сбросить smart-веса</TooltipContent>}
-                            </Tooltip>
-                            <PopoverContent align="end">
-                              <PopoverHeader>
-                                <PopoverTitle>Вы уверены, что хотите сбросить smart-веса?</PopoverTitle>
-                              </PopoverHeader>
-                              <div className="flex justify-end gap-2">
-                                <Button size="sm" variant="outline" onClick={() => setFlushConfirmOpen(false)}>
-                                  Нет
-                                </Button>
-                                <Button size="sm" variant="destructive" onClick={() => void handleFlushSmartConfirm()}>
-                                  Да
-                                </Button>
-                              </div>
-                            </PopoverContent>
-                          </Popover>
-                        )}
-                        <Tooltip open={pickerHeaderPingTooltip.open} onOpenChange={pickerHeaderPingTooltip.setOpen}>
-                          <TooltipTrigger
-                            closeOnClick={false}
-                            render={
-                              <Button
-                                variant="outline"
-                                size={selectedDigits === 0 ? 'icon-sm' : 'sm'}
-                                aria-label="Замерить все серверы селектора"
-                                className={cn(
-                                  selectedDigits > 0 && [
-                                    'min-w-8 justify-center px-0 text-xs font-medium tabular-nums',
-                                    delayColor(selectedDelay),
-                                  ]
-                                )}
-                                style={selectedDigits > 0 ? { width: `calc(${selectedDigits}ch + 1rem)` } : undefined}
-                                {...pickerHeaderPingTooltip.triggerProps}
-                                disabled={isTesting}
-                                onClick={() => {
-                                  if (pickerHeaderPingTooltip.consumeClick()) return
-                                  onTestAll(selectorName)
-                                }}
-                              >
-                                {isTesting ? (
-                                  <Spinner variant="dots" />
-                                ) : showSelectedDelay ? (
-                                  selectedDelay
-                                ) : (
-                                  <IconBolt size={13} />
-                                )}
-                              </Button>
-                            }
-                          />
-                          {groupPingHistory.length > 0 ? (
-                            <TooltipContent side="top" className="p-2">
-                              <DelayHistoryList history={groupPingHistory} />
-                            </TooltipContent>
-                          ) : (
-                            <TooltipContent>Замерить все серверы</TooltipContent>
-                          )}
-                        </Tooltip>
-                      </div>
-                    </div>
-                  </div>
-                  {searchOpen && (
-                    <div className="relative">
-                      <Input
-                        ref={searchInputRef}
-                        value={searchQuery}
-                        onChange={(event) => setSearchQuery(event.target.value)}
-                        placeholder="Поиск подключений"
-                        aria-label="Поиск подключений"
-                        className="text-foreground placeholder:text-muted-foreground h-8 pr-8 font-sans select-text"
-                      />
-                      {searchQuery && (
-                        <button
-                          type="button"
-                          className="text-muted-foreground hover:text-foreground absolute top-1/2 right-2 -translate-y-1/2"
-                          aria-label="Очистить поиск"
-                          onClick={() => setSearchQuery('')}
-                        >
-                          <IconX size={14} />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </DialogHeader>
                 <m.div
-                  className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: pickerAnimationReady && !pickerClosing ? 1 : 0 }}
-                  transition={{ duration: 0.2, ease: [0, 0, 0.2, 1] }}
+                  className="flex h-full min-w-0 flex-col gap-2.5 px-2.5 py-3 sm:px-3"
+                  style={pickerClosing ? { width: pickerBoxes.to.width, height: pickerBoxes.to.height } : undefined}
+                  initial={false}
+                  animate={{ opacity: pickerClosing ? 0 : 1 }}
+                  transition={{ duration: 0.15, ease: 'linear' }}
                 >
-                  <div ref={pickerGridRef} className="text-foreground grid grid-cols-2 content-start gap-2 font-sans">
-                    {pickerProxies.length > 0 ? (
-                      proxyCards
-                    ) : (
-                      <div className="text-muted-foreground col-span-full py-6 text-center text-sm">Ничего не найдено</div>
+                  <DialogHeader ref={pickerHeaderRef} className="gap-2">
+                    <DialogTitle className="sr-only">Выбор сервера для {selectorName}</DialogTitle>
+                    <div className="flex min-w-0 items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        {pickerHeading}
+                        <div className="text-muted-foreground mt-2 flex min-w-0 items-center gap-1.5 text-xs">
+                          <span className="shrink-0 text-xs tracking-wide uppercase">
+                            {selector.type} ({filteredSortedProxies.length})
+                          </span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            className="size-6 shrink-0"
+                            aria-label={searchOpen ? 'Закрыть поиск подключений' : 'Поиск подключений'}
+                            aria-expanded={searchOpen}
+                            onClick={() => {
+                              if (searchOpen) setSearchQuery('')
+                              setSearchOpen((open) => !open)
+                            }}
+                          >
+                            {searchOpen ? <IconX size={14} /> : <IconSearch size={14} />}
+                          </Button>
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            aria-label="Свернуть окно выбора серверов"
+                            onClick={() => onPickerOpenChange(false)}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault()
+                                onPickerOpenChange(false)
+                              }
+                            }}
+                            className="min-h-6 min-w-8 flex-1 cursor-pointer touch-manipulation rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                          />
+                        </div>
+                      </div>
+                      <div className="-mt-1 flex shrink-0 flex-col items-center gap-1">
+                        {selector.icon && (
+                          <img
+                            src={selector.icon}
+                            alt=""
+                            className="size-8 rounded-sm object-contain"
+                            onError={(e) => ((e.target as HTMLImageElement).style.display = 'none')}
+                          />
+                        )}
+                        <div className="flex items-center gap-1">
+                          {isSmart && (
+                            <Popover open={flushConfirmOpen} onOpenChange={setFlushConfirmOpen}>
+                              <Tooltip>
+                                <TooltipTrigger
+                                  render={
+                                    <PopoverTrigger
+                                      render={
+                                        <Button variant="outline" size="icon-sm" aria-label="Сбросить smart-веса" disabled={isFlushingSmart}>
+                                          {isFlushingSmart ? <IconLoader2 size={13} className="animate-spin" /> : <IconScaleOff size={13} />}
+                                        </Button>
+                                      }
+                                    />
+                                  }
+                                />
+                                {!flushConfirmOpen && <TooltipContent>Сбросить smart-веса</TooltipContent>}
+                              </Tooltip>
+                              <PopoverContent align="end">
+                                <PopoverHeader>
+                                  <PopoverTitle>Вы уверены, что хотите сбросить smart-веса?</PopoverTitle>
+                                </PopoverHeader>
+                                <div className="flex justify-end gap-2">
+                                  <Button size="sm" variant="outline" onClick={() => setFlushConfirmOpen(false)}>
+                                    Нет
+                                  </Button>
+                                  <Button size="sm" variant="destructive" onClick={() => void handleFlushSmartConfirm()}>
+                                    Да
+                                  </Button>
+                                </div>
+                              </PopoverContent>
+                            </Popover>
+                          )}
+                          <Tooltip open={pickerHeaderPingTooltip.open} onOpenChange={pickerHeaderPingTooltip.setOpen}>
+                            <TooltipTrigger
+                              closeOnClick={false}
+                              render={
+                                <Button
+                                  variant="outline"
+                                  size={selectedDigits === 0 ? 'icon-sm' : 'sm'}
+                                  aria-label="Замерить все серверы селектора"
+                                  className={cn(
+                                    selectedDigits > 0 && [
+                                      'min-w-8 justify-center px-0 text-xs font-medium tabular-nums',
+                                      delayColor(selectedDelay),
+                                    ]
+                                  )}
+                                  style={selectedDigits > 0 ? { width: `calc(${selectedDigits}ch + 1rem)` } : undefined}
+                                  {...pickerHeaderPingTooltip.triggerProps}
+                                  disabled={isTesting}
+                                  onClick={() => {
+                                    if (pickerHeaderPingTooltip.consumeClick()) return
+                                    onTestAll(selectorName)
+                                  }}
+                                >
+                                  {isTesting ? (
+                                    <Spinner variant="dots" />
+                                  ) : showSelectedDelay ? (
+                                    selectedDelay
+                                  ) : (
+                                    <IconBolt size={13} />
+                                  )}
+                                </Button>
+                              }
+                            />
+                            {groupPingHistory.length > 0 ? (
+                              <TooltipContent side="top" className="p-2">
+                                <DelayHistoryList history={groupPingHistory} />
+                              </TooltipContent>
+                            ) : (
+                              <TooltipContent>Замерить все серверы</TooltipContent>
+                            )}
+                          </Tooltip>
+                        </div>
+                      </div>
+                    </div>
+                    {searchOpen && (
+                      <div className="relative">
+                        <Input
+                          ref={searchInputRef}
+                          value={searchQuery}
+                          onChange={(event) => setSearchQuery(event.target.value)}
+                          placeholder="Поиск подключений"
+                          aria-label="Поиск подключений"
+                          className="text-foreground placeholder:text-muted-foreground h-8 pr-8 font-sans select-text"
+                        />
+                        {searchQuery && (
+                          <button
+                            type="button"
+                            className="text-muted-foreground hover:text-foreground absolute top-1/2 right-2 -translate-y-1/2"
+                            aria-label="Очистить поиск"
+                            onClick={() => setSearchQuery('')}
+                          >
+                            <IconX size={14} />
+                          </button>
+                        )}
+                      </div>
                     )}
-                  </div>
+                  </DialogHeader>
+                  <m.div
+                    className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: pickerAnimationReady && !pickerClosing ? 1 : 0 }}
+                    transition={{ duration: 0.2, ease: PICKER_EASE }}
+                  >
+                    <div ref={pickerGridRef} className="text-foreground grid grid-cols-2 content-start gap-2 font-sans">
+                      {pickerProxies.length > 0 ? (
+                        proxyCards
+                      ) : (
+                        <div className="text-muted-foreground col-span-full py-6 text-center text-sm">Ничего не найдено</div>
+                      )}
+                    </div>
+                  </m.div>
+                </m.div>
+                <m.div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-0 left-0"
+                  style={{ ...pickerTextStyle, width: pickerBoxes.from.width, height: pickerBoxes.from.height }}
+                  initial={false}
+                  animate={{ opacity: pickerClosing ? 1 : 0 }}
+                  transition={{ duration: 0.15, delay: pickerClosing ? 0.15 : 0, ease: 'linear' }}
+                >
+                  {trigger}
                 </m.div>
               </m.div>
             </DialogContent>
