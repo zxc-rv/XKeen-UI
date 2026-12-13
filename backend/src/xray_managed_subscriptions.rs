@@ -1244,16 +1244,20 @@ where
     fs::create_dir_all(paths.metadata.parent().ok_or("Каталог подписок недоступен")?)
         .await
         .map_err(|_| "Ошибка создания каталога подписок")?;
+    let mut api_ready = api_configured == Some(true);
     let use_api = if hot_apply_safe {
         match api_configured {
             Some(configured) => configured,
-            None => ensure_subscription_api(state.ok_or("Настройки панели недоступны")?, &others).await?,
+            None => {
+                let configured = ensure_subscription_api(state.ok_or("Настройки панели недоступны")?, &others).await?;
+                api_ready = configured;
+                configured
+            }
         }
     } else {
         if !apply_runtime && api_configured.is_none() && config_dir == Path::new(XRAY_CONF_DIR) {
-            // Adding a subscription only provisions the API file when none is
-            // configured yet. The new outbounds are applied on the next update.
-            ensure_subscription_api(state.ok_or("Настройки панели недоступны")?, &others).await?;
+            // Adding a subscription provisions the API file when none is configured yet.
+            api_ready = ensure_subscription_api(state.ok_or("Настройки панели недоступны")?, &others).await?;
         }
         false
     };
@@ -1284,9 +1288,20 @@ where
                 )
                 .await
                 .map_err(|_| "Ошибка применения конфигурации")?;
+            } else if config_dir == Path::new(XRAY_CONF_DIR)
+                && api_ready
+                && is_running()
+                && let Err(err) = ensure_runtime_outbounds(&planned).await
+            {
+                log("WARN", format!("Не удалось добавить Outbounds подписки в рантайм Xray: {err}"));
             }
-        } else if apply_runtime && use_api && is_running() {
-            let _ = ensure_runtime_outbounds(&planned).await;
+        } else if apply_runtime
+            && config_dir == Path::new(XRAY_CONF_DIR)
+            && api_ready
+            && is_running()
+            && let Err(err) = ensure_runtime_outbounds(&planned).await
+        {
+            log("WARN", format!("Не удалось синхронизировать Outbounds подписки в рантайме Xray: {err}"));
         }
         saved.tags = tags;
         // A preview is only for the initial apply. Future manual/scheduled refreshes
