@@ -384,7 +384,7 @@ export function GuiOutbounds({ editorRef, configs, activeConfigIndex }: Props) {
   return (
     <TooltipProvider delayDuration={500}>
       <div className="absolute inset-x-0 inset-y-2.5 -mb-2 flex flex-col sm:inset-y-4">
-        <div ref={scrollRef} className="flex min-h-0 flex-1 scrollbar-thin flex-col gap-2 overflow-y-auto px-2.5 pb-2 sm:px-4">
+        <div ref={scrollRef} className="flex min-h-0 flex-1 scrollbar-thin flex-col gap-2 overflow-y-auto px-2.5 pb-2 sm:pr-2 sm:pl-4">
           {outbounds.length === 0 ? (
             <Empty>
               <EmptyHeader>
@@ -421,7 +421,7 @@ export function GuiOutbounds({ editorRef, configs, activeConfigIndex }: Props) {
           )}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-xl p-0">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-xl px-2.5 sm:px-4">
           <InputGroup className="min-w-40 flex-1">
             <InputGroupInput
               value={link}
