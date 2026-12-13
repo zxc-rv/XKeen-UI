@@ -421,7 +421,7 @@ export function GuiOutbounds({ editorRef, configs, activeConfigIndex }: Props) {
           )}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-xl px-2.5 sm:px-4">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-xl px-2.5 pt-2 sm:px-4">
           <InputGroup className="min-w-40 flex-1">
             <InputGroupInput
               value={link}
