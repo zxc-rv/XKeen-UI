@@ -404,11 +404,7 @@ export const TopologyTab = memo(function TopologyTab({ buildTopology }: Props) {
                     <span>Соединений: {focusedNode.connections}</span>
                   </div>
                 </>
-              ) : (
-                <span className="text-muted-foreground">
-                  Наведите курсор или нажмите на любой узел, чтобы зафиксировать и изучить его цепочку маршрутизации.
-                </span>
-              )}
+              ) : null}
             </div>
           </CardContent>
         </Card>

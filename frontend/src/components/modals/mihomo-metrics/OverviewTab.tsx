@@ -214,7 +214,9 @@ export const OverviewTab = memo(function OverviewTab({
           <CardHeader>
             <CardTitle>Память Mihomo</CardTitle>
             <CardAction>
-              <Badge variant={memoryWsAlive ? 'sky' : 'secondary'}>
+              <Badge
+                variant={!memoryWsAlive ? 'secondary' : memSharePercent >= 50 ? 'destructive' : memSharePercent >= 25 ? 'amber' : 'emerald'}
+              >
                 {memSharePercent > 0 ? `${memSharePercent.toFixed(1)}% RAM` : 'RAM'}
               </Badge>
             </CardAction>
