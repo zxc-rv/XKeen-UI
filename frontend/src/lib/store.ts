@@ -40,7 +40,7 @@ const initialSettings: AppSettings = {
   mihomoRepo: DEFAULT_MIHOMO_REPO,
   pingTestUrl: DEFAULT_PING_TEST_URL,
   pingTestTimeout: DEFAULT_PING_TEST_TIMEOUT,
-  showSourceName: false,
+  showSourceName: true,
   closeConnectionsOnApply: false,
   mobileLayout: true,
   pingMode: 'double_keep_alive',
@@ -535,7 +535,12 @@ export async function fetchClashProxies(port: string, secret?: string | null, si
         ...(providersData.providers && {
           proxyProviders: Object.values(providersData.providers)
             .filter((provider) => ALLOWED_PROXY_VEHICLE_TYPES.has(normalizeVehicleType(provider.vehicleType)))
-            .map((provider) => reuseUnchanged(previousProviders.find((previous) => previous.name === provider.name), provider)),
+            .map((provider) =>
+              reuseUnchanged(
+                previousProviders.find((previous) => previous.name === provider.name),
+                provider
+              )
+            ),
           proxyProvidersLoaded: true,
         }),
         ...(!silent && { loading: false }),

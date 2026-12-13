@@ -127,6 +127,7 @@ interface DeviceListHost {
 
 interface DeviceListResponse {
   success?: boolean
+  unsupported?: boolean
   host?: DeviceListHost[]
 }
 
@@ -149,6 +150,7 @@ const sourceNameCache = new Map<string, string | null>()
 const sourceNameRetryAt = new Map<string, number>()
 let sourceNameRetryTimer: ReturnType<typeof setTimeout> | null = null
 let sourceNameRequest: Promise<void> | null = null
+let sourceNameUnsupported = false
 const useSourceNameStore = create<{ version: number }>(() => ({ version: 0 }))
 
 function trimMap<K, V>(map: Map<K, V>, cap: number) {
@@ -266,13 +268,13 @@ function scheduleSourceNameRetry() {
 }
 
 function shouldRefreshSourceName(ip: string, now = Date.now()): boolean {
-  if (!isResolvableSourceIP(ip)) return false
+  if (sourceNameUnsupported || !isResolvableSourceIP(ip)) return false
   if (!sourceNameCache.has(ip)) return true
   return sourceNameCache.get(ip) === null && (sourceNameRetryAt.get(ip) ?? 0) <= now
 }
 
 function collectRefreshableSourceIPs(state: ConnectionsState, enabled: boolean): string[] {
-  if (!enabled) return []
+  if (!enabled || sourceNameUnsupported) return []
 
   const ips = new Set<string>()
   const now = Date.now()
@@ -293,6 +295,7 @@ function useSourceName(ip: string, enabled: boolean): string | null {
 }
 
 async function refreshSourceNames(sourceIps: string[]) {
+  if (sourceNameUnsupported) return
   const missingIps = Array.from(new Set(sourceIps.filter((ip) => shouldRefreshSourceName(ip))))
   if (missingIps.length === 0) return
   if (sourceNameRequest) {
@@ -306,6 +309,15 @@ async function refreshSourceNames(sourceIps: string[]) {
       const retryAt = Date.now() + SOURCE_NAME_MISS_RETRY_MS
       const data = await apiCall<DeviceListResponse>('GET', 'device-list')
       if (!data.success) {
+        if (data.unsupported) {
+          sourceNameUnsupported = true
+          sourceNameRetryAt.clear()
+          if (sourceNameRetryTimer) {
+            clearTimeout(sourceNameRetryTimer)
+            sourceNameRetryTimer = null
+          }
+          return
+        }
         changed = cacheSourceNameMisses(missingIps, retryAt)
         return
       }
