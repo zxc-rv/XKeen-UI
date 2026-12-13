@@ -1,4 +1,3 @@
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
@@ -9,7 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
-import { IconAlertTriangle, IconArrowRight, IconChevronDown, IconChevronUp, IconFileUpload, IconRoute, IconX } from '@tabler/icons-react'
+import { IconArrowRight, IconChevronDown, IconChevronUp, IconFileUpload, IconRoute, IconX } from '@tabler/icons-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiCall, buildClashHeaders, capitalize, clashFetch } from '../../lib/api'
 import { useAppContext, useModalContext } from '../../lib/store'
@@ -61,7 +60,6 @@ interface RouteTestRunResponse {
   error?: string
   core?: Core
   results?: RouteTestResult[]
-  warnings?: string[]
 }
 
 interface ProxyLite {
@@ -219,7 +217,6 @@ export function RouteTesterModal() {
 
   const [running, setRunning] = useState(false)
   const [results, setResults] = useState<RouteTestResult[] | null>(null)
-  const [warnings, setWarnings] = useState<string[]>([])
   const [chains, setChains] = useState<Record<string, string[]>>({})
   const [filter, setFilter] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -308,7 +305,6 @@ export function RouteTesterModal() {
     const runId = ++runIdRef.current
     setRunning(true)
     setResults(null)
-    setWarnings([])
     setChains({})
     setFilter(null)
     setExpanded(new Set())
@@ -344,7 +340,6 @@ export function RouteTesterModal() {
         return
       }
       setResults(data.results ?? [])
-      setWarnings(data.warnings ?? [])
     } catch (e) {
       if ((e as Error).name === 'AbortError') return
       if (runIdRef.current !== runId) return
@@ -583,23 +578,9 @@ export function RouteTesterModal() {
           </div>
         </div>
 
-        {(warnings.length > 0 || results) && (
+        {results && (
           <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
-            {warnings.length > 0 && (
-              <Alert variant="destructive" className="shrink-0 px-3 py-2.5">
-                <IconAlertTriangle className="size-4" />
-                <AlertTitle className="text-xs">Предупреждения</AlertTitle>
-                <AlertDescription className="text-xs">
-                  <ul className="list-disc space-y-0.5 pl-4">
-                    {warnings.map((warning, index) => (
-                      <li key={index}>{warning}</li>
-                    ))}
-                  </ul>
-                </AlertDescription>
-              </Alert>
-            )}
-
-            {results && results.length > 0 && (
+            {results.length > 0 && (
               <div className="flex shrink-0 flex-wrap gap-1.5">
                 {chipEntries.map((entry) => (
                   <Badge
@@ -614,29 +595,23 @@ export function RouteTesterModal() {
               </div>
             )}
 
-            {results && (
-              <div className="border-border bg-input-background min-h-0 flex-1 scrollbar-thin space-y-2 overflow-y-auto rounded-xl border p-2">
-                {results.length === 0 ? (
-                  <div className="text-muted-foreground flex h-20 items-center justify-center text-xs">Нет результатов</div>
-                ) : (
-                  filteredResults.map((r) => (
-                    <ResultRow
-                      key={r.target}
-                      result={r}
-                      chain={r.outbound ? chains[r.outbound] : undefined}
-                      expanded={expanded.has(r.target)}
-                      onToggle={() => toggleExpanded(r.target)}
-                    />
-                  ))
-                )}
-              </div>
-            )}
+            <div className="border-border bg-input-background min-h-0 flex-1 scrollbar-thin space-y-2 overflow-y-auto rounded-xl border p-2">
+              {results.length === 0 ? (
+                <div className="text-muted-foreground flex h-20 items-center justify-center text-xs">Нет результатов</div>
+              ) : (
+                filteredResults.map((r) => (
+                  <ResultRow
+                    key={r.target}
+                    result={r}
+                    chain={r.outbound ? chains[r.outbound] : undefined}
+                    expanded={expanded.has(r.target)}
+                    onToggle={() => toggleExpanded(r.target)}
+                  />
+                ))
+              )}
+            </div>
           </div>
         )}
-
-        <p className="text-muted-foreground shrink-0 pt-1 text-center text-xs">
-          В зависимости от конфигурации DNS/sniffer могут быть неточности
-        </p>
       </DialogContent>
     </Dialog>
   )
