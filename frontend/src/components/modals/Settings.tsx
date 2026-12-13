@@ -1,3 +1,4 @@
+import { useMobileNavStyle } from '@/lib/mobile-nav-style'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ClearIcon } from '@/components/ui/clear-icon'
@@ -852,6 +853,8 @@ function AuthSettingsField({
 }
 
 export function SettingsModal() {
+  const liquidGlass = useMobileNavStyle((s) => s.liquidGlass)
+  const setLiquidGlass = useMobileNavStyle((s) => s.setLiquidGlass)
   const { state, dispatch, showToast } = useAppContext({ includeSettings: true })
   const { modals } = useModalContext()
   const { settings } = state
@@ -1114,6 +1117,14 @@ export function SettingsModal() {
                         </SelectGroup>
                       </SelectContent>
                     </Select>
+                  </Field>
+                  <Separator className="my-2" />
+                  <Field orientation="horizontal" className="px-0 py-3">
+                    <FieldContent>
+                      <FieldLabel htmlFor="mobile-liquid-glass">Эффекты стекла</FieldLabel>
+                      <FieldDescription className="text-[13px]">Использовать эффекты стекла на мобильной панели вкладок</FieldDescription>
+                    </FieldContent>
+                    <Switch id="mobile-liquid-glass" checked={liquidGlass} onCheckedChange={setLiquidGlass} />
                   </Field>
                   <Separator className="my-2" />
                   <Field orientation="horizontal" className="px-0 py-3">

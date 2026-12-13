@@ -1,3 +1,4 @@
+import { useMobileNavStyle } from '@/lib/mobile-nav-style'
 import { MANAGED_XRAY_SUBSCRIPTIONS_CHANGED, type ManagedSubscription } from '@/lib/xray-subscription-config'
 import { findMihomoErrorLocation } from './editor/validation'
 import { Button } from '@/components/ui/button'
@@ -582,6 +583,7 @@ export function ConfigPanel({
     clashApiSecret,
     clashApiUnix,
   } = state
+  const liquidGlass = useMobileNavStyle((s) => s.liquidGlass)
   const configHistoryMaxSnapshots = useSettings((s) => s.configHistoryMaxSnapshots)
   const isLocalHistoryEnabled = configHistoryMaxSnapshots > 0
   const guiRouting = useSettings((s) => s.guiRouting)
@@ -1391,26 +1393,43 @@ export function ConfigPanel({
   // would otherwise fall through to the panel behind and select its text on mobile.
   const compactNav = panelNavItems.length <= 3
   const navWidth = compactNav ? 'w-fit' : 'w-full'
+  const activeNavIndex = Math.max(0, panelNavItems.findIndex((item) => item.value === currentPanel))
   const mobilePanelNav = (
     <div className="mobile-panel-nav absolute inset-x-3 z-20 flex justify-center select-none [-webkit-touch-callout:none] before:absolute before:-inset-2 before:content-[''] md:hidden">
       <div
         className={cn(
-          'border-border/70 bg-card/75 relative max-w-full rounded-full border p-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] backdrop-blur-md backdrop-saturate-150 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)]',
+          liquidGlass ? 'border-border/70 bg-card/75 relative max-w-full rounded-full border p-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] backdrop-blur-md backdrop-saturate-150 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)]' : 'border-border bg-card relative max-w-full rounded-full border p-1',
           navWidth
         )}
       >
         <Tabs value={currentPanel} onValueChange={(value) => changePanel(value as PanelTab)} className={cn('gap-0', navWidth)}>
           <TabsList
             variant="line"
-            data-glass-host=""
+            data-glass-host={liquidGlass ? "" : undefined}
             className={cn('relative isolate h-auto! touch-pan-y gap-0 rounded-full bg-transparent p-0', navWidth)}
             onKeyDownCapture={() => setNavKeyboardFocus(true)}
             onPointerDownCapture={() => setNavKeyboardFocus(false)}
           >
-            {isMobile && (
+            {isMobile && liquidGlass && (
               <Suspense fallback={null}>
                 <GlassLens key={panelNavItems.map((item) => item.value).join('|')} value={currentPanel} />
               </Suspense>
+            )}
+            {!liquidGlass && (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'pointer-events-none absolute inset-y-0 left-0 rounded-full transition-[transform,background-color] duration-300 ease-out motion-reduce:transition-none',
+                  currentPanel !== 'log'
+                    ? 'bg-blue-500/15'
+                    : isRunning
+                      ? 'bg-emerald-500/15'
+                      : isServicePending
+                        ? 'bg-amber-500/15'
+                        : 'bg-red-500/15'
+                )}
+                style={{ width: `${100 / panelNavItems.length}%`, transform: `translateX(${activeNavIndex * 100}%)` }}
+              />
             )}
             {panelNavItems.map(({ value, label, icon: NavIcon, disabled }) => {
               const isStatus = value === 'log'
@@ -1429,12 +1448,12 @@ export function ConfigPanel({
                   }}
                   className={cn(
                     'text-muted-foreground relative h-auto! min-w-0 flex-col gap-0.75 rounded-full border-0! py-1.5 text-[10px] font-medium shadow-none! transition-none select-none [-webkit-touch-callout:none] after:hidden focus:outline-none! data-active:border-transparent! data-active:bg-transparent! data-[state=active]:border-transparent! data-[state=active]:bg-transparent!',
-                    compactNav ? 'flex-none px-5' : 'flex-1 px-1',
+                    compactNav ? (liquidGlass ? 'flex-none px-5' : 'w-24 flex-none px-2') : 'flex-1 px-1',
                     navKeyboardFocus ? 'focus-visible:ring-ring focus-visible:ring-2' : 'focus:ring-0! focus-visible:ring-0!',
                     isStatus ? statusTabTone : 'data-active:text-blue-400! dark:data-active:text-blue-400!'
                   )}
                 >
-                  {isSelected && (
+                  {isSelected && liquidGlass && (
                     <span
                       aria-hidden="true"
                       data-glass-highlight=""
