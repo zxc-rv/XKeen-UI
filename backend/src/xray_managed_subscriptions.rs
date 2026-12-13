@@ -77,6 +77,21 @@ fn valid_config_name(name: &str) -> bool {
             .is_some_and(|number| !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
+fn files_for(config_dir: &Path, store: &Path, id: &str, config_name: Option<&str>) -> SubscriptionFiles {
+    let name = config_name.filter(|name| valid_config_name(name));
+    SubscriptionFiles {
+        // A subscription that has not been applied yet has no config file.
+        // Point at a path outside the config directory so it can never match
+        // a real Xray config.
+        config: match name {
+            Some(name) => config_dir.join(name),
+            None => store.join(format!("{id}.config")),
+        },
+        metadata: store.join(format!("{id}.json")),
+        journal: store.join(format!("{id}.journal")),
+    }
+}
+
 fn files_in(config_dir: &Path, store: &Path, id: &str) -> SubscriptionFiles {
     let metadata = store.join(format!("{id}.json"));
     let journal = store.join(format!("{id}.journal"));
@@ -90,19 +105,8 @@ fn files_in(config_dir: &Path, store: &Path, id: &str) -> SubscriptionFiles {
                 .and_then(|data| serde_json::from_str::<Saved>(&data).ok())
                 .filter(|record| record.id == id)
                 .and_then(|record| record.config_name)
-        })
-        .filter(|name| valid_config_name(name));
-    SubscriptionFiles {
-        // A subscription that has not been applied yet has no config file.
-        // Point at a path outside the config directory so it can never match
-        // a real Xray config.
-        config: match name {
-            Some(name) => config_dir.join(name),
-            None => store.join(format!("{id}.config")),
-        },
-        metadata,
-        journal,
-    }
+        });
+    files_for(config_dir, store, id, name.as_deref())
 }
 
 fn config_owners(name: &str) -> Vec<std::path::PathBuf> {
@@ -111,7 +115,12 @@ fn config_owners(name: &str) -> Vec<std::path::PathBuf> {
         .flatten()
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| matches!(path.extension().and_then(|value| value.to_str()), Some("json" | "journal")))
+        .filter(|path| {
+            matches!(
+                path.extension().and_then(|value| value.to_str()),
+                Some("json" | "journal")
+            )
+        })
         .filter(|path| {
             std::fs::read_to_string(path)
                 .ok()
@@ -130,11 +139,10 @@ fn subscription_config_name(file: &Path) -> Option<&str> {
 
 pub(crate) fn owns_config(file: &Path) -> bool {
     subscription_config_name(file).is_some_and(|name| !config_owners(name).is_empty())
-        || owned_configs(Path::new(STORE), Path::new(XRAY_CONF_DIR)).contains(file)
 }
 
 fn owned_configs(store: &Path, config_dir: &Path) -> BTreeSet<std::path::PathBuf> {
-    std::fs::read_dir(store)
+    let ids: BTreeSet<String> = std::fs::read_dir(store)
         .into_iter()
         .flatten()
         .flatten()
@@ -142,8 +150,11 @@ fn owned_configs(store: &Path, config_dir: &Path) -> BTreeSet<std::path::PathBuf
         .filter(|path| matches!(path.extension().and_then(|v| v.to_str()), Some("json" | "journal")))
         .filter_map(|path| {
             let id = path.file_stem()?.to_str()?;
-            valid_id(id).then(|| files_in(config_dir, store, id).config)
+            valid_id(id).then(|| id.to_owned())
         })
+        .collect();
+    ids.into_iter()
+        .map(|id| files_in(config_dir, store, &id).config)
         .collect()
 }
 
@@ -209,11 +220,34 @@ fn valid_id(id: &str) -> bool {
     uuid::Uuid::parse_str(id).is_ok_and(|value| value.simple().to_string() == id)
 }
 
-fn hash_config(content: &str) -> String {
-    let normalized = parse_xray_json(content)
-        .and_then(|document| serde_json::to_string(&document))
-        .unwrap_or_else(|_| content.to_owned());
+fn canonicalize_json(value: &Value) -> Value {
+    match value {
+        Value::Array(items) => Value::Array(items.iter().map(canonicalize_json).collect()),
+        Value::Object(map) => {
+            let mut entries: Vec<_> = map.iter().collect();
+            entries.sort_by_key(|(left, _)| *left);
+            let mut sorted = serde_json::Map::with_capacity(entries.len());
+            for (key, value) in entries {
+                sorted.insert(key.clone(), canonicalize_json(value));
+            }
+            Value::Object(sorted)
+        }
+        _ => value.clone(),
+    }
+}
+
+fn hash_config_value(document: &Value) -> String {
+    let canonical = canonicalize_json(document);
+    let normalized = serde_json::to_string(&canonical).unwrap_or_default();
     format!("json-v1:{:x}", md5::compute(normalized))
+}
+
+#[cfg(test)]
+fn hash_config(content: &str) -> String {
+    match parse_xray_json(content) {
+        Ok(document) => hash_config_value(&document),
+        Err(_) => format!("json-v1:{:x}", md5::compute(content)),
+    }
 }
 
 async fn read_all() -> Result<Vec<Saved>, String> {
@@ -254,7 +288,8 @@ async fn read_saved(id: &str) -> Result<Saved, String> {
     if saved.id != id {
         return Err("Некорректные данные подписки".into());
     }
-    normalize_headers(&mut saved.settings.headers, None)?;
+    let fallback_hwid = id[..12.min(id.len())].to_ascii_uppercase();
+    normalize_headers(&mut saved.settings.headers, Some(&fallback_hwid))?;
     Ok(saved)
 }
 
@@ -420,7 +455,13 @@ async fn remove_target(target: RemoveTarget<'_>) -> Result<(), String> {
     let _writer = CONFIG_WRITER.lock().await;
     match target {
         RemoveTarget::Id(id) => {
-            let paths = files(&read_saved(id).await?.id);
+            let saved = read_saved(id).await?;
+            let paths = files_for(
+                Path::new(XRAY_CONF_DIR),
+                Path::new(STORE),
+                &saved.id,
+                saved.config_name.as_deref(),
+            );
             let config_path = paths.config.clone();
             delete_subscription_and_history(&config_path, delete_saved(&paths), |file| async move {
                 config_history::remove_history(&file).await
@@ -581,12 +622,12 @@ fn due_ids(records: Vec<Saved>, at: i64) -> impl Iterator<Item = String> {
 }
 
 async fn recover() -> Result<(), String> {
-    let _writer = CONFIG_WRITER.lock().await;
     let mut entries = match fs::read_dir(STORE).await {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(format!("Не удалось прочитать каталог транзакций: {error}")),
     };
+    let mut journal_ids = Vec::new();
     while let Some(entry) = entries
         .next_entry()
         .await
@@ -597,10 +638,16 @@ async fn recover() -> Result<(), String> {
             continue;
         }
         let id = path.file_stem().and_then(|v| v.to_str()).unwrap_or_default();
-        if !valid_id(id) {
-            continue;
+        if valid_id(id) {
+            journal_ids.push(id.to_owned());
         }
-        let paths = files(id);
+    }
+    if journal_ids.is_empty() {
+        return Ok(());
+    }
+    let _writer = CONFIG_WRITER.lock().await;
+    for id in journal_ids {
+        let paths = files(&id);
         if let Some(journal) = paths
             .read_journal()
             .await
@@ -644,7 +691,12 @@ async fn update(state: Option<&AppState>, mut saved: Saved, retry_seconds: &mut 
     };
     let preview_id = saved.settings.preview_revision.clone();
     let writer = CONFIG_WRITER.lock().await;
-    let mut paths = files(&saved.id);
+    let mut paths = files_for(
+        Path::new(XRAY_CONF_DIR),
+        Path::new(STORE),
+        &saved.id,
+        saved.config_name.as_deref(),
+    );
     if saved.creation_preview_id.is_some() && saved.success_ts.is_none() && saved.config_name.is_none() {
         let config_dir = Path::new(XRAY_CONF_DIR);
         let occupied = owned_configs(Path::new(STORE), config_dir);
@@ -792,6 +844,14 @@ fn validate_headers(headers: &BTreeMap<String, String>) -> Result<(), String> {
 
 /// A subscription always sends a User-Agent and a single canonical `x-hwid`.
 fn normalize_headers(headers: &mut BTreeMap<String, String>, fallback_hwid: Option<&str>) -> Result<(), String> {
+    if headers
+        .keys()
+        .filter(|name| name.eq_ignore_ascii_case("x-hwid"))
+        .count()
+        > 1
+    {
+        return Err("Указаны повторяющиеся заголовки".into());
+    }
     if !headers.keys().any(|name| name.eq_ignore_ascii_case("user-agent")) {
         headers.insert(
             "User-Agent".into(),
@@ -838,11 +898,11 @@ const SUBSCRIPTION_API_LISTEN: &str = "@xkeen-ui-subscriptions-api";
 const SUBSCRIPTION_API_SERVER: &str = "unix-abstract:xkeen-ui-subscriptions-api";
 
 async fn subscription_api(args: &[&str], input: Option<String>) -> Result<String, String> {
-    subscription_api_deferred(args, input.map(|text| async move { text })).await
+    subscription_api_deferred(args, input.map(|text| async move { Some(text) })).await
 }
 
 async fn subscription_api_deferred(
-    args: &[&str], input: Option<impl Future<Output = String>>,
+    args: &[&str], input: Option<impl Future<Output = Option<String>>>,
 ) -> Result<String, String> {
     let mut command = tokio::process::Command::new("xray");
     command
@@ -859,8 +919,11 @@ async fn subscription_api_deferred(
         let stdin = child.stdin.take();
         let write = async move {
             if let (Some(mut stdin), Some(input)) = (stdin, input) {
+                let Some(payload) = input.await else {
+                    return Err("Отмена операции Xray API");
+                };
                 stdin
-                    .write_all(input.await.as_bytes())
+                    .write_all(payload.as_bytes())
                     .await
                     .map_err(|_| "Не удалось передать данные Xray API")?;
                 stdin
@@ -887,31 +950,33 @@ async fn subscription_api_deferred(
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+fn subscription_api_setting(config: &Value) -> Option<bool> {
+    let api = config.get("api").filter(|api| !api.is_null())?;
+    Some(
+        api["listen"].as_str() == Some(SUBSCRIPTION_API_LISTEN)
+            && api["services"]
+                .as_array()
+                .is_some_and(|services| services.iter().any(|name| name == "HandlerService")),
+    )
+}
+
+#[cfg(test)]
 fn configured_subscription_api(files: &[ConfigReq]) -> Result<Option<bool>, String> {
     // Xray's confdir merge uses the last non-null API in filename order.
     let mut sorted: Vec<_> = files.iter().collect();
     sorted.sort_by(|a, b| Path::new(&a.file).file_name().cmp(&Path::new(&b.file).file_name()));
     for file in sorted.into_iter().rev() {
         let config = parse_xray_json(&file.content).map_err(|_| "Не удалось прочитать конфигурацию Xray API")?;
-        if let Some(api) = config.get("api").filter(|api| !api.is_null()) {
-            return Ok(Some(
-                api["listen"].as_str() == Some(SUBSCRIPTION_API_LISTEN)
-                    && api["services"]
-                        .as_array()
-                        .is_some_and(|services| services.iter().any(|name| name == "HandlerService")),
-            ));
+        if let Some(configured) = subscription_api_setting(&config) {
+            return Ok(Some(configured));
         }
     }
     Ok(None)
 }
 
-async fn ensure_subscription_api(state: &AppState) -> Result<bool, String> {
+async fn ensure_subscription_api(state: &AppState, existing_files: &[ConfigReq]) -> Result<bool, String> {
     let dir = Path::new(XRAY_CONF_DIR);
     let path = dir.join("00_api.json");
-    let mut files = crate::configs::read_xray_validation_files(dir, Path::new("")).await?;
-    if let Some(configured) = configured_subscription_api(&files)? {
-        return Ok(configured);
-    }
     if fs::try_exists(&path)
         .await
         .map_err(|_| "Не удалось проверить файл Xray API")?
@@ -921,6 +986,13 @@ async fn ensure_subscription_api(state: &AppState) -> Result<bool, String> {
     let content =
         json!({"api":{"tag":"xkeen-subscriptions-api","listen":SUBSCRIPTION_API_LISTEN,"services":["HandlerService"]}})
             .to_string();
+    let mut files: Vec<ConfigReq> = existing_files
+        .iter()
+        .map(|entry| ConfigReq {
+            file: entry.file.clone(),
+            content: entry.content.clone(),
+        })
+        .collect();
     files.push(ConfigReq {
         file: path.to_string_lossy().into_owned(),
         content: content.clone(),
@@ -1022,6 +1094,11 @@ async fn update_runtime_outbounds(previous: &[Value], current: &[Value]) -> Resu
     if removed.is_empty() && added.is_empty() {
         return Ok(());
     }
+    if !removed.is_empty() && !removals_are_tags(&removed).await {
+        // Fall back to a restart rather than letting the CLI interpret a
+        // provider tag as a file or URL.
+        return Err("Тег Outbound нельзя безопасно передать Xray API".to_owned());
+    }
     let mut expected = runtime_outbound_tags().await?;
     if old.keys().any(|tag| !expected.contains(*tag))
         || new.keys().any(|tag| !old.contains_key(tag) && expected.contains(*tag))
@@ -1032,15 +1109,10 @@ async fn update_runtime_outbounds(previous: &[Value], current: &[Value]) -> Resu
         expected.remove(*tag);
     }
     expected.extend(new.keys().map(|tag| (*tag).to_owned()));
-    let payload = json!({"outbounds": added}).to_string();
+    let payload = (!added.is_empty()).then(|| json!({"outbounds": added}).to_string());
     let (release, gate) = tokio::sync::oneshot::channel::<String>();
     let remove = async {
         if !removed.is_empty() {
-            if !removals_are_tags(&removed).await {
-                // Fall back to a restart rather than letting the CLI interpret a
-                // provider tag as a file or URL.
-                return Err("Тег Outbound нельзя безопасно передать Xray API".to_owned());
-            }
             // Pass tags directly; "--" keeps a tag that starts with "-" from being
             // parsed as a CLI flag.
             let mut args = Vec::with_capacity(removed.len() + 2);
@@ -1049,14 +1121,16 @@ async fn update_runtime_outbounds(previous: &[Value], current: &[Value]) -> Resu
             args.extend(removed.iter().copied());
             subscription_api(&args, None).await?;
         }
-        release.send(payload).ok();
-        Ok(())
+        if let Some(payload) = payload {
+            release.send(payload).ok();
+        }
+        Ok::<(), String>(())
     };
     let add = async {
         if added.is_empty() {
             return Ok(String::new());
         }
-        subscription_api_deferred(&["ado", "stdin:"], Some(async { gate.await.unwrap_or_default() })).await
+        subscription_api_deferred(&["ado", "stdin:"], Some(async { gate.await.ok() })).await
     };
     let (removed_result, added_result) = tokio::join!(remove, add);
     removed_result?;
@@ -1114,7 +1188,8 @@ where
     let Value::Array(nodes) = response["nodes"].take() else {
         return Err("Подписка не содержит Outbounds".into());
     };
-    let (mut others, reserved, dependencies, has_primary_outbound) = other_configs(config_dir, &paths.config).await?;
+    let (mut others, reserved, dependencies, has_primary_outbound, api_configured) =
+        other_configs(config_dir, &paths.config).await?;
     if !has_primary_outbound {
         return Err("Добавьте основной Outbound перед созданием подписки".into());
     }
@@ -1142,8 +1217,8 @@ where
         &saved.settings.fingerprint,
         &required_services,
     )?;
-    let content =
-        serde_json::to_string_pretty(&json!({"outbounds": planned})).map_err(|_| "Ошибка формирования конфигурации")?;
+    let document = json!({"outbounds": planned});
+    let content = serde_json::to_string_pretty(&document).map_err(|_| "Ошибка формирования конфигурации")?;
     let changed = previous.is_none() || planned != old_outbounds;
     // A provider-side reshuffle is a file-only change: write it, but do not
     // touch the running core or the Xray API. Routing references tags, not order.
@@ -1168,15 +1243,15 @@ where
         .await
         .map_err(|_| "Ошибка создания каталога подписок")?;
     let use_api = if hot_apply_safe {
-        match configured_subscription_api(&others)? {
+        match api_configured {
             Some(configured) => configured,
-            None => ensure_subscription_api(state.ok_or("Настройки панели недоступны")?).await?,
+            None => ensure_subscription_api(state.ok_or("Настройки панели недоступны")?, &others).await?,
         }
     } else {
-        if !apply_runtime {
-            // Adding a subscription only provisions the API file. The new
-            // outbounds are applied on the next manual or scheduled update.
-            ensure_subscription_api(state.ok_or("Настройки панели недоступны")?).await?;
+        if !apply_runtime && api_configured.is_none() && config_dir == Path::new(XRAY_CONF_DIR) {
+            // Adding a subscription only provisions the API file when none is
+            // configured yet. The new outbounds are applied on the next update.
+            ensure_subscription_api(state.ok_or("Настройки панели недоступны")?, &others).await?;
         }
         false
     };
@@ -1213,7 +1288,7 @@ where
         // A preview is only for the initial apply. Future manual/scheduled refreshes
         // must fetch the provider instead of replaying cached preview content.
         saved.settings.preview_revision = None;
-        saved.config_hash = Some(hash_config(&content));
+        saved.config_hash = Some(hash_config_value(&document));
         saved.success_ts = Some(now());
         saved.next_update = next_update(saved.settings.interval_seconds);
         saved.retry_attempts = 0;
@@ -1264,12 +1339,22 @@ where
 
 async fn other_configs(
     config_dir: &Path, excluded: &Path,
-) -> Result<(Vec<ConfigReq>, BTreeSet<String>, OutboundDependencies, bool), String> {
+) -> Result<
+    (
+        Vec<ConfigReq>,
+        BTreeSet<String>,
+        OutboundDependencies,
+        bool,
+        Option<bool>,
+    ),
+    String,
+> {
     let mut cfg = fs::read_dir(config_dir).await.map_err(|_| "Каталог Xray недоступен")?;
     let mut others = Vec::new();
     let mut reserved = BTreeSet::new();
     let mut dependencies = OutboundDependencies::default();
     let mut has_primary_outbound = false;
+    let mut effective_api: Option<(std::ffi::OsString, bool)> = None;
     let owned = owned_configs(Path::new(STORE), config_dir);
     while let Some(entry) = cfg.next_entry().await.map_err(|_| "Ошибка чтения конфигурации Xray")?
     {
@@ -1287,6 +1372,14 @@ async fn other_configs(
             .map_err(|_| "Ошибка чтения файла Xray")?;
         let document =
             parse_xray_json(&content).map_err(|_| "Для безопасного обновления необходим разбор всех файлов Xray")?;
+        if let Some(configured) = subscription_api_setting(&document)
+            && let Some(file_name) = path.file_name()
+            && effective_api
+                .as_ref()
+                .is_none_or(|(previous_name, _)| file_name >= previous_name.as_os_str())
+        {
+            effective_api = Some((file_name.to_os_string(), configured));
+        }
         if let Some(outbounds) = document["outbounds"].as_array() {
             let is_tail = path
                 .file_name()
@@ -1304,10 +1397,16 @@ async fn other_configs(
         dependencies.collect(&document);
         others.push(ConfigReq {
             file: path.to_string_lossy().into_owned(),
-            content: document.to_string(),
+            content,
         });
     }
-    Ok((others, reserved, dependencies, has_primary_outbound))
+    Ok((
+        others,
+        reserved,
+        dependencies,
+        has_primary_outbound,
+        effective_api.map(|(_, configured)| configured),
+    ))
 }
 
 // Managed files use Xray's tail merge semantics. Without a separate primary
@@ -2256,11 +2355,12 @@ mod tests {
         .await
         .unwrap();
 
-        let (configs, tags, dependencies, has_primary) =
+        let (configs, tags, dependencies, has_primary, api_configured) =
             other_configs(&root, &root.join("04_subscription_3_tail.json"))
                 .await
                 .unwrap();
         assert!(has_primary);
+        assert_eq!(api_configured, None);
         assert!(tags.contains("direct"));
         assert!(tags.contains("subscription-one"));
         assert!(tags.contains("subscription-two"));
@@ -2273,5 +2373,96 @@ mod tests {
             fs::remove_file(entry.path()).await.unwrap();
         }
         fs::remove_dir(&root).await.unwrap();
+    }
+
+    #[test]
+    fn hash_config_value_matches_formatted_json_hash() {
+        let document = json!({"outbounds":[{"tag":"a","protocol":"freedom","settings":{}}]});
+        let pretty = serde_json::to_string_pretty(&document).unwrap();
+        assert_eq!(hash_config_value(&document), hash_config(&pretty));
+    }
+
+    #[test]
+    fn files_for_uses_known_config_name_and_rejects_invalid_names() {
+        let config_dir = Path::new("/opt/etc/xray/configs");
+        let store = Path::new("/opt/etc/xkeen/xray-subscriptions");
+        let id = uuid::Uuid::new_v4().simple().to_string();
+
+        let valid = files_for(config_dir, store, &id, Some("04_subscription_2_tail.json"));
+        assert_eq!(valid.config, config_dir.join("04_subscription_2_tail.json"));
+        assert_eq!(valid.metadata, store.join(format!("{id}.json")));
+        assert_eq!(valid.journal, store.join(format!("{id}.journal")));
+
+        let invalid = files_for(config_dir, store, &id, Some("../04_outbounds.json"));
+        assert_eq!(invalid.config, store.join(format!("{id}.config")));
+    }
+
+    #[tokio::test]
+    async fn owned_configs_deduplicates_journal_and_metadata_for_same_id() {
+        let root = std::env::temp_dir().join(format!("xkeen-owned-dedup-{}", uuid::Uuid::new_v4().simple()));
+        let store = root.join("store");
+        let config_dir = root.join("configs");
+        fs::create_dir_all(&store).await.unwrap();
+        fs::create_dir_all(&config_dir).await.unwrap();
+
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        fs::write(
+            store.join(format!("{id}.json")),
+            json!({"id": id, "config_name": "04_subscription_tail.json"}).to_string(),
+        )
+        .await
+        .unwrap();
+        fs::write(
+            store.join(format!("{id}.journal")),
+            json!({"config_name": "04_subscription_1_tail.json", "previous_config": null, "previous_metadata": null, "was_running": false}).to_string(),
+        )
+        .await
+        .unwrap();
+
+        let owned = owned_configs(&store, &config_dir);
+        assert_eq!(owned.len(), 1);
+        assert!(owned.contains(&config_dir.join("04_subscription_1_tail.json")));
+
+        fs::remove_dir_all(&root).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn other_configs_resolves_effective_api_in_filename_order() {
+        let root = std::env::temp_dir().join(format!("xkeen-api-order-{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(&root).await.unwrap();
+        fs::write(
+            root.join("00_api.json"),
+            json!({"api":{"listen":SUBSCRIPTION_API_LISTEN,"services":["HandlerService"]}}).to_string(),
+        )
+        .await
+        .unwrap();
+        fs::write(
+            root.join("04_outbounds.json"),
+            r#"// comment preserved
+{"outbounds":[{"tag":"direct","protocol":"freedom","settings":{}}]}"#,
+        )
+        .await
+        .unwrap();
+
+        let (configs, _, _, has_primary, api_configured) =
+            other_configs(&root, &root.join("04_subscription_tail.json"))
+                .await
+                .unwrap();
+        assert!(has_primary);
+        assert_eq!(api_configured, Some(true));
+        assert!(configs.iter().any(|c| c.content.contains("// comment preserved")));
+
+        fs::write(
+            root.join("99_api.json"),
+            json!({"api":{"listen":"127.0.0.1:10085","services":["HandlerService"]}}).to_string(),
+        )
+        .await
+        .unwrap();
+        let (_, _, _, _, overridden_api) = other_configs(&root, &root.join("04_subscription_tail.json"))
+            .await
+            .unwrap();
+        assert_eq!(overridden_api, Some(false));
+
+        fs::remove_dir_all(&root).await.unwrap();
     }
 }
