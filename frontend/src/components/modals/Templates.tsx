@@ -74,18 +74,23 @@ export function TemplateModal({ onImport }: { onImport: (url: string) => Promise
               <span>
                 Выберите готовый шаблон конфигурации для <span className="text-chart-2 font-semibold">{capitalize(currentCore)}</span>
               </span>
-              {!loading && <Badge className="h-6 w-6 rounded-full border-blue-500/20 bg-blue-500/10 text-blue-400">{templates.length}</Badge>}
+              {!loading && (
+                <Badge className="h-6 w-6 rounded-full border-blue-500/20 bg-blue-500/10 text-blue-400">{templates.length}</Badge>
+              )}
             </DialogDescription>
           </DialogHeader>
 
-          <ScrollArea className="h-125 min-h-0" hideScrollbar>
+          <ScrollArea
+            className="flex max-h-[min(31.25rem,calc(90dvh-13rem))] min-h-0 flex-col [&_[data-slot=scroll-area-viewport]]:max-h-[min(31.25rem,calc(90dvh-13rem))]"
+            hideScrollbar
+          >
             {loading ? (
-              <div className="text-muted-foreground flex min-h-125 flex-col items-center justify-center gap-3">
+              <div className="text-muted-foreground flex min-h-40 flex-col items-center justify-center gap-3">
                 <Spinner className="text-chart-2 size-10" />
                 <span className="text-sm tracking-normal">Загрузка шаблонов...</span>
               </div>
             ) : templates.length === 0 ? (
-              <p className="text-muted-foreground flex min-h-125 items-center justify-center text-sm">Нет доступных шаблонов</p>
+              <p className="text-muted-foreground flex min-h-40 items-center justify-center text-sm">Нет доступных шаблонов</p>
             ) : (
               <RadioGroup value={selectedUrl} onValueChange={setSelectedUrl} className="gap-1.5 px-0.5 py-1">
                 {templates.map((template, i) => (
