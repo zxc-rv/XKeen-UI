@@ -147,7 +147,7 @@ export interface AppState {
   showSettingsModal: boolean
   showCommentsWarningModal: boolean
   showGeoScanModal: boolean
-  showGeoBrowseModal: boolean
+  showGeoExplorerModal: boolean
   showRouteTestModal: boolean
   showBackupsModal: boolean
   updateModalCore: string
@@ -184,7 +184,7 @@ export type AppAction =
         | 'showSettingsModal'
         | 'showCommentsWarningModal'
         | 'showGeoScanModal'
-        | 'showGeoBrowseModal'
+        | 'showGeoExplorerModal'
         | 'showRouteTestModal'
         | 'showBackupsModal'
       >

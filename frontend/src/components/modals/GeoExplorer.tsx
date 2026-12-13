@@ -8,17 +8,14 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, 
 import { Progress, ProgressLabel, ProgressValue } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { IconChevronRight, IconCopy, IconFile, IconFolder, IconGlobe, IconSearch, IconServer, IconWorld } from '@tabler/icons-react'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { IconChevronRight, IconCopy, IconFile, IconGlobe, IconSearch, IconServer, IconWorld } from '@tabler/icons-react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { entryType, parseGeoFile, parseIpQuery, valueMatches, type ParsedGeoFile } from '../../lib/geo'
-import { useAppContext, useCurrentCore, useModalContext } from '../../lib/store'
+import { useAppContext, useModalContext } from '../../lib/store'
 import { copyText } from '../../lib/utils'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '../ui/input-group'
 
 type GeoType = 'site' | 'ip'
-type Core = 'all' | 'xray' | 'mihomo'
 type FileEntry = {
   name: string
   source: 'xray' | 'mihomo'
@@ -38,6 +35,19 @@ type TagRow = {
 const PAGE = 200
 
 const TYPE_LABELS: Record<number, string> = { 0: 'keyword', 1: 'regex', 2: 'domain', 3: 'full' }
+
+// Цвета типов GeoSite: keyword — синий, regex — жёлтый, domain — красный, full — зелёный.
+const TYPE_BADGE: Record<number, 'sky' | 'amber' | 'rose' | 'emerald'> = { 0: 'sky', 1: 'amber', 2: 'rose', 3: 'emerald' }
+
+// Разделы списка: GeoSite и GeoIP, файлы обоих ядер — в одном разделе.
+const SECTIONS: { kind: GeoType; label: string }[] = [
+  { kind: 'site', label: 'GeoSite' },
+  { kind: 'ip', label: 'GeoIP' },
+]
+
+function sourceDir(source: FileEntry['source']) {
+  return source === 'xray' ? '/opt/etc/xray/dat' : '/opt/etc/mihomo'
+}
 
 function formatMtime(seconds: number) {
   const d = new Date(seconds * 1000)
@@ -59,13 +69,10 @@ function plural(n: number, one: string, few: string, many: string) {
   return many
 }
 
-export function GeoBrowseModal() {
+export function GeoExplorerModal() {
   const { showToast } = useAppContext()
   const { modals, dispatch } = useModalContext()
-  const currentCore = useCurrentCore()
 
-  const [geoType, setGeoType] = useState<GeoType>('site')
-  const [core, setCore] = useState<Core>(() => (currentCore === 'xray' || currentCore === 'mihomo' ? currentCore : 'all'))
   const [files, setFiles] = useState<FileEntry[]>([])
   const [filesLoading, setFilesLoading] = useState(true)
   const [query, setQuery] = useState('')
@@ -79,11 +86,14 @@ export function GeoBrowseModal() {
   const [fileError, setFileError] = useState<string | null>(null)
   const [progress, setProgress] = useState<{ loaded: number; total: number } | null>(null)
   const reqRef = useRef(0)
+  // Скролл-контейнер и маркер дна списка — для автоподгрузки по PAGE строк.
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const sentinelRef = useRef<HTMLDivElement | null>(null)
   // Файл скачиваем и разбираем один раз и храним до закрытия модалки: повторное
   // скачивание/разбор при каждом входе в файл на слабых роутерах недопустимы.
   const parsedCacheRef = useRef(new Map<string, ParsedGeoFile>())
 
-  const close = () => dispatch({ type: 'SHOW_MODAL', modal: 'showGeoBrowseModal', show: false })
+  const close = () => dispatch({ type: 'SHOW_MODAL', modal: 'showGeoExplorerModal', show: false })
 
   async function loadFiles() {
     setFilesLoading(true)
@@ -182,34 +192,19 @@ export function GeoBrowseModal() {
   }, [])
 
   useEffect(() => {
-    const t = setTimeout(() => setQ(query.trim()), 150)
+    const t = setTimeout(() => {
+      setQ(query.trim())
+      // Новый запрос — показываем список с начала.
+      setOffset(0)
+    }, 150)
     return () => clearTimeout(t)
   }, [query])
 
-  function switchType(t: GeoType) {
-    setGeoType(t)
-    setFile(null)
-    setTag(null)
-    setOffset(0)
-    setQuery('')
-    setQ('')
-    setParsed(null)
-    setFileLoading(null)
-    setFileError(null)
-  }
-
-  function switchCore(c: Core) {
-    if (c === core) return
-    setCore(c)
-    setFile(null)
-    setTag(null)
-    setOffset(0)
-    setQuery('')
-    setQ('')
-    setParsed(null)
-    setFileLoading(null)
-    setFileError(null)
-  }
+  // Новый файл или категория — список всегда открывается с начала, без остатка прошлого скролла.
+  useLayoutEffect(() => {
+    const viewport = scrollRef.current?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')
+    if (viewport) viewport.scrollTop = 0
+  }, [file, tag])
 
   function selectFile(f: FileEntry) {
     setFile(f)
@@ -248,7 +243,7 @@ export function GeoBrowseModal() {
 
   function ruleStr() {
     if (!file || !tag) return ''
-    return file.source === 'mihomo' ? `${geoType === 'site' ? 'GeoSite' : 'GeoIP'},${tag}` : `ext:${file.name}:${tag}`
+    return file.source === 'mihomo' ? `${file.kind === 'site' ? 'GeoSite' : 'GeoIP'},${tag}` : `ext:${file.name}:${tag}`
   }
 
   function copyRule() {
@@ -259,9 +254,7 @@ export function GeoBrowseModal() {
     copyText(v).then((ok) => (ok ? showToast('Скопировано') : showToast('Ошибка копирования', 'error')))
   }
 
-  const visibleFiles = files
-    .filter((f) => f.kind === geoType && (core === 'all' || f.source === core))
-    .filter((f) => !q || f.name.toLowerCase().includes(q.toLowerCase()))
+  const visibleFiles = files.filter((f) => !q || f.name.toLowerCase().includes(q.toLowerCase()))
 
   const qLower = q.toLowerCase()
 
@@ -307,8 +300,28 @@ export function GeoBrowseModal() {
   }, [parsed, tag, q, qLower])
 
   const total = tagValues.length
-  const entries = tagValues.slice(offset, offset + PAGE)
+  // Показываем накопленный список: при догрузке новые строки добавляются к уже видимым.
+  const entries = tagValues.slice(0, offset + PAGE)
   const truncated = total > offset + PAGE
+
+  // Бесконечная прокрутка: когда маркер дна подходит к видимой области — ещё PAGE строк.
+  useEffect(() => {
+    if (!truncated) return
+    const sentinel = sentinelRef.current
+    if (!sentinel) return
+    const root = scrollRef.current?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]') ?? null
+    // Колбэк может сработать несколько раз до перерисовки — двигаем оффсет только раз.
+    const startOffset = offset
+    const observer = new IntersectionObserver(
+      (observed) => {
+        if (!observed.some((e) => e.isIntersecting)) return
+        setOffset((o) => (o === startOffset ? Math.min(o + PAGE, total) : o))
+      },
+      { root, rootMargin: '0px 0px 160px 0px' }
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [truncated, total, offset])
 
   function renderFileLoader() {
     const pct = progress && progress.total > 0 ? Math.min(100, Math.round((progress.loaded / progress.total) * 100)) : null
@@ -357,38 +370,34 @@ export function GeoBrowseModal() {
         </div>
       )
     }
-    if (visibleFiles.length === 0) {
+    const groups = SECTIONS.map((s) => ({
+      ...s,
+      entries: visibleFiles.filter((f) => f.kind === s.kind),
+    })).filter((g) => g.entries.length > 0)
+
+    if (groups.length === 0) {
       return (
-        <Empty className="min-h-56 p-6">
+        <Empty className="absolute inset-0">
           <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <IconGlobe />
-            </EmptyMedia>
-            <EmptyTitle className="text-sm">
-              {core === 'mihomo' ? 'Геофайлы mihomo не найдены' : q ? 'Совпадений не найдено' : 'Геофайлы не найдены'}
-            </EmptyTitle>
-            {core === 'mihomo' && <EmptyDescription className="text-xs">Проверь geodata-mode или лог mihomo</EmptyDescription>}
+            <EmptyMedia variant="icon">{q ? <IconSearch /> : <IconGlobe />}</EmptyMedia>
+            <EmptyTitle>{q ? 'Совпадений не найдено' : 'Геофайлы не найдены'}</EmptyTitle>
+            {!q && <EmptyDescription>Проверьте /opt/etc/xray/dat и /opt/etc/mihomo</EmptyDescription>}
           </EmptyHeader>
         </Empty>
       )
     }
-    const groups: { dir: string; entries: FileEntry[] }[] =
-      core === 'all'
-        ? [
-            { dir: '/opt/etc/xray/dat', entries: visibleFiles.filter((f) => f.source === 'xray') },
-            { dir: '/opt/etc/mihomo', entries: visibleFiles.filter((f) => f.source === 'mihomo') },
-          ].filter((g) => g.entries.length > 0)
-        : [{ dir: '', entries: visibleFiles }]
     return (
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4">
         {groups.map((g) => (
-          <div key={g.dir} className="flex min-w-0 flex-col gap-1.5">
-            {g.dir && (
-              <div className="text-muted-foreground flex items-center gap-1.5 px-1 text-xs">
-                <IconFolder className="size-3.5 shrink-0 opacity-70" />
-                <span className="truncate font-mono">{g.dir}</span>
-              </div>
-            )}
+          <div key={g.kind} className="flex min-w-0 flex-col gap-1.5">
+            <div className="flex min-w-0 items-center gap-2 px-1">
+              {g.kind === 'site' ? (
+                <IconWorld className="text-muted-foreground size-4 shrink-0" />
+              ) : (
+                <IconServer className="text-muted-foreground size-4 shrink-0" />
+              )}
+              <span className="shrink-0 text-sm font-medium">{g.label}</span>
+            </div>
             <ItemGroup className="border-border bg-input-background gap-0 overflow-hidden rounded-lg border has-data-[size=sm]:gap-0 has-data-[size=xs]:gap-0">
               {g.entries.map((f, idx) => (
                 <Fragment key={`${f.source}-${f.name}`}>
@@ -403,10 +412,12 @@ export function GeoBrowseModal() {
                     </ItemMedia>
                     <ItemContent className="min-w-0 gap-0.5">
                       <ItemTitle className="w-full min-w-0">
-                        <span className="truncate font-mono text-xs">{f.name}</span>
+                        <span className="truncate">{f.name}</span>
+                        <span className="text-muted-foreground min-w-0 truncate text-xs font-normal">{sourceDir(f.source)}</span>
                       </ItemTitle>
                       <ItemDescription className="line-clamp-1 text-[11px]">
-                        {f.tag_count} {plural(f.tag_count, 'тег', 'тега', 'тегов')} · {formatSize(f.size)} · {formatMtime(f.mtime)}
+                        {f.tag_count} {plural(f.tag_count, 'категория', 'категории', 'категорий')} · {formatSize(f.size)} ·{' '}
+                        {formatMtime(f.mtime)}
                       </ItemDescription>
                       {f.source === 'mihomo' && f.geox_url && (
                         <ItemDescription title={f.geox_url} className="line-clamp-1 text-[11px]">
@@ -439,24 +450,24 @@ export function GeoBrowseModal() {
     }
     if (visibleTags.length === 0) {
       return (
-        <Empty className="min-h-56 p-6">
+        <Empty className="absolute inset-0">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <IconSearch />
             </EmptyMedia>
-            <EmptyTitle className="text-sm">{q ? 'Совпадений не найдено' : 'Тегов нет'}</EmptyTitle>
+            <EmptyTitle>{q ? 'Совпадений не найдено' : 'Категорий нет'}</EmptyTitle>
           </EmptyHeader>
         </Empty>
       )
     }
-    const unit = (n: number) => (geoType === 'site' ? plural(n, 'домен', 'домена', 'доменов') : 'CIDR')
+    const unit = (n: number) => plural(n, 'запись', 'записи', 'записей')
     const vsTagCount = q ? tagData.filter((t) => t.matched > 0).length : 0
     const vsValCount = q ? tagData.reduce((s, t) => s + t.matched, 0) : 0
     return (
       <div className="flex flex-col gap-2">
         {q && vsTagCount > 0 && (
           <p className="text-muted-foreground px-1 text-xs">
-            Совпало тегов: {vsTagCount} · значений: {vsValCount}
+            Совпало категорий: {vsTagCount} · записей: {vsValCount}
           </p>
         )}
         <ItemGroup className="border-border bg-input-background gap-0 overflow-hidden rounded-lg border has-data-[size=sm]:gap-0 has-data-[size=xs]:gap-0">
@@ -465,17 +476,17 @@ export function GeoBrowseModal() {
               {idx > 0 && <ItemSeparator className="my-0" />}
               <Item
                 size="sm"
-                className="hover:bg-muted/50 flex-nowrap gap-2.5 rounded-none border-0 px-3 py-2.5 text-left"
+                className="hover:bg-muted/50 flex-nowrap gap-2.5 rounded-none border-0 px-3 py-2 text-left"
                 render={<button type="button" onClick={() => selectTag(t.code)} />}
               >
                 <ItemContent className="min-w-0 gap-0.5">
                   <ItemTitle className="w-full min-w-0">
-                    <span className="truncate font-mono text-xs">{t.code}</span>
+                    <span className="truncate">{t.code}</span>
                   </ItemTitle>
                   {q && t.matched > 0 && (
                     <div className="flex min-w-0 items-center gap-1.5">
                       <Badge variant="secondary" className="shrink-0 font-normal">
-                        знач. {t.matched}
+                        {t.matched} {plural(t.matched, 'запись', 'записи', 'записей')}
                       </Badge>
                       {t.firstHit && <span className="text-muted-foreground truncate font-mono text-[11px]">{t.firstHit}</span>}
                     </div>
@@ -496,29 +507,15 @@ export function GeoBrowseModal() {
   }
 
   function renderEntries() {
-    const counter = q ? `совпало ${total} · показано ${entries.length}` : `показано ${entries.length} из ${total}`
     return (
       <div className="flex flex-col gap-2">
-        <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
-          <Button
-            variant="outline"
-            size="sm"
-            title="Скопировать для правила"
-            onClick={copyRule}
-            className="max-w-full min-w-0 shrink justify-start font-mono text-xs sm:max-w-[70%]"
-          >
-            <IconCopy data-icon="inline-start" />
-            <span className="truncate">{ruleStr()}</span>
-          </Button>
-          <span className="text-muted-foreground shrink-0 font-mono text-[11px] md:text-xs">{counter}</span>
-        </div>
         {entries.length === 0 ? (
-          <Empty className="min-h-48 p-6">
+          <Empty className="absolute inset-0">
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <IconSearch />
               </EmptyMedia>
-              <EmptyTitle className="text-sm">{q ? 'Совпадений не найдено' : 'Записей нет'}</EmptyTitle>
+              <EmptyTitle>{q ? 'Совпадений не найдено' : 'Записей нет'}</EmptyTitle>
             </EmptyHeader>
           </Empty>
         ) : (
@@ -530,16 +527,16 @@ export function GeoBrowseModal() {
                   {i > 0 && <ItemSeparator className="my-0" />}
                   <Item
                     size="xs"
-                    className="group hover:bg-muted/50 flex-nowrap gap-2.5 rounded-none border-0 px-3 py-2.5 text-left"
+                    className="group hover:bg-muted/50 flex-nowrap gap-2.5 rounded-none border-0 px-3 py-2 text-left"
                     render={<button type="button" onClick={() => copyEntry(e.v)} />}
                   >
                     {t !== null && (
-                      <Badge variant="secondary" className="shrink-0 font-normal">
+                      <Badge variant={TYPE_BADGE[t] ?? 'secondary'} className="shrink-0 font-normal">
                         {TYPE_LABELS[t] ?? 'domain'}
                       </Badge>
                     )}
                     <ItemContent className="min-w-0">
-                      <span className="wrap-anywhere whitespace-normal font-mono text-xs">{e.v}</span>
+                      <span className="font-mono text-xs wrap-anywhere whitespace-normal">{e.v}</span>
                     </ItemContent>
                     <ItemActions className="shrink-0">
                       <IconCopy className="text-muted-foreground size-3.5 opacity-60 transition-opacity sm:opacity-0 sm:group-hover:opacity-100" />
@@ -551,9 +548,9 @@ export function GeoBrowseModal() {
           </ItemGroup>
         )}
         {truncated && (
-          <Button variant="outline" size="sm" className="w-full" onClick={() => setOffset(offset + PAGE)}>
-            Показать ещё ({Math.min(total - entries.length, PAGE)})
-          </Button>
+          <div ref={sentinelRef} aria-hidden className="flex justify-center py-2">
+            <Skeleton className="h-5 w-24 rounded-full" />
+          </div>
         )}
       </div>
     )
@@ -561,7 +558,7 @@ export function GeoBrowseModal() {
 
   return (
     <Dialog
-      open={modals.showGeoBrowseModal}
+      open={modals.showGeoExplorerModal}
       onOpenChange={(open, details) => {
         if (open) return
         if (details.reason === 'escape-key' && file) {
@@ -573,98 +570,77 @@ export function GeoBrowseModal() {
         close()
       }}
     >
-      <DialogContent
-        className="flex max-h-[95dvh] w-full max-w-[calc(100%-2rem)] flex-col gap-3.5 overflow-hidden p-4 sm:max-w-3xl sm:p-5 sm:[&>[data-slot=dialog-close]]:top-5"
-      >
-        <DialogHeader className="min-h-9 shrink-0 justify-center pr-10">
+      <DialogContent className="flex h-[34rem] max-h-[95dvh] w-full max-w-[calc(100%-2rem)] flex-col gap-3.5 overflow-hidden p-5 sm:max-w-3xl">
+        <DialogHeader className="shrink-0 pr-10">
           <DialogTitle className="flex items-center gap-2">
             <IconGlobe className="text-chart-2 size-5 shrink-0 sm:size-6" />
-            Геофайлы
+            Проводник геофайлов
           </DialogTitle>
         </DialogHeader>
 
         <div className="flex shrink-0 flex-col gap-2.5 sm:flex-row sm:items-center">
-          <Tabs value={geoType} onValueChange={(value) => switchType(value as GeoType)} className="min-w-0 sm:flex-1">
-            <TabsList aria-label="Тип геофайла" className="border-border h-9 w-full overflow-hidden rounded-lg border bg-transparent p-0">
-              <TabsTrigger
-                value="site"
-                className="bg-input-background! data-active:bg-primary! hover:bg-muted! data-active:hover:bg-primary! data-active:text-primary-foreground! h-full flex-1 rounded-none border-none! py-2"
-              >
-                <IconWorld data-icon="inline-start" />
-                GeoSite
-              </TabsTrigger>
-              <TabsTrigger
-                value="ip"
-                className="bg-input-background! data-active:bg-primary! hover:bg-muted! data-active:hover:bg-primary! data-active:text-primary-foreground! h-full flex-1 rounded-none border-none! py-2"
-              >
-                <IconServer data-icon="inline-start" />
-                GeoIP
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-          <ToggleGroup
-            value={[core]}
-            onValueChange={(values) => {
-              const next = values[0]
-              if (next) switchCore(next as Core)
-            }}
-            size="sm"
-            spacing={1}
-            aria-label="Фильтр по ядру"
-            className="bg-input-background border-border h-9 w-full rounded-lg border p-1 sm:w-auto sm:shrink-0"
-          >
-            {(['all', 'xray', 'mihomo'] as Core[]).map((c) => (
-              <ToggleGroupItem
-                key={c}
-                value={c}
-                className="text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary h-full flex-1 rounded-md px-3 text-xs sm:flex-initial"
-              >
-                {c === 'all' ? 'Все' : c}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+          <InputGroup className="min-w-0 sm:flex-1">
+            <InputGroupAddon align="inline-start">
+              <IconSearch />
+            </InputGroupAddon>
+            <InputGroupInput
+              aria-label="Поиск по геофайлам"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={file ? (tag ? 'Поиск записи...' : 'Поиск категории или записи...') : 'Имя файла...'}
+            />
+            {query && (
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Очистить поиск"
+                  onClick={() => setQuery('')}
+                  className="text-muted-foreground hover:text-destructive hover:bg-transparent!"
+                >
+                  <ClearIcon className="size-3.25" />
+                </InputGroupButton>
+              </InputGroupAddon>
+            )}
+          </InputGroup>
         </div>
 
-        <InputGroup className="shrink-0">
-          <InputGroupAddon align="inline-start">
-            <IconSearch />
-          </InputGroupAddon>
-          <InputGroupInput
-            aria-label="Поиск по геофайлам"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={file ? (tag ? `Поиск внутри тега ${tag}...` : 'Тег или значение...') : 'Имя файла...'}
-          />
-          {query && (
-            <InputGroupAddon align="inline-end">
-              <InputGroupButton variant="ghost" size="icon-xs" aria-label="Очистить поиск" onClick={() => setQuery('')}>
-                <ClearIcon />
-              </InputGroupButton>
-            </InputGroupAddon>
-          )}
-        </InputGroup>
-
         {file && (
-          <Breadcrumb className="min-w-0 shrink-0 px-0.5">
-            <BreadcrumbList className="flex-nowrap gap-1.5 overflow-hidden text-xs">
+          <Breadcrumb className="h-6 min-w-0 shrink-0 px-0.5">
+            <BreadcrumbList className="h-full flex-nowrap items-center gap-1.5 overflow-hidden">
               <BreadcrumbItem className="shrink-0">
                 <BreadcrumbLink render={<button type="button" onClick={backToFiles} />}>Файлы</BreadcrumbLink>
               </BreadcrumbItem>
               <BreadcrumbSeparator className="shrink-0" />
               <BreadcrumbItem className="min-w-0">
                 {tag ? (
-                  <BreadcrumbLink className="truncate font-mono" render={<button type="button" onClick={() => setTag(null)} />}>
+                  <BreadcrumbLink className="truncate" render={<button type="button" onClick={() => setTag(null)} />}>
                     {file.name}
                   </BreadcrumbLink>
                 ) : (
-                  <BreadcrumbPage className="truncate font-mono">{file.name}</BreadcrumbPage>
+                  <BreadcrumbPage className="truncate">{file.name}</BreadcrumbPage>
                 )}
               </BreadcrumbItem>
               {tag && (
                 <>
                   <BreadcrumbSeparator className="shrink-0" />
                   <BreadcrumbItem className="min-w-0">
-                    <BreadcrumbPage className="truncate font-mono">{tag}</BreadcrumbPage>
+                    <BreadcrumbPage className="truncate">{tag}</BreadcrumbPage>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      title={`Скопировать правило ${ruleStr()}`}
+                      aria-label="Скопировать для правила"
+                      onClick={copyRule}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <IconCopy />
+                    </Button>
+                  </BreadcrumbItem>
+                  <BreadcrumbItem className="ml-auto shrink-0">
+                    <Badge variant="default" className="font-normal tabular-nums">
+                      {total}
+                    </Badge>
                   </BreadcrumbItem>
                 </>
               )}
@@ -672,19 +648,21 @@ export function GeoBrowseModal() {
           </Breadcrumb>
         )}
 
-        <ScrollArea className="h-[52dvh] max-h-88 min-h-0 w-full min-w-0 [&_[data-slot=scroll-area-viewport]>div]:w-full [&_[data-slot=scroll-area-viewport]>div]:min-w-0!">
-          <div className="min-w-0 pr-2">
-            {!file
-              ? renderFileList()
-              : fileLoading
-                ? renderFileLoader()
-                : fileError
-                  ? renderFileError()
-                  : !tag
-                    ? renderTagList()
-                    : renderEntries()}
-          </div>
-        </ScrollArea>
+        <div ref={scrollRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <ScrollArea className="min-h-0 w-full min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:w-full [&_[data-slot=scroll-area-viewport]>div]:min-w-0!">
+            <div className="min-w-0 pr-2">
+              {!file
+                ? renderFileList()
+                : fileLoading
+                  ? renderFileLoader()
+                  : fileError
+                    ? renderFileError()
+                    : !tag
+                      ? renderTagList()
+                      : renderEntries()}
+            </div>
+          </ScrollArea>
+        </div>
       </DialogContent>
     </Dialog>
   )

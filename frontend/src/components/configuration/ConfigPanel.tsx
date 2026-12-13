@@ -132,7 +132,7 @@ interface Props {
   onOpenImportAmnezia: () => void
   onOpenTemplate: () => void
   onOpenGeoScan: () => void
-  onOpenGeoBrowse: () => void
+  onOpenGeoExplorer: () => void
   onOpenRouteTest: () => void
   onOpenBackups: () => void
   onRefreshConfigs: () => Promise<Config[]>
@@ -581,7 +581,7 @@ export function ConfigPanel({
   onOpenImportAmnezia,
   onOpenTemplate,
   onOpenGeoScan,
-  onOpenGeoBrowse,
+  onOpenGeoExplorer,
   onOpenRouteTest,
   onOpenBackups,
   onRefreshConfigs,
@@ -1908,8 +1908,8 @@ export function ConfigPanel({
                           <DropdownMenuItem onClick={onOpenGeoScan}>
                             <IconSearch /> Скан геофайлов
                           </DropdownMenuItem>
-                          <DropdownMenuItem onClick={onOpenGeoBrowse}>
-                            <IconGlobe /> Геофайлы
+                          <DropdownMenuItem onClick={onOpenGeoExplorer}>
+                            <IconGlobe /> Проводник геофайлов
                           </DropdownMenuItem>
                           <DropdownMenuItem onClick={onOpenRouteTest}>
                             <IconRoute /> Проверка маршрута
