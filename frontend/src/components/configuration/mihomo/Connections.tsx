@@ -731,7 +731,7 @@ const ConnectionRow = memo(function ConnectionRow({
                   className="text-muted-foreground size-5 hover:bg-transparent! hover:text-red-400"
                   onClick={(e) => onClose(conn.id, e)}
                 >
-                  <IconX className="size-4.25" />
+                  <IconX className="size-4" />
                 </Button>
               }
             />
@@ -1128,7 +1128,7 @@ function ClearClosedBtn({ compact = false }: { compact?: boolean }) {
   const empty = useConnectionsStore((s) => s.closedMap.size === 0)
   return (
     <Button
-      variant="destructive"
+      variant="amber"
       size={compact ? 'icon' : 'default'}
       className="shrink-0 text-[13px] max-md:size-9 max-md:pr-0! max-md:pl-0!"
       aria-label="Очистить"
@@ -1783,7 +1783,7 @@ const MobileConnectionCard = memo(function MobileConnectionCard({
               aria-label="Закрыть соединение"
               onClick={(e) => onClose(conn.id, e)}
             >
-              <IconX className="size-4.25" />
+              <IconX className="size-4" />
             </Button>
           )}
         </div>
