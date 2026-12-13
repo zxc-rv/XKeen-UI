@@ -374,13 +374,13 @@
 }
 
 /*
- * Mobile bottom tab navigation. In a regular browser the viewport already ends
- * above the browser chrome, so the bar sits flush with the bottom edge. An
- * installed iOS PWA draws the app under the home indicator, so lift the bar by
- * a few pixels to keep it visually off the system gesture area.
+ * Mobile bottom tab navigation. Keep a small bottom offset in regular mobile
+ * browsers so the floating pill and its drop shadow are never clipped by the
+ * viewport edge; installed iOS PWAs lift the bar further above the home
+ * indicator.
  */
 .mobile-panel-nav {
-  bottom: 0;
+  bottom: 0.5rem;
 }
 
 @media (max-width: 767px) {

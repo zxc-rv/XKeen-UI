@@ -1411,19 +1411,24 @@ export function ConfigPanel({
   // would otherwise fall through to the panel behind and select its text on mobile.
   const compactNav = panelNavItems.length <= 3
   const navWidth = compactNav ? 'w-fit' : 'w-full'
-  const activeNavIndex = Math.max(0, panelNavItems.findIndex((item) => item.value === currentPanel))
+  const activeNavIndex = Math.max(
+    0,
+    panelNavItems.findIndex((item) => item.value === currentPanel)
+  )
   const mobilePanelNav = (
     <div className="mobile-panel-nav absolute inset-x-3 z-20 flex justify-center select-none [-webkit-touch-callout:none] before:absolute before:-inset-2 before:content-[''] md:hidden">
       <div
         className={cn(
-          liquidGlass ? 'border-border/70 bg-card/75 relative max-w-full rounded-full border p-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] backdrop-blur-md backdrop-saturate-150 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)]' : 'border-border bg-card relative max-w-full rounded-full border p-1',
+          liquidGlass
+            ? 'border-border/70 bg-card/75 relative max-w-full rounded-full border p-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] backdrop-blur-md backdrop-saturate-150 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)]'
+            : 'border-border bg-card relative max-w-full rounded-full border p-1',
           navWidth
         )}
       >
         <Tabs value={currentPanel} onValueChange={(value) => changePanel(value as PanelTab)} className={cn('gap-0', navWidth)}>
           <TabsList
             variant="line"
-            data-glass-host={liquidGlass ? "" : undefined}
+            data-glass-host={liquidGlass ? '' : undefined}
             className={cn('relative isolate h-auto! touch-pan-y gap-0 rounded-full bg-transparent p-0', navWidth)}
             onKeyDownCapture={() => setNavKeyboardFocus(true)}
             onPointerDownCapture={() => setNavKeyboardFocus(false)}
@@ -1509,12 +1514,7 @@ export function ConfigPanel({
   return (
     <TooltipProvider delayDuration={700} timeout={0}>
       <>
-        <div
-          className={cn(
-            'border-border bg-card relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border-0 md:border',
-            isLogPanel && 'max-md:overflow-visible'
-          )}
-        >
+        <div className="border-border bg-card relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border-0 max-md:overflow-visible max-md:rounded-b-none md:border">
           {configHistoryFile && (
             <div className="absolute inset-0 z-30 flex min-h-0 flex-col">
               <ConfigHistoryView
@@ -1608,7 +1608,9 @@ export function ConfigPanel({
                           )
                         }
                       >
-                        <IconChevronDown className={cn('transition-transform duration-200 ease-out', !allSelectorsCollapsed && 'rotate-180')} />
+                        <IconChevronDown
+                          className={cn('transition-transform duration-200 ease-out', !allSelectorsCollapsed && 'rotate-180')}
+                        />
                       </Button>
                     }
                   />
@@ -1682,7 +1684,7 @@ export function ConfigPanel({
           </div>
 
           {/* Keep panels mounted while the log tab is open so switching back doesn't remount them */}
-          <div className={cn('relative min-h-0 flex-1 md:min-h-175!', isLogPanel && 'hidden')}>
+          <div className={cn('relative min-h-0 flex-1 overflow-hidden md:min-h-175!', isLogPanel && 'hidden')}>
             {isEditorMounted && activeConfig && isRoutingGui && (
               <GuiRouting editorRef={editorRef} configs={configs} activeConfigIndex={activeConfigIndex} />
             )}
