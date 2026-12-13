@@ -521,8 +521,8 @@ export function GuiRouting({ editorRef, configs, activeConfigIndex }: Props) {
   )
 
   return (
-    <Tabs value={tab} onValueChange={setTab} className="absolute inset-2.5 flex-col sm:inset-4">
-      <div className="flex shrink-0 items-center gap-2">
+    <Tabs value={tab} onValueChange={setTab} className="absolute inset-x-0 inset-y-2.5 flex-col sm:inset-y-4">
+      <div className="flex shrink-0 items-center gap-2 px-2.5 sm:px-4">
         <TabsList>
           <TabsTrigger value="rules" className="dark:data-[state=active]:bg-input-background! data-[state=active]:bg-white!">
             Роутинг
@@ -549,7 +549,7 @@ export function GuiRouting({ editorRef, configs, activeConfigIndex }: Props) {
           </Select>
         </div>
       </div>
-      <TabsContent ref={scrollRef} value="rules" className="flex min-h-0 scrollbar-thin flex-col gap-2 overflow-y-auto pb-1">
+      <TabsContent ref={scrollRef} value="rules" className="flex min-h-0 scrollbar-thin flex-col gap-2 overflow-y-auto px-2.5 pb-1 sm:px-4">
         <div className="flex flex-col gap-2">
           {rules.map((rule, index) => (
             <RuleCard
@@ -584,7 +584,11 @@ export function GuiRouting({ editorRef, configs, activeConfigIndex }: Props) {
           <IconPlus size={17} /> Добавить правило
         </button>
       </TabsContent>
-      <TabsContent ref={balancersScrollRef} value="balancers" className="flex min-h-0 scrollbar-thin flex-col gap-2 overflow-y-auto pb-1">
+      <TabsContent
+        ref={balancersScrollRef}
+        value="balancers"
+        className="flex min-h-0 scrollbar-thin flex-col gap-2 overflow-y-auto px-2.5 pb-1 sm:px-4"
+      >
         {balancers.length === 0 ? (
           <Empty className="flex-1">
             <EmptyHeader>

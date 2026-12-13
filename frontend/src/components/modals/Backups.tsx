@@ -279,11 +279,11 @@ export function BackupsModal({ open, onOpenChange, onRefreshConfigs }: Props) {
 
           <ScrollArea
             className={cn(
-              'min-h-0 flex-1',
+              '-mx-4 min-h-0 flex-1 sm:-mx-5',
               !isLoading && backups.length === 0 && '[&_[data-slot=scroll-area-viewport]>div]:h-full'
             )}
           >
-            <div className="flex h-full flex-col px-1 py-1.5 pr-3">
+            <div className="flex h-full flex-col px-4 py-1.5 sm:px-5">
               {isLoading ? (
                 <div className="text-muted-foreground flex min-h-52 items-center justify-center gap-2 text-sm">
                   <Spinner />
@@ -320,7 +320,7 @@ export function BackupsModal({ open, onOpenChange, onRefreshConfigs }: Props) {
                             <div className="flex items-center gap-2">
                               <input
                                 autoFocus
-                                className="bg-input-background flex h-8 min-w-0 flex-1 rounded-md border px-2 text-sm col-span-full"
+                                className="bg-input-background col-span-full flex h-8 min-w-0 flex-1 rounded-md border px-2 text-sm"
                                 value={renameValue}
                                 onChange={(e) => setRenameValue(e.target.value)}
                                 onKeyDown={(e) => {
@@ -340,18 +340,20 @@ export function BackupsModal({ open, onOpenChange, onRefreshConfigs }: Props) {
                               {renamingName !== backup.name && (
                                 <TooltipProvider delayDuration={400}>
                                   <Tooltip>
-                                    <TooltipTrigger render={
-                                      <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="text-muted-foreground hover:text-foreground -ml-1 size-6"
-                                        onClick={() => startRename(backup.name)}
-                                        disabled={pendingAction !== null}
-                                        aria-label={`Переименовать ${backup.name}`}
-                                      >
-                                        <IconPencil className="size-3.5" />
-                                      </Button>
-                                    } />
+                                    <TooltipTrigger
+                                      render={
+                                        <Button
+                                          variant="ghost"
+                                          size="icon"
+                                          className="text-muted-foreground hover:text-foreground -ml-1 size-6"
+                                          onClick={() => startRename(backup.name)}
+                                          disabled={pendingAction !== null}
+                                          aria-label={`Переименовать ${backup.name}`}
+                                        >
+                                          <IconPencil className="size-3.5" />
+                                        </Button>
+                                      }
+                                    />
                                     <TooltipContent>Переименовать</TooltipContent>
                                   </Tooltip>
                                 </TooltipProvider>
@@ -386,7 +388,13 @@ export function BackupsModal({ open, onOpenChange, onRefreshConfigs }: Props) {
                               Восстановить
                             </Button>
                             <DropdownMenu modal={false}>
-                              <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="px-2" disabled={isRestoreDisabled || contents.length <= 1}><IconChevronDown /></Button>} />
+                              <DropdownMenuTrigger
+                                render={
+                                  <Button variant="outline" size="sm" className="px-2" disabled={isRestoreDisabled || contents.length <= 1}>
+                                    <IconChevronDown />
+                                  </Button>
+                                }
+                              />
                               <DropdownMenuContent align="end" className="min-w-40">
                                 {contents.map((content) => (
                                   <DropdownMenuItem
@@ -519,12 +527,17 @@ function KeepLatestBackupsToggle({
       <Checkbox id={id} checked={checked} disabled={disabled} onCheckedChange={(value) => onCheckedChange(value === true)} />
       <TooltipProvider delayDuration={400}>
         <Tooltip>
-          <TooltipTrigger render={
-            <Label htmlFor={id} className="text-muted-foreground cursor-pointer text-xs font-normal">
-              Оставлять {MAX_BACKUPS_TO_KEEP} бэкапов
-            </Label>
-          } />
-          <TooltipContent>При создании бэкапа удалять все<br /> старые бэкапы, кроме {MAX_BACKUPS_TO_KEEP} последних</TooltipContent>
+          <TooltipTrigger
+            render={
+              <Label htmlFor={id} className="text-muted-foreground cursor-pointer text-xs font-normal">
+                Оставлять {MAX_BACKUPS_TO_KEEP} бэкапов
+              </Label>
+            }
+          />
+          <TooltipContent>
+            При создании бэкапа удалять все
+            <br /> старые бэкапы, кроме {MAX_BACKUPS_TO_KEEP} последних
+          </TooltipContent>
         </Tooltip>
       </TooltipProvider>
     </div>

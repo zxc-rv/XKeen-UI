@@ -286,7 +286,7 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
         <Button
           key={action.id}
           variant="outline"
-          className="dark:bg-[color-mix(in_oklab,var(--input-background)_80%,var(--muted)_20%)] h-auto w-full justify-between gap-3 rounded-lg px-3 py-2.5 text-left whitespace-normal transition-colors"
+          className="h-auto w-full justify-between gap-3 rounded-lg px-3 py-2.5 text-left whitespace-normal transition-colors dark:bg-[color-mix(in_oklab,var(--input-background)_80%,var(--muted)_20%)]"
           disabled={running}
           onClick={() => {
             if (action.confirmation) {
@@ -331,8 +331,8 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
           </DialogHeader>
 
           {!selected && (
-            <ScrollArea className="min-h-0 flex-1 pr-1">
-              <div className="flex flex-col gap-4 pb-1">
+            <ScrollArea className="-mx-5 min-h-0 flex-1">
+              <div className="flex flex-col gap-4 px-5 pb-1">
                 {actionSection(
                   'Обновление',
                   ACTIONS.filter((action) => action.group === 'update'),

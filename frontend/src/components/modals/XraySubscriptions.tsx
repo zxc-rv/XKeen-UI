@@ -422,8 +422,8 @@ export function XraySubscriptions({
               )}
             </Empty>
           ) : (
-            <ScrollArea className="-mx-1 -mt-2.5 min-h-0 flex-1">
-              <div className="px-1 pt-0.5 pb-1">
+            <ScrollArea className="-mx-4 -mt-2.5 min-h-0 flex-1 sm:-mx-5">
+              <div className="px-4 pt-0.5 pb-1 sm:px-5">
                 <ul className="grid gap-3">
                   {rows.map((row) => {
                     const usage = { Upload: row.usage?.upload ?? 0, Download: row.usage?.download ?? 0, Total: row.usage?.total ?? 0 }
