@@ -528,14 +528,14 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
                       </FieldLabel>
                       <div className="w-full">
                         <InputGroup>
-                          <InputGroupAddon align="inline-start" className="text-muted-foreground pr-0 font-normal">
+                          <InputGroupAddon align="inline-start" className="text-muted-foreground h-full shrink-0 py-0 pr-0 leading-5 font-normal">
                             {program} -
                           </InputGroupAddon>
                           <InputGroupInput
-                            className="pl-0!"
+                            className="h-full py-0 pl-0! leading-5 placeholder:text-sm placeholder:leading-5"
                             id={`${program}-custom-command`}
                             value={commandInput}
-                            placeholder={isUi ? 'status' : 'uk'}
+                            placeholder={isUi ? 'v' : 'uk'}
                             autoComplete="off"
                             spellCheck={false}
                             onChange={(event) => setCommandInput(event.target.value)}
