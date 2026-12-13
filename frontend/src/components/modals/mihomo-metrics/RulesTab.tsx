@@ -168,7 +168,7 @@ export const RulesTab = memo(function RulesTab({ rules, loading, onRefresh }: Pr
                 <div key={`top-${r.index}`} className="border-border bg-muted/30 flex flex-col gap-1.5 rounded-lg border p-2.5">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <span className="text-muted-foreground font-mono text-[11px]">#{r.index}</span>
+                      <span className="text-muted-foreground font-mono text-[11px]">№{r.index}</span>
                       <Badge variant="outline">{r.type}</Badge>
                       <span className="truncate font-mono">{r.payload || 'MATCH'}</span>
                     </div>
@@ -316,7 +316,7 @@ export const RulesTab = memo(function RulesTab({ rules, loading, onRefresh }: Pr
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-16 pl-4">#</TableHead>
+                    <TableHead className="w-16 pl-4">№</TableHead>
                     <TableHead className="w-36">Тип</TableHead>
                     <TableHead>Payload / Условие</TableHead>
                     <TableHead className="w-48">Аутбаунд / Группа</TableHead>
@@ -330,7 +330,7 @@ export const RulesTab = memo(function RulesTab({ rules, loading, onRefresh }: Pr
                     const share = summary.totalHits > 0 ? (rule.hitCount / summary.totalHits) * 100 : 0
                     return (
                       <TableRow key={`${rule.index}-${rule.type}-${rule.payload}`} className={rule.disabled ? 'opacity-50' : undefined}>
-                        <TableCell className="text-muted-foreground pl-4 font-mono text-xs tabular-nums">#{rule.index}</TableCell>
+                        <TableCell className="text-muted-foreground pl-4 font-mono text-xs tabular-nums">№{rule.index}</TableCell>
                         <TableCell>
                           <div className="flex items-center gap-1.5">
                             <Badge variant="outline">{rule.type}</Badge>
@@ -382,7 +382,7 @@ export const RulesTab = memo(function RulesTab({ rules, loading, onRefresh }: Pr
                   <CardContent className="flex flex-col gap-1.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="text-muted-foreground font-mono">#{rule.index}</span>
+                        <span className="text-muted-foreground font-mono">№{rule.index}</span>
                         <Badge variant="outline">{rule.type}</Badge>
                         {rule.disabled && <Badge variant="amber">Откл.</Badge>}
                       </div>

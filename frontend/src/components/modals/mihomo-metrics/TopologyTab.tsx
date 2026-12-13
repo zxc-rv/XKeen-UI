@@ -277,14 +277,14 @@ export const TopologyTab = memo(function TopologyTab({ buildTopology }: Props) {
               <div className="relative min-w-[880px]">
                 <svg
                   viewBox={`0 0 ${layout.svgWidth} ${layout.svgHeight}`}
-                  className="block h-auto w-full select-none"
+                  className="block h-auto w-full font-sans select-none"
                   onPointerLeave={() => setHoveredNodeId(null)}
                 >
                   {/* Layer headers */}
                   {([0, 1, 2, 3] as const).map((layer) => (
                     <g key={layer}>
                       <circle cx={layout.columnX[layer] + 6} cy={16} r={4.5} fill={LAYER_COLORS[layer]} />
-                      <text x={layout.columnX[layer] + 16} y={20} fill="var(--foreground)" className="text-[11.5px] font-semibold">
+                      <text x={layout.columnX[layer] + 16} y={20} fill="var(--foreground)" className="font-sans text-xs font-semibold">
                         {LAYER_TITLES[layer]}
                       </text>
                     </g>
@@ -346,7 +346,7 @@ export const TopologyTab = memo(function TopologyTab({ buildTopology }: Props) {
                           strokeWidth={isSelected ? 2 : 1.25}
                         />
                         <rect x={1} y={7} width={4} height={node.height - 14} rx={2} fill={accent} />
-                        <text x={12} y={19} fill="var(--foreground)" className="text-[12px] font-medium">
+                        <text x={12} y={19} fill="var(--foreground)" className="font-sans text-xs font-medium">
                           {truncateLabel(node.label, 21)}
                         </text>
                         <text x={12} y={35} fill="var(--muted-foreground)" className="font-mono text-[11px] tabular-nums">
@@ -377,8 +377,8 @@ export const TopologyTab = memo(function TopologyTab({ buildTopology }: Props) {
                       <Badge variant={LAYER_BADGE_VARIANT[hoveredNode.layer]}>{LAYER_TITLES[hoveredNode.layer]}</Badge>
                     </div>
                     <div className="font-medium break-all">{hoveredNode.label}</div>
-                    {hoveredNode.subtitle && <div className="text-muted-foreground font-mono text-[11px]">{hoveredNode.subtitle}</div>}
-                    <div className="text-muted-foreground flex flex-col gap-0.5 pt-0.5 font-mono text-[11px] tabular-nums">
+                    {hoveredNode.subtitle && <div className="text-muted-foreground font-mono text-xs">{hoveredNode.subtitle}</div>}
+                    <div className="text-muted-foreground flex flex-col gap-0.5 pt-0.5 font-mono text-xs tabular-nums">
                       <span>Трафик: {formatBytesRu(hoveredNode.trafficBytes)}</span>
                       <span>Скорость: {formatSpeedRu(hoveredNode.speedBytes)}</span>
                       <span>Соединений: {hoveredNode.connections}</span>

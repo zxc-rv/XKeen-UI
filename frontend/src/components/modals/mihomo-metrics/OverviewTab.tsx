@@ -330,7 +330,6 @@ export const OverviewTab = memo(function OverviewTab({
         <Card size="sm" className="border-border border">
           <CardHeader>
             <CardTitle>Динамика нагрузки</CardTitle>
-            {loadChartMode === 'cpu' && <CardDescription>Загрузка CPU ядра и роутера</CardDescription>}
             <CardAction>
               <ToggleGroup
                 size="sm"
@@ -369,7 +368,7 @@ export const OverviewTab = memo(function OverviewTab({
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         <Card size="sm" className="border-border border">
           <CardHeader>
-            <CardTitle>Ресурсы роутера</CardTitle>
+            <CardTitle>Метрики Роутера</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-2.5 text-xs">
             <div className="flex flex-col gap-1">
