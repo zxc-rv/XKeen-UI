@@ -146,9 +146,8 @@ fn subscription_revision(url: &str, headers: &str, response: &Value) -> String {
         values
     });
     let nodes = &response["nodes"];
-    let identities = &response["identities"];
     let invalid_headers = canonical.is_none().then_some(headers);
-    let payload = serde_json::to_vec(&(url.trim(), canonical, invalid_headers, nodes, identities)).unwrap_or_default();
+    let payload = serde_json::to_vec(&(url.trim(), canonical, invalid_headers, nodes)).unwrap_or_default();
     format!("{:x}", md5::compute(payload))
 }
 
@@ -198,11 +197,8 @@ pub(crate) async fn fetch_subscription(input: FetchSubscription) -> Result<Value
         let nodes = crate::xray_subscription_generator::parse(content)
             .await
             .map_err(error)?;
-        let identities =
-            crate::xray_subscription_nodes::subscription_identities(&nodes, &Default::default()).map_err(error)?;
-        Ok(
-            json!({ "nodes": nodes, "identities": identities, "usage": usage, "managed": true, "profile_title": profile_title }),
-        )
+        crate::xray_subscription_nodes::validate_provider_tags(&nodes).map_err(error)?;
+        Ok(json!({ "nodes": nodes, "usage": usage, "managed": true, "profile_title": profile_title }))
     }
     #[cfg(not(any(target_arch = "aarch64", target_arch = "mips")))]
     Ok(json!({ "content": content, "usage": usage, "profile_title": profile_title }))
@@ -213,9 +209,8 @@ pub async fn preview(Json(input): Json<PreviewSubscription>) -> Result<Json<Valu
     let nodes = crate::xray_subscription_generator::parse(input.content)
         .await
         .map_err(error)?;
-    let identities =
-        crate::xray_subscription_nodes::subscription_identities(&nodes, &Default::default()).map_err(error)?;
-    Ok(Json(json!({ "nodes": nodes, "identities": identities })))
+    crate::xray_subscription_nodes::validate_provider_tags(&nodes).map_err(error)?;
+    Ok(Json(json!({ "nodes": nodes })))
 }
 
 #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
@@ -672,7 +667,6 @@ mod tests {
     fn preview_revision_is_bound_to_request_profile_and_nodes_not_usage() {
         let response = json!({
             "nodes":[{"tag":"node","protocol":"vless"}],
-            "identities":{"node":"stable-id"},
             "usage":{"download":10}
         });
         let initial = subscription_revision("https://example.test/sub", "User-Agent: test", &response);

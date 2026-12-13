@@ -3,7 +3,7 @@ use crate::configs::{CONFIG_WRITER, ConfigReq, validate_core};
 use crate::controller::{get_main_xray_pids, soft_restart};
 use crate::logger::log;
 use crate::types::{AppState, XRAY_CONF_DIR};
-use crate::xray_subscription_nodes::{FINGERPRINTS, is_service_outbound, migrate_split_identities, reconcile};
+use crate::xray_subscription_nodes::{FINGERPRINTS, is_service_outbound, reconcile};
 use crate::xray_subscription_transaction::{SubscriptionFiles, read_optional, remove_if_present, write_atomic};
 use crate::xray_subscriptions::{FetchSubscription, fetch_subscription, load_preview, prune_previews};
 use axum::extract::{Path as RoutePath, State};
@@ -288,8 +288,7 @@ async fn read_saved(id: &str) -> Result<Saved, String> {
     if saved.id != id {
         return Err("Некорректные данные подписки".into());
     }
-    let fallback_hwid = id[..12.min(id.len())].to_ascii_uppercase();
-    normalize_headers(&mut saved.settings.headers, Some(&fallback_hwid))?;
+    normalize_headers(&mut saved.settings.headers)?;
     Ok(saved)
 }
 
@@ -381,7 +380,7 @@ async fn add(State(state): State<AppState>, Json(mut settings): Json<Settings>) 
         Ok(None) => {}
         Err(error) => return reply(Err(error.into())),
     }
-    if let Err(error) = normalize_headers(&mut settings.headers, None) {
+    if let Err(error) = normalize_headers(&mut settings.headers) {
         return reply(Err(error));
     }
     let id = uuid::Uuid::new_v4().simple().to_string();
@@ -415,8 +414,7 @@ async fn edit(
             return Err("Подписка изменилась. Откройте настройки заново.".into());
         }
         let mut settings = request.settings;
-        let existing_hwid = saved.settings.headers.get("x-hwid").cloned();
-        normalize_headers(&mut settings.headers, existing_hwid.as_deref())?;
+        normalize_headers(&mut settings.headers)?;
         validate_settings(&settings)?;
         if same_download_settings(&saved.settings, &settings) {
             settings.preview_revision = None;
@@ -811,10 +809,6 @@ fn validate_settings(settings: &Settings) -> Result<(), String> {
     Ok(())
 }
 
-fn generate_hwid() -> String {
-    uuid::Uuid::new_v4().simple().to_string()[..12].to_ascii_uppercase()
-}
-
 fn request_headers(headers: &BTreeMap<String, String>) -> String {
     headers
         .iter()
@@ -842,8 +836,8 @@ fn validate_headers(headers: &BTreeMap<String, String>) -> Result<(), String> {
     Ok(())
 }
 
-/// A subscription always sends a User-Agent and a single canonical `x-hwid`.
-fn normalize_headers(headers: &mut BTreeMap<String, String>, fallback_hwid: Option<&str>) -> Result<(), String> {
+/// Keeps only the headers supplied by the frontend (adding default User-Agent if absent).
+fn normalize_headers(headers: &mut BTreeMap<String, String>) -> Result<(), String> {
     if headers
         .keys()
         .filter(|name| name.eq_ignore_ascii_case("x-hwid"))
@@ -858,22 +852,14 @@ fn normalize_headers(headers: &mut BTreeMap<String, String>, fallback_hwid: Opti
             crate::xray_subscriptions::DEFAULT_USER_AGENT.to_owned(),
         );
     }
-    let hwid = match headers.keys().find(|name| name.eq_ignore_ascii_case("x-hwid")).cloned() {
-        Some(key) => {
-            let value = headers.remove(&key).unwrap_or_default();
-            let value = value.trim().to_owned();
-            if value.is_empty() || value.len() > 256 || value.chars().any(char::is_control) {
-                return Err("Некорректное значение x-hwid".into());
-            }
-            value
+    if let Some(key) = headers.keys().find(|name| name.eq_ignore_ascii_case("x-hwid")).cloned() {
+        let value = headers.remove(&key).unwrap_or_default();
+        let value = value.trim().to_owned();
+        if value.is_empty() || value.len() > 256 || value.chars().any(char::is_control) {
+            return Err("Некорректное значение x-hwid".into());
         }
-        None => fallback_hwid
-            .filter(|value| !value.trim().is_empty() && value.len() <= 256 && !value.chars().any(char::is_control))
-            .map(str::trim)
-            .map(str::to_owned)
-            .unwrap_or_else(generate_hwid),
-    };
-    headers.insert("x-hwid".into(), hwid);
+        headers.insert("x-hwid".into(), value);
+    }
     validate_headers(headers)
 }
 
@@ -1207,7 +1193,6 @@ where
         .filter(|tag| dependencies.references(tag))
         .map(str::to_owned)
         .collect();
-    migrate_split_identities(&nodes, &old_outbounds, &mut saved.tags)?;
     let (planned, tags) = reconcile(
         nodes,
         &saved.settings.exclude_tags,
@@ -2039,27 +2024,27 @@ mod tests {
     }
 
     #[test]
-    fn hwid_has_one_canonical_value_and_conflicts_are_rejected() {
+    fn headers_only_keep_frontend_values_and_reject_invalid_hwid() {
         let mut headers = BTreeMap::from([
             ("User-Agent".to_owned(), "test".to_owned()),
             ("x-hwid".to_owned(), "DEVICE-1".to_owned()),
             ("Accept".to_owned(), "*/*".to_owned()),
         ]);
-        normalize_headers(&mut headers, None).unwrap();
+        normalize_headers(&mut headers).unwrap();
         assert_eq!(headers.get("User-Agent").map(String::as_str), Some("test"));
         assert_eq!(headers.get("Accept").map(String::as_str), Some("*/*"));
         assert_eq!(headers.get("x-hwid").map(String::as_str), Some("DEVICE-1"));
 
-        let mut fallback = BTreeMap::from([("User-Agent".to_owned(), "test".to_owned())]);
-        normalize_headers(&mut fallback, Some("stored")).unwrap();
-        assert_eq!(fallback.get("x-hwid").map(String::as_str), Some("stored"));
+        let mut without_hwid = BTreeMap::from([("User-Agent".to_owned(), "test".to_owned())]);
+        normalize_headers(&mut without_hwid).unwrap();
+        assert!(!without_hwid.contains_key("x-hwid"));
 
         let mut empty = BTreeMap::from([("x-hwid".to_owned(), String::new())]);
-        assert!(normalize_headers(&mut empty, Some("stored")).is_err());
+        assert!(normalize_headers(&mut empty).is_err());
 
         let mut duplicate =
             BTreeMap::from([("x-hwid".to_owned(), "one".to_owned()), ("X-HWID".to_owned(), "two".to_owned())]);
-        assert!(normalize_headers(&mut duplicate, None).is_err());
+        assert!(normalize_headers(&mut duplicate).is_err());
     }
 
     #[tokio::test]

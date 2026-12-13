@@ -137,7 +137,6 @@ export type SubscriptionUsage = Partial<Record<'upload' | 'download' | 'total' |
 export type SubscriptionResponse = {
   content?: string
   nodes?: Outbound[]
-  identities?: Record<string, string>
   error?: string
   usage?: SubscriptionUsage
   managed?: boolean
@@ -223,10 +222,7 @@ export function parseXraySubscriptionResponse(response: SubscriptionResponse) {
   if (Array.isArray(response.nodes)) {
     const nodes = response.nodes.map((outbound) => ({
       outbound,
-      identity:
-        (typeof outbound.tag === 'string' && response.identities?.[outbound.tag]) ||
-        (typeof outbound.tag === 'string' && outbound.tag) ||
-        String(outbound.protocol),
+      identity: (typeof outbound.tag === 'string' && outbound.tag) || String(outbound.protocol),
     }))
     return { ok: true as const, nodes, skipped: 0 }
   }
