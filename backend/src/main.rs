@@ -75,6 +75,14 @@ struct Cli {
 enum Command {
     /// Создать init скрипт
     CreateInit,
+    /// Изменить порт в init-скрипте (вступает в силу после перезапуска)
+    SetPort { port: u16 },
+    /// Показать настроенный порт панели
+    GetPort,
+    /// Показать диагностику панели
+    Diagnostics,
+    /// Показать последние строки журнала панели
+    Logs,
     /// Запустить сервис (трeбуется init скрипт)
     Start,
     /// Остановить сервис (трeбуется init скрипт)
@@ -109,6 +117,70 @@ fn create_init() -> std::io::Result<()> {
     }
     std::fs::write(S99XKEEN_UI, XKEEN_UI_INIT_CONTENT)?;
     std::fs::set_permissions(S99XKEEN_UI, std::fs::Permissions::from_mode(0o755))
+}
+
+// Only edit the literal ARGS assignment used by setup.sh and create-init.
+fn init_port_args(content: &str) -> Result<(std::ops::Range<usize>, Cli), String> {
+    let assignment = regex_lite::Regex::new(r"(?m)^[ \t]*ARGS[ \t]*=").map_err(|e| e.to_string())?;
+    if assignment.find_iter(content).count() != 1 {
+        return Err("Не удалось однозначно определить ARGS в init-скрипте".into());
+    }
+    let pattern = regex_lite::Regex::new(r#"(?m)^[ \t]*ARGS[ \t]*=[ \t]*"([^"\r\n]*)"[ \t]*(?:#[^\r\n]*)?\r?$"#)
+        .map_err(|e| e.to_string())?;
+    let captures = pattern.captures(content).ok_or("Неподдерживаемый формат ARGS в init-скрипте")?;
+    let args = captures.get(1).ok_or("Не удалось прочитать ARGS")?;
+    if !args.as_str().chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '=' | ' ' | '\t')) {
+        return Err("ARGS содержит нестандартные параметры; init-скрипт не изменён".into());
+    }
+    let cli = Cli::try_parse_from(std::iter::once("xkeen-ui").chain(args.as_str().split_whitespace()))
+        .map_err(|_| "Неподдерживаемые параметры запуска XKeen UI")?;
+    if cli.command.is_some() {
+        return Err("ARGS содержит команду вместо параметров запуска".into());
+    }
+    Ok((args.start()..args.end(), cli))
+}
+
+fn configured_ui_port() -> Result<u16, String> {
+    let content = std::fs::read_to_string(S99XKEEN_UI).map_err(|e| e.to_string())?;
+    let (_, cli) = init_port_args(&content)?;
+    cli.port.parse::<u16>().ok().filter(|port| *port != 0).ok_or("Некорректный порт в init-скрипте".into())
+}
+
+fn running_ui_port() -> Option<u16> {
+    Cli::try_parse().ok()?.port.parse().ok()
+}
+
+fn update_init_port(content: &str, port: u16) -> Result<String, String> {
+    if port == 0 {
+        return Err("Порт должен быть в диапазоне 1–65535".into());
+    }
+    let (range, cli) = init_port_args(content)?;
+    let mut updated = content.to_owned();
+    updated.replace_range(range, &format!("-p {port}{}", if cli.debug { " -d" } else { "" }));
+    Ok(updated)
+}
+
+fn set_init_port(port: u16) -> Result<(), String> {
+    let path = std::fs::canonicalize(S99XKEEN_UI).map_err(|e| format!("Init-скрипт недоступен: {e}"))?;
+    let content = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let updated = update_init_port(&content, port)?;
+    if updated == content {
+        return Ok(());
+    }
+
+    let permissions = std::fs::metadata(&path).map_err(|e| e.to_string())?.permissions();
+    let temp = path.with_extension(format!("port-{}.tmp", uuid::Uuid::new_v4()));
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&temp).map_err(|e| e.to_string())?;
+    let result = (|| -> io::Result<()> {
+        file.write_all(updated.as_bytes())?;
+        file.set_permissions(permissions)?;
+        file.sync_all()?;
+        std::fs::rename(&temp, &path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result.map_err(|e| format!("Не удалось сохранить порт: {e}"))
 }
 
 fn exec_init(cmd: &str) -> ! {
@@ -263,19 +335,22 @@ async fn main() {
             .and_then(|content| serde_json::from_str::<serde_json::Value>(&content).ok())
             .and_then(|json| json.get("xkeen")?.get("rci_token")?.as_str().map(String::from));
 
-        let mut router_req = reqwest::blocking::Client::builder()
+        let router_info = if let Ok(client) = reqwest::Client::builder()
             .user_agent("XKeen-UI")
+            .timeout(std::time::Duration::from_secs(3))
             .build()
-            .unwrap()
-            .get("http://127.0.0.1:79/rci/show/version");
-        if let Some(ref token) = rci_token {
-            router_req = router_req.header("X-Ndma-Tkn", token);
-        }
-
-        let router_info = router_req
-            .send()
-            .ok()
-            .and_then(|resp| resp.json::<serde_json::Value>().ok());
+        {
+            let mut router_req = client.get("http://127.0.0.1:79/rci/show/version");
+            if let Some(ref token) = rci_token {
+                router_req = router_req.header("X-Ndma-Tkn", token);
+            }
+            match router_req.send().await {
+                Ok(resp) => resp.json::<serde_json::Value>().await.ok(),
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
 
         let device = router_info
             .as_ref()
@@ -335,6 +410,65 @@ async fn main() {
                     _ => unreachable!(),
                 };
                 exec_init(cmd);
+            }
+            Command::GetPort => {
+                match configured_ui_port() {
+                    Ok(port) => println!("Настроенный порт XKeen UI: {port}"),
+                    Err(error) => {
+                        eprintln!("{error}");
+                        exit(1);
+                    }
+                }
+                exit(0);
+            }
+            Command::Diagnostics => {
+                let running = controller::get_pid("xkeen-ui")
+                    .into_iter()
+                    .any(|pid| pid != std::process::id() as i32);
+                println!("XKeen UI {VERSION} ({})", get_arch());
+                println!("Сервис: {}", if running { "запущен" } else { "остановлен" });
+                for (label, path) in [("Init-скрипт", S99XKEEN_UI), ("Конфигурация", APP_CONFIG), ("Журнал", XKEEN_UI_LOG)] {
+                    println!("{label}: {}", if Path::new(path).is_file() { "найден" } else { "не найден" });
+                }
+                match configured_ui_port() {
+                    Ok(port) => println!("Настроенный порт: {port}"),
+                    Err(error) => println!("Настроенный порт: {error}"),
+                }
+                exit(0);
+            }
+            Command::Logs => {
+                use std::io::{Read, Seek, SeekFrom};
+                let result = (|| -> io::Result<()> {
+                    let mut file = std::fs::File::open(XKEEN_UI_LOG)?;
+                    let start = file.metadata()?.len().saturating_sub(32 * 1024);
+                    file.seek(SeekFrom::Start(start))?;
+                    let mut data = Vec::new();
+                    file.take(32 * 1024).read_to_end(&mut data)?;
+                    let text = String::from_utf8_lossy(&data);
+                    let text = if start > 0 { text.split_once('\n').map_or("", |(_, rest)| rest) } else { &text };
+                    let lines: Vec<_> = text.lines().rev().take(50).collect();
+                    if lines.is_empty() {
+                        println!("Журнал пуст");
+                    } else {
+                        for line in lines.into_iter().rev() {
+                            println!("{line}");
+                        }
+                    }
+                    Ok(())
+                })();
+                if let Err(error) = result {
+                    eprintln!("Не удалось прочитать журнал XKeen UI: {error}");
+                    exit(1);
+                }
+                exit(0);
+            }
+            Command::SetPort { port } => {
+                if let Err(e) = set_init_port(port) {
+                    eprintln!("{} {}", " Ошибка:".red().bold(), e);
+                    exit(1);
+                }
+                println!("Порт XKeen UI: {port}. Для применения выполните xkeen-ui restart.");
+                exit(0);
             }
             Command::CreateInit => {
                 if let Err(e) = create_init() {
@@ -551,7 +685,7 @@ async fn main() {
         .route("/api/device-list", get(api_relay::get_device_list))
         .route("/api/update", post(updater::post_update))
         .route("/api/update/control", post(updater::post_update_control))
-        .route("/api/exec", post(executor::post_command))
+        .route("/api/exec", get(executor::get_instance).post(executor::post_command))
         .route("/api/exec/input", post(executor::post_input))
         .route("/api/exec/control", post(executor::post_control))
         .route("/api/geo", get(geo::get_geo))
@@ -664,5 +798,33 @@ fn load_settings() -> AppSettings {
             log("ERROR", format!("Ошибка парсинга {}: {}", path, e));
             AppSettings::default()
         }
+    }
+}
+
+#[cfg(test)]
+mod init_port_tests {
+    use super::*;
+
+    #[test]
+    fn changes_only_args_and_preserves_debug() {
+        let original = "#!/bin/sh\nENABLED=yes\nARGS=\"--debug --port=1000\"\nPREARGS=\"\"\n";
+        assert_eq!(
+            update_init_port(original, 8080).unwrap(),
+            "#!/bin/sh\nENABLED=yes\nARGS=\"-p 8080 -d\"\nPREARGS=\"\"\n"
+        );
+        assert_eq!(update_init_port("ARGS=\"-p 1000\"\n", 65535).unwrap(), "ARGS=\"-p 65535\"\n");
+    }
+
+    #[test]
+    fn rejects_invalid_or_dynamic_init_args() {
+        for content in [
+            "PREARGS=\"\"",
+            "ARGS=\"-p $PORT\"",
+            "ARGS=\"-p 1000\"\nARGS=\"-p 2000\"",
+            "ARGS=\"-p 1000 restart\"",
+        ] {
+            assert!(update_init_port(content, 8080).is_err());
+        }
+        assert!(update_init_port("ARGS=\"-p 1000\"", 0).is_err());
     }
 }

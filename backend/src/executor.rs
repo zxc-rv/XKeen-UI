@@ -1,4 +1,4 @@
-use crate::types::{AppState, UpdateSession};
+use crate::types::{AppState, S99XKEEN_UI, UpdateSession};
 use axum::extract::{Json, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -14,6 +14,7 @@ use tokio::process::Command;
 use tokio::sync::{Mutex, mpsc};
 
 const XKEEN_BIN: &str = "/opt/sbin/xkeen";
+const XKEEN_UI_BIN: &str = "/opt/sbin/xkeen-ui";
 const MAX_CUSTOM_COMMAND_LENGTH: usize = 2048;
 const MAX_CUSTOM_ARGUMENTS: usize = 64;
 
@@ -80,11 +81,45 @@ pub async fn post_input(Json(req): Json<CommandInputRequest>) -> impl IntoRespon
     (StatusCode::OK, Json(serde_json::json!({ "success": true })))
 }
 
+pub async fn get_instance() -> impl IntoResponse {
+    (
+        [("cache-control", "no-store")],
+        Json(serde_json::json!({ "pid": std::process::id() })),
+    )
+}
+
 pub async fn post_command(State(state): State<AppState>, Json(req): Json<CommandRequest>) -> impl IntoResponse {
-    if let Err(error) = parse_exec_command(&req.command) {
+    let parsed = match parse_exec_command(&req.command) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "success": false, "error": error })),
+            );
+        }
+    };
+    let restart = parsed[0] == "xkeen-ui" && parsed[1] == "restart";
+    if restart && !std::path::Path::new(S99XKEEN_UI).is_file() {
         return (
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "success": false, "error": error })),
+            Json(serde_json::json!({ "success": false, "error": "Init-скрипт XKeen UI не найден" })),
+        );
+    }
+    let set_port = parsed[0] == "xkeen-ui" && parsed[1] == "set-port";
+    let current_port = if restart || set_port { crate::running_ui_port() } else { None };
+    let restart_port = if restart { crate::configured_ui_port().ok() } else { None };
+    let requested_port = if set_port {
+        parsed[2].parse::<u16>().ok()
+    } else {
+        restart_port
+    };
+    if let Some(port) = requested_port
+        && Some(port) != current_port
+        && std::net::TcpListener::bind(("0.0.0.0", port)).is_err()
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "success": false, "error": format!("Порт {port} недоступен") })),
         );
     }
     if !state.exec_session.try_begin() {
@@ -94,7 +129,17 @@ pub async fn post_command(State(state): State<AppState>, Json(req): Json<Command
         );
     }
     tokio::spawn(run_command(state, req));
-    (StatusCode::OK, Json(serde_json::json!({ "success": true })))
+    let response = if restart {
+        serde_json::json!({
+            "success": true,
+            "restart_pid": std::process::id(),
+            "restart_port": restart_port,
+            "current_port": current_port
+        })
+    } else {
+        serde_json::json!({ "success": true })
+    };
+    (StatusCode::OK, Json(response))
 }
 
 pub async fn post_control(State(state): State<AppState>, Json(req): Json<CommandControlRequest>) -> impl IntoResponse {
@@ -125,18 +170,47 @@ async fn run_command(state: AppState, req: CommandRequest) {
 
 async fn run_command_inner(command: &str, session: &UpdateSession) -> Result<(), String> {
     let parsed = parse_exec_command(command)?;
-    let args = parsed.into_iter().skip(1).collect::<Vec<_>>();
-    let (label, stage, numeric_input) = command_info(&args);
-    let display_args = std::iter::once("xkeen".to_owned())
+    let (program, args) = parsed.split_first().ok_or("Пустая команда")?;
+    let binary = if program == "xkeen-ui" { XKEEN_UI_BIN } else { XKEEN_BIN };
+    let (label, stage, numeric_input) = command_info(program, args);
+    let display_args = std::iter::once(program.clone())
         .chain(args.iter().map(|arg| quote_argument(arg)))
         .collect::<Vec<_>>()
         .join(" ");
     session.stage(stage);
     session.log("info", format!("$ {display_args}"));
+
+    if program == "xkeen-ui" && stage == "restart" {
+        session.log("info", "Перезапуск интерфейса...");
+        // Give the HTTP acknowledgement a chance to reach the browser.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        if session.cancelled() {
+            return Err("Операция прервана пользователем".into());
+        }
+
+        // Invoke the same init script as the CLI and self-updater. Do not pipe
+        // its output or kill it when the current UI server is stopped.
+        let status = Command::new(S99XKEEN_UI)
+            .arg("restart")
+            .process_group(0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(false)
+            .status()
+            .await
+            .map_err(|e| format!("Не удалось перезапустить XKeen UI: {e}"))?;
+        return if status.success() {
+            Ok(())
+        } else {
+            Err(format!("Перезапуск XKeen UI завершился с ошибкой: {status}"))
+        };
+    }
+
     let mut ctl = session.ctl_rx.clone();
 
-    let mut child = Command::new(XKEEN_BIN)
-        .args(&args)
+    let mut child = Command::new(binary)
+        .args(args)
         .process_group(0)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -275,7 +349,20 @@ async fn signal_command_group(child: &mut tokio::process::Child, signal: Signal)
     }
 }
 
-fn command_info(args: &[String]) -> (&'static str, &'static str, bool) {
+fn command_info(program: &str, args: &[String]) -> (&'static str, &'static str, bool) {
+    if program == "xkeen-ui" {
+        return match args {
+            [flag] if flag == "restart" => ("Перезапуск XKeen UI", "restart", false),
+            [flag] if flag == "status" => ("Статус XKeen UI", "status", false),
+            [flag] if flag == "get-port" => ("Настроенный порт XKeen UI", "status", false),
+            [flag] if flag == "diagnostics" => ("Диагностика XKeen UI", "diagnostics", false),
+            [flag] if flag == "logs" => ("Журнал XKeen UI", "diagnostics", false),
+            [flag] if matches!(flag.as_str(), "-v" | "-V" | "--version") => ("Версия XKeen UI", "status", false),
+            [flag] if matches!(flag.as_str(), "-h" | "--help") => ("Справка XKeen UI", "status", false),
+            [flag, _] if flag == "set-port" => ("Изменение порта XKeen UI", "maintenance", false),
+            _ => ("Команда XKeen UI", "status", false),
+        };
+    }
     match args {
         [flag] if flag == "-status" => ("Статус XKeen", "status", false),
         [flag] if flag == "-v" => ("Версия XKeen", "status", false),
@@ -350,11 +437,23 @@ fn parse_exec_command(command: &str) -> Result<Vec<String>, String> {
     if started {
         args.push(current);
     }
-    if args.first().map(String::as_str) != Some("xkeen") {
-        return Err("Команда должна начинаться с xkeen".into());
-    }
-    if args.len() < 2 {
-        return Err("После xkeen укажите команду или аргумент".into());
+    match args.first().map(String::as_str) {
+        Some("xkeen") => {
+            if args.len() < 2 {
+                return Err("После xkeen укажите команду или аргумент".into());
+            }
+        }
+        Some("xkeen-ui") => {
+            // Only allow known CLI operations; restart has a dedicated lifecycle.
+            match args.as_slice() {
+                [_, arg] if matches!(arg.as_str(), "restart" | "status" | "get-port" | "diagnostics" | "logs" | "-v" | "-V" | "--version" | "-h" | "--help") => {}
+                [_, arg, port] if arg == "set-port"
+                    && port.bytes().all(|byte| byte.is_ascii_digit())
+                    && port.parse::<u16>().is_ok_and(|value| value != 0) => {}
+                _ => return Err("Недопустимая команда XKeen UI или порт (1–65535)".into()),
+            }
+        }
+        _ => return Err("Команда должна начинаться с xkeen или xkeen-ui".into()),
     }
     if args.len() > MAX_CUSTOM_ARGUMENTS {
         return Err("Слишком много аргументов в команде".into());
@@ -367,5 +466,75 @@ fn quote_argument(arg: &str) -> String {
         format!("\"{}\"", arg.replace('"', "\\\""))
     } else {
         arg.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_supported_ui_commands() {
+        for arg in ["restart", "status", "get-port", "diagnostics", "logs", "-v", "-V", "--version", "-h", "--help"] {
+            let parsed = parse_exec_command(&format!("xkeen-ui {arg}")).unwrap();
+            assert_eq!(parsed, vec!["xkeen-ui".to_owned(), arg.to_owned()]);
+            assert!(!command_info(&parsed[0], &parsed[1..]).2);
+            assert_ne!(command_info(&parsed[0], &parsed[1..]).1, "custom");
+        }
+    }
+
+    #[test]
+    fn restart_has_dedicated_noninteractive_stage() {
+        let parsed = parse_exec_command("xkeen-ui restart").unwrap();
+        assert_eq!(command_info(&parsed[0], &parsed[1..]).1, "restart");
+        assert!(!command_info(&parsed[0], &parsed[1..]).2);
+    }
+
+    #[test]
+    fn accepts_valid_port_changes() {
+        for port in ["1", "1000", "65535"] {
+            let parsed = parse_exec_command(&format!("xkeen-ui set-port {port}")).unwrap();
+            assert_eq!(command_info(&parsed[0], &parsed[1..]).1, "maintenance");
+        }
+    }
+
+    #[test]
+    fn rejects_disruptive_or_unknown_ui_commands() {
+        for command in [
+            "xkeen-ui",
+            "xkeen-ui -p 1001",
+            "xkeen-ui start",
+            "xkeen-ui stop",
+            "xkeen-ui restart --help",
+            "xkeen-ui reset-password",
+            "xkeen-ui setup",
+            "xkeen-ui create-init",
+            "xkeen-ui set-port",
+            "xkeen-ui set-port 0",
+            "xkeen-ui set-port 65536",
+            "xkeen-ui set-port +1000",
+            "xkeen-ui set-port 1000 extra",
+            "xkeen-ui status --help",
+            "xkeen-ui status; echo test",
+            "/opt/sbin/xkeen-ui status",
+            "sh -c status",
+        ] {
+            assert!(parse_exec_command(command).is_err(), "{command}");
+        }
+    }
+
+    #[test]
+    fn preserves_xkeen_commands_and_input_modes() {
+        for (command, stage, numeric) in [
+            ("xkeen -status", "status", false),
+            ("xkeen -uk auto", "update", false),
+            ("xkeen -channel", "update", true),
+            ("xkeen -pr", "status", true),
+            ("xkeen -custom \"two words\"", "custom", false),
+        ] {
+            let parsed = parse_exec_command(command).unwrap();
+            let (_, actual_stage, actual_numeric) = command_info(&parsed[0], &parsed[1..]);
+            assert_eq!((actual_stage, actual_numeric), (stage, numeric));
+        }
     }
 }
