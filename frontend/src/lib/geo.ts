@@ -120,7 +120,7 @@ function formatIpv6(bytes: Uint8Array): string {
 }
 
 function decodeDomain(payload: Uint8Array): SiteValue | null {
-  let type = -1
+  let type = 0
   let value = ''
   let i = 0
   while (i < payload.length) {
@@ -143,7 +143,7 @@ function decodeDomain(payload: Uint8Array): SiteValue | null {
       i = k
     }
   }
-  if (type < 0 || type > 3 || !value) return null
+  if (type > 3 || !value) return null
   return { v: value, t: type }
 }
 
