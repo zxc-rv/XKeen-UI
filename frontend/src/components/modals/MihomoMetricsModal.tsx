@@ -3,7 +3,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/components/ui/input-group'
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText } from '@/components/ui/input-group'
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -13,6 +13,8 @@ import { useAppContext, useModalContext, useSettings } from '@/lib/store'
 import {
   IconAlertCircle,
   IconChartAreaLine,
+  IconChevronDown,
+  IconChevronUp,
   IconDevices,
   IconListCheck,
   IconPlayerPause,
@@ -173,10 +175,11 @@ export function MihomoMetricsModal() {
                           </FieldLabel>
                           <FieldDescription className="text-xs">Интервал добавления точек (1–60 сек)</FieldDescription>
                         </FieldContent>
-                        <InputGroup className="h-8 w-24 shrink-0">
+                        <InputGroup className="h-9 w-26 shrink-0">
                           <InputGroupInput
                             id="metrics-chart-interval"
                             type="number"
+                            inputMode="numeric"
                             min={MIN_CHART_INTERVAL_SEC}
                             max={MAX_CHART_INTERVAL_SEC}
                             value={metricsSettings.chartIntervalSec}
@@ -192,10 +195,44 @@ export function MihomoMetricsModal() {
                                 ),
                               })
                             }}
-                            className="h-8 pr-1 font-mono text-xs tabular-nums"
+                            className="[appearance:textfield] pr-1 font-mono text-xs tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                           />
-                          <InputGroupAddon align="inline-end">
+                          <InputGroupAddon align="inline-end" className="gap-0.5">
                             <InputGroupText className="text-xs">с</InputGroupText>
+                            <div className="flex h-full flex-col gap-0">
+                              <InputGroupButton
+                                aria-label="Увеличить шаг графиков"
+                                className="text-muted-foreground hover:text-foreground h-[calc(50%-0.5px)]! min-h-0! px-1 text-[9px]"
+                                onClick={() =>
+                                  updateMetricsSettings({
+                                    chartIntervalSec: clampIntervalSec(
+                                      metricsSettings.chartIntervalSec + 1,
+                                      MIN_CHART_INTERVAL_SEC,
+                                      MAX_CHART_INTERVAL_SEC,
+                                      metricsSettings.chartIntervalSec
+                                    ),
+                                  })
+                                }
+                              >
+                                <IconChevronUp />
+                              </InputGroupButton>
+                              <InputGroupButton
+                                aria-label="Уменьшить шаг графиков"
+                                className="text-muted-foreground hover:text-foreground h-[calc(50%-0.5px)]! min-h-0! px-1 text-[9px]"
+                                onClick={() =>
+                                  updateMetricsSettings({
+                                    chartIntervalSec: clampIntervalSec(
+                                      metricsSettings.chartIntervalSec - 1,
+                                      MIN_CHART_INTERVAL_SEC,
+                                      MAX_CHART_INTERVAL_SEC,
+                                      metricsSettings.chartIntervalSec
+                                    ),
+                                  })
+                                }
+                              >
+                                <IconChevronDown />
+                              </InputGroupButton>
+                            </div>
                           </InputGroupAddon>
                         </InputGroup>
                       </Field>
@@ -207,10 +244,11 @@ export function MihomoMetricsModal() {
                           </FieldLabel>
                           <FieldDescription className="text-xs">Частота обновления счётчиков (1–120 сек)</FieldDescription>
                         </FieldContent>
-                        <InputGroup className="h-8 w-24 shrink-0">
+                        <InputGroup className="h-9 w-26 shrink-0">
                           <InputGroupInput
                             id="metrics-poll-interval"
                             type="number"
+                            inputMode="numeric"
                             min={MIN_POLL_INTERVAL_SEC}
                             max={MAX_POLL_INTERVAL_SEC}
                             value={metricsSettings.pollIntervalSec}
@@ -226,10 +264,44 @@ export function MihomoMetricsModal() {
                                 ),
                               })
                             }}
-                            className="h-8 pr-1 font-mono text-xs tabular-nums"
+                            className="[appearance:textfield] pr-1 font-mono text-xs tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                           />
-                          <InputGroupAddon align="inline-end">
+                          <InputGroupAddon align="inline-end" className="gap-0.5">
                             <InputGroupText className="text-xs">с</InputGroupText>
+                            <div className="flex h-full flex-col gap-0">
+                              <InputGroupButton
+                                aria-label="Увеличить интервал опроса"
+                                className="text-muted-foreground hover:text-foreground h-[calc(50%-0.5px)]! min-h-0! px-1 text-[9px]"
+                                onClick={() =>
+                                  updateMetricsSettings({
+                                    pollIntervalSec: clampIntervalSec(
+                                      metricsSettings.pollIntervalSec + 1,
+                                      MIN_POLL_INTERVAL_SEC,
+                                      MAX_POLL_INTERVAL_SEC,
+                                      metricsSettings.pollIntervalSec
+                                    ),
+                                  })
+                                }
+                              >
+                                <IconChevronUp />
+                              </InputGroupButton>
+                              <InputGroupButton
+                                aria-label="Уменьшить интервал опроса"
+                                className="text-muted-foreground hover:text-foreground h-[calc(50%-0.5px)]! min-h-0! px-1 text-[9px]"
+                                onClick={() =>
+                                  updateMetricsSettings({
+                                    pollIntervalSec: clampIntervalSec(
+                                      metricsSettings.pollIntervalSec - 1,
+                                      MIN_POLL_INTERVAL_SEC,
+                                      MAX_POLL_INTERVAL_SEC,
+                                      metricsSettings.pollIntervalSec
+                                    ),
+                                  })
+                                }
+                              >
+                                <IconChevronDown />
+                              </InputGroupButton>
+                            </div>
                           </InputGroupAddon>
                         </InputGroup>
                       </Field>
