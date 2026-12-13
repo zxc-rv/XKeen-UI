@@ -88,7 +88,7 @@ export const OverviewTab = memo(function OverviewTab({
   rules,
   onSelectTab,
 }: Props) {
-  const [loadChartMode, setLoadChartMode] = useState<'connections' | 'cpu'>('connections')
+  const [loadChartMode, setLoadChartMode] = useState<'connections' | 'cpu'>('cpu')
 
   const displayedDown = trafficScope === 'core' ? liveTraffic.downTotal : sessionTraffic.down
   const displayedUp = trafficScope === 'core' ? liveTraffic.upTotal : sessionTraffic.up
@@ -342,11 +342,11 @@ export const OverviewTab = memo(function OverviewTab({
                   if (next) setLoadChartMode(next)
                 }}
               >
-                <ToggleGroupItem value="connections" className="h-6 px-2 text-xs">
-                  Соед.
-                </ToggleGroupItem>
                 <ToggleGroupItem value="cpu" className="h-6 px-2 text-xs">
                   CPU
+                </ToggleGroupItem>
+                <ToggleGroupItem value="connections" className="h-6 px-2 text-xs">
+                  Соед.
                 </ToggleGroupItem>
               </ToggleGroup>
             </CardAction>

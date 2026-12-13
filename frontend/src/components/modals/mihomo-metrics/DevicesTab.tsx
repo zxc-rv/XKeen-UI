@@ -260,34 +260,44 @@ export const DevicesTab = memo(function DevicesTab({ devices }: Props) {
                         {isExpanded && (
                           <TableRow className="bg-muted/30 hover:bg-muted/30">
                             <TableCell colSpan={6} className="px-4 py-3 whitespace-normal">
-                              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                                 <div className="flex flex-col gap-1.5">
                                   <span className="text-muted-foreground text-xs font-medium">Топ доменов и назначений устройства</span>
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {dev.topHosts.length === 0 ? (
-                                      <span className="text-muted-foreground text-xs">Нет данных</span>
-                                    ) : (
-                                      dev.topHosts.map((h) => (
-                                        <Badge key={h.name} variant="secondary" className="font-mono">
-                                          {h.name} · {formatBytesRu(h.bytes)}
-                                        </Badge>
-                                      ))
-                                    )}
-                                  </div>
+                                  {dev.topHosts.length === 0 ? (
+                                    <span className="text-muted-foreground text-xs">Нет данных</span>
+                                  ) : (
+                                    <div className="border-border/60 bg-background/60 divide-border/50 divide-y rounded-lg border">
+                                      {dev.topHosts.map((h) => (
+                                        <div key={h.name} className="flex items-center justify-between gap-3 px-2.5 py-1.5 text-xs">
+                                          <span className="min-w-0 truncate font-mono">{h.name}</span>
+                                          <div className="flex shrink-0 items-center gap-2 font-mono tabular-nums">
+                                            <span className="text-muted-foreground text-[11px]">{h.connections} соед.</span>
+                                            <span className="font-medium">{formatBytesRu(h.bytes)}</span>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
                                 </div>
                                 <div className="flex flex-col gap-1.5">
                                   <span className="text-muted-foreground text-xs font-medium">Используемые аутбаунды</span>
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {dev.topOutbounds.length === 0 ? (
-                                      <span className="text-muted-foreground text-xs">Нет данных</span>
-                                    ) : (
-                                      dev.topOutbounds.map((o) => (
-                                        <Badge key={o.name} variant="sky">
-                                          {o.name} · {formatBytesRu(o.bytes)} ({o.connections})
-                                        </Badge>
-                                      ))
-                                    )}
-                                  </div>
+                                  {dev.topOutbounds.length === 0 ? (
+                                    <span className="text-muted-foreground text-xs">Нет данных</span>
+                                  ) : (
+                                    <div className="border-border/60 bg-background/60 divide-border/50 divide-y rounded-lg border">
+                                      {dev.topOutbounds.map((o) => (
+                                        <div key={o.name} className="flex items-center justify-between gap-3 px-2.5 py-1.5 text-xs">
+                                          <Badge variant="sky" className="max-w-52 truncate">
+                                            {o.name}
+                                          </Badge>
+                                          <div className="flex shrink-0 items-center gap-2 font-mono tabular-nums">
+                                            <span className="text-muted-foreground text-[11px]">{o.connections} соед.</span>
+                                            <span className="font-medium">{formatBytesRu(o.bytes)}</span>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             </TableCell>
