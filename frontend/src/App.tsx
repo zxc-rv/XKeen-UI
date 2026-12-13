@@ -19,7 +19,7 @@ import { UpdateModal } from './components/modals/Update'
 import { StatusBar } from './components/status/StatusBar'
 import { Toaster } from './components/ui/toast'
 import { apiCall, capitalize } from './lib/api'
-import { useLazyMount } from './lib/loader'
+import { LazyBoundary, lazyLoad, useLazyMount } from './lib/loader'
 import { ONLINE_PING_INTERVAL_MS, LOCAL_ROUTER_ID, routerId } from './lib/multi-routers/model'
 import { applyRoutersFromSettings, refreshAllOnline } from './lib/multi-routers/actions'
 import { useRoutersStore } from './lib/multi-routers/store'
@@ -68,6 +68,8 @@ function useEmojiFont(font: EmojiFont) {
   }, [font])
 }
 
+const MihomoMetricsModalLazy = lazyLoad(() => import('./components/modals/MihomoMetricsModal'), 'MihomoMetricsModal')
+
 interface ModalManagerProps {
   onSwitchCore: (core: string) => void
   onInstalled: () => void
@@ -99,6 +101,7 @@ const ModalManager = memo(function ModalManager({
   const mountGeoScan = useLazyMount(modals.showGeoScanModal)
   const mountGeoExplorer = useLazyMount(modals.showGeoExplorerModal)
   const mountRouteTest = useLazyMount(modals.showRouteTestModal)
+  const mountMihomoMetrics = useLazyMount(modals.showMihomoMetricsModal)
 
   return (
     <>
@@ -120,6 +123,11 @@ const ModalManager = memo(function ModalManager({
       {mountGeoScan && <GeoScanModal />}
       {mountGeoExplorer && <GeoExplorerModal />}
       {mountRouteTest && <RouteTesterModal />}
+      {mountMihomoMetrics && (
+        <LazyBoundary>
+          <MihomoMetricsModalLazy />
+        </LazyBoundary>
+      )}
     </>
   )
 })
@@ -713,6 +721,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
             onOpenGeoExplorer={() => openModal('showGeoExplorerModal')}
             onOpenRouteTest={() => openModal('showRouteTestModal')}
             onOpenBackups={() => openModal('showBackupsModal')}
+            onOpenMihomoMetrics={() => openModal('showMihomoMetricsModal')}
             onRefreshConfigs={() => loadConfigs(undefined, false, true)}
           />
         </div>

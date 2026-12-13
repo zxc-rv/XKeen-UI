@@ -85,6 +85,7 @@ const initialState: AppState = {
   showGeoExplorerModal: false,
   showRouteTestModal: false,
   showBackupsModal: false,
+  showMihomoMetricsModal: false,
   updateModalCore: '',
   pendingSaveAction: null,
 }
@@ -175,6 +176,7 @@ type CoreState = Omit<
   | 'showBackupsModal'
   | 'showImportAmneziaModal'
   | 'showGeoExplorerModal'
+  | 'showMihomoMetricsModal'
   | 'updateModalCore'
   | 'pendingSaveAction'
   | 'connections'
@@ -197,6 +199,7 @@ type ModalState = Pick<
   | 'showRouteTestModal'
   | 'showBackupsModal'
   | 'showGeoExplorerModal'
+  | 'showMihomoMetricsModal'
   | 'updateModalCore'
   | 'pendingSaveAction'
 >
@@ -301,6 +304,7 @@ export function useModalContext() {
       showGeoExplorerModal: s.showGeoExplorerModal,
       showRouteTestModal: s.showRouteTestModal,
       showBackupsModal: s.showBackupsModal,
+      showMihomoMetricsModal: s.showMihomoMetricsModal,
       updateModalCore: s.updateModalCore,
       pendingSaveAction: s.pendingSaveAction,
     }))
@@ -535,7 +539,12 @@ export async function fetchClashProxies(port: string, secret?: string | null, si
         ...(providersData.providers && {
           proxyProviders: Object.values(providersData.providers)
             .filter((provider) => ALLOWED_PROXY_VEHICLE_TYPES.has(normalizeVehicleType(provider.vehicleType)))
-            .map((provider) => reuseUnchanged(previousProviders.find((previous) => previous.name === provider.name), provider)),
+            .map((provider) =>
+              reuseUnchanged(
+                previousProviders.find((previous) => previous.name === provider.name),
+                provider
+              )
+            ),
           proxyProvidersLoaded: true,
         }),
         ...(!silent && { loading: false }),
