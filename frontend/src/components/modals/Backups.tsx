@@ -22,6 +22,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { apiCall } from '@/lib/api'
 import { useAppContext } from '@/lib/store'
+import { cn } from '@/lib/utils'
 import { IconAlertTriangle, IconBox, IconBoxOff, IconChevronDown, IconPencil, IconPlus, IconRestore, IconTrash } from '@tabler/icons-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
@@ -276,15 +277,20 @@ export function BackupsModal({ open, onOpenChange, onRefreshConfigs }: Props) {
             </DialogDescription>
           </DialogHeader>
 
-          <ScrollArea className="min-h-0 flex-1">
-            <div className="px-1 py-1.5 pr-3">
+          <ScrollArea
+            className={cn(
+              'min-h-0 flex-1',
+              !isLoading && backups.length === 0 && '[&_[data-slot=scroll-area-viewport]>div]:h-full'
+            )}
+          >
+            <div className="flex h-full flex-col px-1 py-1.5 pr-3">
               {isLoading ? (
                 <div className="text-muted-foreground flex min-h-52 items-center justify-center gap-2 text-sm">
                   <Spinner />
                   Загрузка бэкапов...
                 </div>
               ) : backups.length === 0 ? (
-                <Empty className="min-h-64 border">
+                <Empty className="border">
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
                       <IconBoxOff />
@@ -292,18 +298,10 @@ export function BackupsModal({ open, onOpenChange, onRefreshConfigs }: Props) {
                     <EmptyTitle>Бэкапы не найдены</EmptyTitle>
                   </EmptyHeader>
                   <EmptyContent>
-                    <div className="flex flex-wrap items-center justify-center gap-3">
-                      <KeepLatestBackupsToggle
-                        id="keep-latest-backups-empty"
-                        checked={keepLatestBackups}
-                        disabled={pendingAction !== null}
-                        onCheckedChange={setKeepLatestBackups}
-                      />
-                      <Button variant="outline" onClick={() => void createBackup()} disabled={pendingAction !== null}>
-                        {pendingAction === 'create' ? <Spinner data-icon="inline-start" /> : <IconPlus data-icon="inline-start" />}
-                        Создать бэкап
-                      </Button>
-                    </div>
+                    <Button variant="outline" onClick={() => void createBackup()} disabled={pendingAction !== null}>
+                      {pendingAction === 'create' ? <Spinner data-icon="inline-start" /> : <IconPlus data-icon="inline-start" />}
+                      Создать бэкап
+                    </Button>
                   </EmptyContent>
                 </Empty>
               ) : (
