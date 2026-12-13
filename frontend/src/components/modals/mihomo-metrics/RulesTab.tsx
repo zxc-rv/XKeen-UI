@@ -347,12 +347,12 @@ export const RulesTab = memo(function RulesTab({ rules, loading, onRefresh }: Pr
                         </TableCell>
                         <TableCell className="text-right font-mono tabular-nums">
                           <div className="inline-flex items-center justify-end gap-1.5">
-                            <span className="font-semibold">{rule.hitCount.toLocaleString('ru-RU')}</span>
                             {rule.hitCount > 0 && (
                               <Badge variant={hitShareBadgeVariant(share)} className="font-mono tabular-nums">
                                 {share.toFixed(1)}%
                               </Badge>
                             )}
+                            <span className="font-semibold">{rule.hitCount.toLocaleString('ru-RU')}</span>
                           </div>
                         </TableCell>
                         <TableCell className="text-muted-foreground text-right font-mono text-xs tabular-nums">

@@ -163,7 +163,7 @@ export function MihomoMetricsModal() {
                     />
                     <TooltipContent>Настройки обновления метрик</TooltipContent>
                   </Tooltip>
-                  <PopoverContent align="end" sideOffset={6} className="w-80 p-4">
+                  <PopoverContent initialFocus={false} align="end" sideOffset={6} className="w-80 p-4">
                     <PopoverHeader className="pb-3">
                       <PopoverTitle className="text-sm font-semibold">Настройки метрик</PopoverTitle>
                     </PopoverHeader>

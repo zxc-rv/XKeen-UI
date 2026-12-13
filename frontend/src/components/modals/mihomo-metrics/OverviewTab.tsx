@@ -60,7 +60,7 @@ const SPEED_SERIES: TimeSeriesDefinition[] = [
   { key: 'upSpeed', label: 'Отдача ↑', color: 'var(--chart-3)' },
 ]
 
-const MEMORY_SERIES: TimeSeriesDefinition[] = [{ key: 'inuseMemory', label: 'Ядро Mihomo', color: 'var(--chart-2)' }]
+const MEMORY_SERIES: TimeSeriesDefinition[] = [{ key: 'inuseMemory', label: 'Mihomo', color: 'var(--chart-2)' }]
 
 const CONN_LOAD_SERIES: TimeSeriesDefinition[] = [
   { key: 'activeConnections', label: 'Активные соед.', color: 'var(--chart-1)' },
@@ -376,9 +376,18 @@ export const OverviewTab = memo(function OverviewTab({
               <div className="flex items-center justify-between tabular-nums">
                 <span className="text-muted-foreground">ОЗУ роутера</span>
                 <span className="font-mono font-medium">
-                  {systemStats
-                    ? `${formatBytesRu(systemStats.memoryUsed, 0)} / ${formatBytesRu(systemStats.memoryTotal, 0)} (${routerMemPercent.toFixed(0)}%)`
-                    : '—'}
+                  {systemStats ? (
+                    <>
+                      {formatBytesRu(systemStats.memoryUsed, 0)} / {formatBytesRu(systemStats.memoryTotal, 0)}{' '}
+                      <span
+                        className={routerMemPercent >= 80 ? 'text-red-400' : routerMemPercent >= 50 ? 'text-amber-400' : 'text-emerald-400'}
+                      >
+                        ({routerMemPercent.toFixed(0)}%)
+                      </span>
+                    </>
+                  ) : (
+                    '—'
+                  )}
                 </span>
               </div>
               <Progress value={routerMemPercent} />
