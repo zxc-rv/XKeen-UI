@@ -690,7 +690,9 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
           children.push({ node, childStyle: null, layer: 1, z: 0 })
           continue
         }
+        if (skip?.(node)) continue
         const childStyle = getComputedStyle(node)
+        if (childStyle.display === 'none' || childStyle.visibility === 'hidden') continue
         // Most siblings on the way down to the region lie outside it, and nothing of such a box is
         // painted (see `walk`): it is left out here, before its place among its siblings is worked
         // out, which takes most of what is read of an element. Kept whatever its box: an element

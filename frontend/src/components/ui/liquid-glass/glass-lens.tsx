@@ -203,6 +203,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
     let leaving = false
     let holdTimer = 0
     let graceTimer = 0
+    let colorTimer = 0
     /** The selected highlight, faded out while the glass is apart from it. */
     let fade: Animation | null = null
     let color: Rgb = [0, 0, 0]
@@ -296,7 +297,8 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       delete root.dataset.glassMoving
       delete root.dataset.glassTraveling
       view.dirty = true
-      setTimeout(() => {
+      clearTimeout(colorTimer)
+      colorTimer = window.setTimeout(() => {
         const el = root.querySelector('[data-glass-highlight]')?.parentElement
         if (!active && el) selectedColor = getComputedStyle(el).color
       }, 400)
@@ -313,6 +315,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       dirty: false,
       visible: false,
       step: (dt, still) => {
+        flushPointerMove()
         if (!active || !target) return false
         if (still) {
           stop()
@@ -368,6 +371,8 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
         const padTop = Math.round(tall * 0.3 + 6)
         const padBottom = Math.round(tall * 1.1 + 8)
         const box = root.getBoundingClientRect()
+        const width = root.offsetWidth + 2 * padX
+        const height = root.offsetHeight + padTop + padBottom
         // The optics follow the lens's own height, so they scale as it changes size.
         const unit = (mh.x / OPTION_UNITS) * s
         const swell = 1 + TRAVEL_H * p
@@ -381,8 +386,8 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
           maxDpr: 1.5,
           left: -padX,
           top: -padTop,
-          width: root.offsetWidth + 2 * padX,
-          height: root.offsetHeight + padTop + padBottom,
+          width,
+          height,
           unit,
           cx: padX + mx.x,
           cy: padTop + my.x,
@@ -427,7 +432,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
           reflection: {
             height: tall,
             paint: (around, reach) => {
-              drawAround(around, document.body, { left: box.left - padX, top: box.top - padTop, width: root.offsetWidth + 2 * padX, height: root.offsetHeight + padTop + padBottom }, reach, {
+              drawAround(around, document.body, { left: box.left - padX, top: box.top - padTop, width, height }, reach, {
                 skip: (el) => el === canvas || el.hasAttribute('data-glass-skip'),
                 onStale: () => {
                   view.dirty = true
@@ -523,8 +528,9 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
     let downX = 0
     let downY = 0
     let moved = false
-    const localX = (e: PointerEvent) => e.clientX - root.getBoundingClientRect().left
-    const localY = (e: PointerEvent) => e.clientY - root.getBoundingClientRect().top
+    let downClientX = 0
+    let downClientY = 0
+    let pendingMove: PointerEvent | null = null
     // Glass appears under a press held on another option: it grows out of the press, already
     // clear, while the selected highlight fades. Nothing is chosen until the press is let go.
     const appear = () => {
@@ -556,24 +562,31 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       fade?.reverse()
       engine.wake()
     }
-    const onMove = (e: PointerEvent) => {
-      if (e.pointerId !== finger) return
+    const flushPointerMove = () => {
+      const event = pendingMove
+      pendingMove = null
+      if (!event || event.pointerId !== finger) return
       const rect = root.getBoundingClientRect()
-      const x = e.clientX - rect.left
-      const y = e.clientY - rect.top
-      if (!moved && Math.abs(vertical ? y - downY : x - downX) < 4) return
-      moved = true
-      if (vertical) dragY = y
-      else dragX = x
-      // Dragged before it was held long enough: the glass appears now.
+      if (vertical) dragY = event.clientY - rect.top
+      else dragX = event.clientX - rect.left
       if (holdTimer) {
         clearTimeout(holdTimer)
         appear()
       }
+    }
+
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerId !== finger) return
+      const delta = vertical ? event.clientY - downClientY : event.clientX - downClientX
+      if (!moved && Math.abs(delta) < 4) return
+      moved = true
+      pendingMove = event
       engine.wake()
     }
     const onUp = (e: PointerEvent) => {
       if (e.pointerId !== finger) return
+      if (e.type === 'pointerup') flushPointerMove()
+      pendingMove = null
       finger = -1
       removeEventListener('pointermove', onMove)
       removeEventListener('pointerup', onUp)
@@ -612,8 +625,11 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       dragOptions = undefined
       finger = e.pointerId
       moved = false
-      downX = localX(e)
-      downY = localY(e)
+      const rect = root.getBoundingClientRect()
+      downClientX = e.clientX
+      downClientY = e.clientY
+      downX = downClientX - rect.left
+      downY = downClientY - rect.top
       // The glass opens where the press lands. On the selected option the lens opens in place,
       // at once. On another, a quick click sends the lens travelling as ever; held (HOLD) or
       // dragged, the press has glass appear under it.
@@ -665,6 +681,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       removeEventListener('pointercancel', onUp)
       clearTimeout(holdTimer)
       clearTimeout(graceTimer)
+      clearTimeout(colorTimer)
       fade?.cancel()
       root.style.touchAction = touchAction
       syncRef.current = null
