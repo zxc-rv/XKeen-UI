@@ -554,6 +554,8 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   )
 
   useEffect(() => {
+    if (activeCore !== 'xray') return
+
     let disposed = false
     let running = false
     const attempts = new Map<string, number>()
@@ -637,7 +639,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
       disposed = true
       window.clearInterval(timer)
     }
-  }, [importXraySubscription])
+  }, [activeCore, importXraySubscription])
 
   const onReplace = useCallback(
     (kind: 'proxy' | 'provider', content: string, oldName: string, renameRefs: boolean) => {
