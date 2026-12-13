@@ -1089,8 +1089,8 @@ export function SettingsModal() {
             </TabsList>
           </div>
 
-          <ScrollArea className="min-h-0 flex-1">
-            <div className="pr-2 pl-1">
+          <ScrollArea className="-mx-5 min-h-0 flex-1">
+            <div className="px-5">
               <TabsContent value="general">
                 <FieldGroup className="gap-0!">
                   <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Оформление</p>

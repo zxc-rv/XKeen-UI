@@ -648,9 +648,9 @@ export function GeoExplorerModal() {
           </Breadcrumb>
         )}
 
-        <div ref={scrollRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div ref={scrollRef} className="-mx-5 flex min-h-0 min-w-0 flex-1 flex-col">
           <ScrollArea className="min-h-0 w-full min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:w-full [&_[data-slot=scroll-area-viewport]>div]:min-w-0!">
-            <div className="min-w-0 pr-2">
+            <div className="min-w-0 px-5">
               {!file
                 ? renderFileList()
                 : fileLoading
