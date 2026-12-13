@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText } from '@/components/ui/input-group'
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle } from '@/components/ui/popover'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -1806,14 +1807,17 @@ const MobileConnectionsView = memo(function MobileConnectionsView({
   onHideRegexEnabledChange: (enabled: boolean) => void
 }) {
   const sourceNameVersion = useSourceNameStore((s) => (showSourceName ? s.version : 0))
-  const [visibleLimit, setVisibleLimit] = useState(50)
+  const PAGE_SIZE = 50
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE)
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null)
+  const sentinelRef = useRef<HTMLDivElement | null>(null)
   const liveMaps = useConnectionsStore(useShallow((s) => ({ active: s.map, closed: s.closedMap })))
   const liveSets = useMemo(
     () => ({ active: Array.from(liveMaps.active.values()), closed: Array.from(liveMaps.closed.values()) }),
     [liveMaps.active, liveMaps.closed]
   )
   useEffect(
-    () => setVisibleLimit(50),
+    () => setVisibleLimit(PAGE_SIZE),
     [filter, activeTab, sortColumn, sortDirection, sourceFilter, searchHiddenColumns, hideRegexPattern, hideRegexEnabled]
   )
   const sourceSets = liveSets
@@ -1869,6 +1873,25 @@ const MobileConnectionsView = memo(function MobileConnectionsView({
     hideRegexPattern,
     hideRegexEnabled,
   ])
+  const hasMore = visibleLimit < connections.length
+
+  useEffect(() => {
+    if (!hasMore) return
+    const sentinel = sentinelRef.current
+    if (!sentinel) return
+    const root = scrollContainerRef.current
+    const startLimit = visibleLimit
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        setVisibleLimit((limit) => (limit === startLimit ? Math.min(limit + PAGE_SIZE, connections.length) : limit))
+      },
+      { root, rootMargin: '0px 0px 160px 0px' }
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [hasMore, visibleLimit, connections.length])
+
   const selectedSourceLabels = useMemo(() => new Set(sourceFilter), [sourceFilter])
   const matchesSourceFilter = (conn: Connection) =>
     !selectedSourceLabels.size || selectedSourceLabels.has(getSourceLabel(conn.metadata.sourceIP, showSourceName))
@@ -1993,7 +2016,7 @@ const MobileConnectionsView = memo(function MobileConnectionsView({
           </ButtonGroup>
         </div>
       </div>
-      <div data-panel-scroll className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-21">
+      <div ref={scrollContainerRef} data-panel-scroll className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-21">
         {connections.length ? (
           <div className="flex flex-col gap-2">
             {connections.slice(0, visibleLimit).map(({ conn, closed }) => (
@@ -2007,10 +2030,10 @@ const MobileConnectionsView = memo(function MobileConnectionsView({
                 onApplyFilter={onFilterChange}
               />
             ))}
-            {visibleLimit < connections.length && (
-              <Button variant="outline" size="sm" className="w-full" onClick={() => setVisibleLimit((limit) => limit + 50)}>
-                Показать ещё {Math.min(50, connections.length - visibleLimit)} из {connections.length - visibleLimit}
-              </Button>
+            {hasMore && (
+              <div ref={sentinelRef} aria-hidden className="flex justify-center py-2">
+                <Skeleton className="h-5 w-24 rounded-full" />
+              </div>
             )}
           </div>
         ) : (
