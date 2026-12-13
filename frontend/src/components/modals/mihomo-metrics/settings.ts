@@ -24,6 +24,7 @@ export const DEFAULT_METRICS_SETTINGS: MihomoMetricsSettings = {
 }
 
 const STORAGE_KEY = 'xkeen_mihomo_metrics_settings_v1'
+export const METRICS_SETTINGS_CHANGED = 'xkeen:mihomo-metrics-settings'
 
 export function clampIntervalSec(value: unknown, min: number, max: number, fallback: number): number {
   const num = typeof value === 'number' ? value : Number(value)
@@ -68,6 +69,7 @@ export function loadMetricsSettings(): MihomoMetricsSettings {
 export function saveMetricsSettings(settings: MihomoMetricsSettings): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+    window.dispatchEvent(new Event(METRICS_SETTINGS_CHANGED))
   } catch {
     /* ignore storage quota errors */
   }
