@@ -552,7 +552,7 @@ export function GuiRouting({ editorRef, configs, activeConfigIndex }: Props) {
       <TabsContent
         ref={scrollRef}
         value="rules"
-        className="flex min-h-0 scrollbar-thin flex-col gap-2 overflow-y-auto px-2.5 pb-1 sm:pr-2 sm:pl-4"
+        className="flex min-h-0 scrollbar-thin flex-col gap-2 overflow-y-auto px-2.5 pb-1 sm:[scrollbar-gutter:stable] sm:pr-2 sm:pl-4"
       >
         <div className="flex flex-col gap-2">
           {rules.map((rule, index) => (
@@ -591,7 +591,7 @@ export function GuiRouting({ editorRef, configs, activeConfigIndex }: Props) {
       <TabsContent
         ref={balancersScrollRef}
         value="balancers"
-        className="flex min-h-0 scrollbar-thin flex-col gap-2 overflow-y-auto px-2.5 pb-1 sm:pr-2 sm:pl-4"
+        className="flex min-h-0 scrollbar-thin flex-col gap-2 overflow-y-auto px-2.5 pb-1 sm:[scrollbar-gutter:stable] sm:pr-2 sm:pl-4"
       >
         {balancers.length === 0 ? (
           <Empty className="flex-1">

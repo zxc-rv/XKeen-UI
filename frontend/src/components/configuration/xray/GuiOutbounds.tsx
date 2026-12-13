@@ -384,7 +384,10 @@ export function GuiOutbounds({ editorRef, configs, activeConfigIndex }: Props) {
   return (
     <TooltipProvider delayDuration={500}>
       <div className="absolute inset-x-0 inset-y-2.5 -mb-2 flex flex-col sm:inset-y-4">
-        <div ref={scrollRef} className="flex min-h-0 flex-1 scrollbar-thin flex-col gap-2 overflow-y-auto px-2.5 pb-2 sm:pr-2 sm:pl-4">
+        <div
+          ref={scrollRef}
+          className="flex min-h-0 flex-1 scrollbar-thin flex-col gap-2 overflow-y-auto px-2.5 pb-2 sm:[scrollbar-gutter:stable] sm:pr-2 sm:pl-4"
+        >
           {outbounds.length === 0 ? (
             <Empty>
               <EmptyHeader>
