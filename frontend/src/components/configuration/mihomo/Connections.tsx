@@ -545,9 +545,11 @@ function TimeAgoCell({ isoString }: { isoString: string }) {
   return <>{timeAgo(isoString)}</>
 }
 
-function TrafficCell({ connId }: { connId: string }) {
-  const upload = useConnectionsStore((s) => s.map.get(connId)?.upload ?? 0)
-  const download = useConnectionsStore((s) => s.map.get(connId)?.download ?? 0)
+function TrafficCell({ connId, frozen }: { connId?: string; frozen?: Connection }) {
+  const liveUpload = useConnectionsStore((s) => (connId ? (s.map.get(connId)?.upload ?? 0) : 0))
+  const liveDownload = useConnectionsStore((s) => (connId ? (s.map.get(connId)?.download ?? 0) : 0))
+  const upload = frozen ? frozen.upload : liveUpload
+  const download = frozen ? frozen.download : liveDownload
   return (
     <span className="flex items-center gap-2 whitespace-nowrap tabular-nums">
       <span className="text-emerald-400">↓ {formatBytes(download)}</span>
@@ -558,37 +560,45 @@ function TrafficCell({ connId }: { connId: string }) {
 
 // ─── Row ───────────────────────────────────────────────────────────────────────
 
+function getDisplayKey(conn: Connection): string {
+  return `${conn.chains.join('|')}|${getConnectionHost(conn)}|${conn.metadata.destinationPort}|${conn.metadata.network}|${conn.metadata.sourceIP}|${conn.metadata.sourcePort}|${conn.start}`
+}
+
 const ConnectionRow = memo(function ConnectionRow({
   connId,
+  frozen,
   onSelect,
   onClose,
   onBlock,
   onApplyFilter,
   showSourceName,
 }: {
-  connId: string
+  /** id активного соединения: строка подписывается на обновления трафика */
+  connId?: string
+  /** закрытое соединение: рендерится из снимка без подписки на трафик */
+  frozen?: Connection
   onSelect: (conn: Connection) => void
-  onClose: (id: string, e: React.MouseEvent) => void
-  onBlock: (id: string, e: React.MouseEvent) => void
+  onClose?: (id: string, e: React.MouseEvent) => void
+  onBlock?: (id: string, e: React.MouseEvent) => void
   onApplyFilter: (value: string) => void
   showSourceName: boolean
 }) {
-  const sourceIp = useConnectionsStore((s) => s.map.get(connId)?.metadata.sourceIP ?? '')
-  const sourceName = useSourceName(sourceIp, showSourceName)
-  const displayKey = useConnectionsStore((s) => {
-    const c = s.map.get(connId)
-    if (!c) return null
-    const host = getConnectionHost(c)
-    return `${c.chains.join('|')}|${host}|${c.metadata.destinationPort}|${c.metadata.network}|${c.metadata.sourceIP}|${c.metadata.sourcePort}|${c.start}`
+  const liveDisplayKey = useConnectionsStore((s) => {
+    const c = connId ? s.map.get(connId) : undefined
+    return c ? getDisplayKey(c) : null
   })
-  const smartBlockState = useConnectionsStore((s) => s.map.get(connId)?.metadata.smartBlock)
-  const canSmartBlock = smartBlockState === 'normal'
+  const liveSourceIp = useConnectionsStore((s) => (connId ? s.map.get(connId)?.metadata.sourceIP : undefined))
+  const smartBlockState = useConnectionsStore((s) => (connId ? s.map.get(connId)?.metadata.smartBlock : undefined))
+  const displayKey = frozen ? getDisplayKey(frozen) : liveDisplayKey
+  const sourceName = useSourceName(frozen?.metadata.sourceIP ?? liveSourceIp ?? '', showSourceName)
+  const canSmartBlock = !frozen && smartBlockState === 'normal'
 
   if (!displayKey) return null
 
-  const conn = useConnectionsStore.getState().map.get(connId)!
+  const conn = frozen ?? (connId ? useConnectionsStore.getState().map.get(connId) : undefined)
+  if (!conn) return null
+
   const host = getConnectionHost(conn)
-  const protocol = getConnectionProtocol(conn)
   const source = getConnectionSourceDisplayLabel(conn, sourceName)
   const sourceCopy = getConnectionSourceCopyValue(conn, sourceName)
   const sourceHost = getConnectionSourceHost(conn)
@@ -596,14 +606,14 @@ const ConnectionRow = memo(function ConnectionRow({
   const reversedChains = [...conn.chains].reverse()
   const first = reversedChains[0]
   const last = reversedChains.at(-1)
-  const applyChainFilter = (value: string | undefined, e: React.MouseEvent | React.KeyboardEvent) => {
+  const applyFilter = (value: string, e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
     if (value) onApplyFilter(value)
   }
 
   return (
-    <TableRow className="hover:bg-muted/50 cursor-pointer transition-colors" onClick={() => onSelect(conn)}>
+    <TableRow className={cn('hover:bg-muted/50 cursor-pointer transition-colors', frozen && 'opacity-60')} onClick={() => onSelect(conn)}>
       <TableCell className="max-w-120 pl-3 text-[13px] md:max-w-40">
         <Tooltip>
           <TooltipTrigger
@@ -613,7 +623,7 @@ const ConnectionRow = memo(function ConnectionRow({
                   <button
                     type="button"
                     className="flex shrink-0 cursor-copy items-center gap-1 text-left hover:text-blue-400"
-                    onClick={(e) => applyChainFilter(first, e)}
+                    onClick={(e) => applyFilter(first, e)}
                   >
                     <ProxyIcon name={first} className="mr-0.5 size-4.5 shrink-0 object-contain" />
                     <span className="block whitespace-nowrap">{first}</span>
@@ -625,7 +635,7 @@ const ConnectionRow = memo(function ConnectionRow({
                     <button
                       type="button"
                       className="flex min-w-0 flex-1 cursor-copy items-center gap-1 overflow-hidden text-left hover:text-blue-400"
-                      onClick={(e) => applyChainFilter(last, e)}
+                      onClick={(e) => applyFilter(last!, e)}
                     >
                       <ProxyIcon name={last!} className="mr-0.5 size-4.5 shrink-0 object-contain" />
                       <span className="block truncate">{last}</span>
@@ -645,10 +655,7 @@ const ConnectionRow = memo(function ConnectionRow({
               <button
                 type="button"
                 className="flex w-fit max-w-full cursor-copy items-center overflow-hidden text-left hover:text-blue-400"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onApplyFilter(host)
-                }}
+                onClick={(e) => applyFilter(host, e)}
               >
                 <span className="truncate">{host}</span>
               </button>
@@ -664,16 +671,12 @@ const ConnectionRow = memo(function ConnectionRow({
           <button
             type="button"
             className="cursor-copy hover:text-blue-400"
-            onClick={(e) => {
-              e.stopPropagation()
-              onApplyFilter(getConnectionProtocolLabel(conn))
-            }}
+            onClick={(e) => applyFilter(getConnectionProtocolLabel(conn), e)}
           >
-            {protocol}
-            {conn.metadata.destinationPort ? `/${conn.metadata.destinationPort}` : ''}
+            {getConnectionProtocolLabel(conn)}
           </button>
         ) : (
-          protocol
+          getConnectionProtocolLabel(conn)
         )}
       </TableCell>
       <TableCell className="text-muted-foreground max-w-64 text-[13px] md:max-w-47.5">
@@ -683,10 +686,7 @@ const ConnectionRow = memo(function ConnectionRow({
               <button
                 type="button"
                 className="block w-fit max-w-full cursor-copy truncate text-left hover:text-blue-400"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onApplyFilter(sourceFilter)
-                }}
+                onClick={(e) => applyFilter(sourceFilter, e)}
               >
                 {source}
               </button>
@@ -698,7 +698,7 @@ const ConnectionRow = memo(function ConnectionRow({
         </Tooltip>
       </TableCell>
       <TableCell className="text-muted-foreground text-[13px]">
-        <TrafficCell connId={connId} />
+        <TrafficCell connId={connId} frozen={frozen} />
       </TableCell>
       <TableCell className="text-muted-foreground text-[13px] tabular-nums">
         <TimeAgoCell isoString={conn.start} />
@@ -713,7 +713,7 @@ const ConnectionRow = memo(function ConnectionRow({
                     variant="ghost"
                     size="icon"
                     className="text-muted-foreground size-5 hover:bg-transparent! hover:text-amber-400"
-                    onClick={(e) => onBlock(conn.id, e)}
+                    onClick={(e) => onBlock?.(conn.id, e)}
                   >
                     <IconBan className="size-3.5" />
                   </Button>
@@ -722,108 +722,26 @@ const ConnectionRow = memo(function ConnectionRow({
               <TooltipContent>Smart: заблокировать узел для этого хоста</TooltipContent>
             </Tooltip>
           )}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="text-muted-foreground size-5 hover:bg-transparent! hover:text-red-400"
-                  onClick={(e) => onClose(conn.id, e)}
-                >
-                  <IconX className="size-4" />
-                </Button>
-              }
-            />
-            <TooltipContent>Закрыть соединение</TooltipContent>
-          </Tooltip>
+          {frozen ? (
+            <span className="block size-5" aria-hidden="true" />
+          ) : (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground size-5 hover:bg-transparent! hover:text-red-400"
+                    onClick={(e) => onClose?.(conn.id, e)}
+                  >
+                    <IconX className="size-4" />
+                  </Button>
+                }
+              />
+              <TooltipContent>Закрыть соединение</TooltipContent>
+            </Tooltip>
+          )}
         </span>
-      </TableCell>
-    </TableRow>
-  )
-})
-
-// ─── Closed Row ────────────────────────────────────────────────────────────────
-
-const ClosedConnectionRow = memo(function ClosedConnectionRow({
-  conn,
-  onSelect,
-  showSourceName,
-}: {
-  conn: Connection
-  onSelect: (conn: Connection) => void
-  showSourceName: boolean
-}) {
-  const sourceName = useSourceName(conn.metadata.sourceIP, showSourceName)
-  const reversedChains = [...conn.chains].reverse()
-  const first = reversedChains[0]
-  const last = reversedChains.at(-1)
-  const host = getConnectionHost(conn)
-  const source = getConnectionSourceDisplayLabel(conn, sourceName)
-  const sourceCopy = getConnectionSourceCopyValue(conn, sourceName)
-
-  return (
-    <TableRow className="hover:bg-muted/50 cursor-pointer opacity-60 transition-colors" onClick={() => onSelect(conn)}>
-      <TableCell className="max-w-120 pl-3 text-[13px] md:max-w-40">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <div className="flex w-fit max-w-full items-center gap-1 overflow-hidden text-left">
-                {first && (
-                  <span className="flex shrink-0 items-center gap-1">
-                    <ProxyIcon name={first} className="mr-0.5 size-4.5 shrink-0 object-contain" />
-                    <span className="block whitespace-nowrap">{first}</span>
-                  </span>
-                )}
-                {reversedChains.length > 1 && (
-                  <>
-                    <IconCircleArrowRightFilled size={13} className="text-muted-foreground shrink-0" />
-                    <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-                      <ProxyIcon name={last!} className="mr-0.5 size-4.5 shrink-0 object-contain" />
-                      <span className="block truncate">{last}</span>
-                    </span>
-                  </>
-                )}
-              </div>
-            }
-          />
-          <ChainTooltip chains={reversedChains} />
-        </Tooltip>
-      </TableCell>
-      <TableCell className="max-w-72 text-[13px] md:max-w-48">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span className="flex w-fit max-w-full items-center overflow-hidden">
-                <span className="truncate">{host}</span>
-              </span>
-            }
-          />
-          <TooltipContent side="top" className="text-[13px]" copyTextValue={host}>
-            {host}
-          </TooltipContent>
-        </Tooltip>
-      </TableCell>
-      <TableCell className="text-muted-foreground text-[13px]">{getConnectionProtocolLabel(conn)}</TableCell>
-      <TableCell className="text-muted-foreground max-w-64 text-[13px] md:max-w-47.5">
-        <Tooltip>
-          <TooltipTrigger render={<span className="block w-fit max-w-full truncate">{source}</span>} />
-          <TooltipContent side="top" className="text-[13px]" copyTextValue={sourceCopy}>
-            {sourceCopy}
-          </TooltipContent>
-        </Tooltip>
-      </TableCell>
-      <TableCell className="text-muted-foreground text-[13px]">
-        <span className="flex items-center gap-2 whitespace-nowrap tabular-nums">
-          <span className="text-emerald-400">↓ {formatBytes(conn.download)}</span>
-          <span className="text-sky-400">↑ {formatBytes(conn.upload)}</span>
-        </span>
-      </TableCell>
-      <TableCell className="text-muted-foreground text-[13px] tabular-nums">
-        <TimeAgoCell isoString={conn.start} />
-      </TableCell>
-      <TableCell>
-        <span className="block size-5" aria-hidden="true" />
       </TableCell>
     </TableRow>
   )
@@ -1649,6 +1567,7 @@ const ClosedConnectionsBody = memo(function ClosedConnectionsBody({
   sortColumn,
   sortDirection,
   onSelect,
+  onApplyFilter,
   showSourceName,
   caseSensitive,
   hideRegexPattern,
@@ -1660,6 +1579,7 @@ const ClosedConnectionsBody = memo(function ClosedConnectionsBody({
   sortColumn: SortColumn
   sortDirection: SortDirection
   onSelect: (conn: Connection) => void
+  onApplyFilter: (value: string) => void
   showSourceName: boolean
   caseSensitive: boolean
   hideRegexPattern: string
@@ -1715,7 +1635,7 @@ const ClosedConnectionsBody = memo(function ClosedConnectionsBody({
   return (
     <TableBody>
       {filteredConns.map((conn) => (
-        <ClosedConnectionRow key={conn.id} conn={conn} onSelect={onSelect} showSourceName={showSourceName} />
+        <ConnectionRow key={conn.id} frozen={conn} onSelect={onSelect} onApplyFilter={onApplyFilter} showSourceName={showSourceName} />
       ))}
     </TableBody>
   )
@@ -2346,6 +2266,7 @@ export function ConnectionsPanel({ clashApiPort, clashApiSecret, clashApiUnix }:
                 sortColumn={sortColumn}
                 sortDirection={sortDirection}
                 onSelect={handleSelectConnection}
+                onApplyFilter={handleApplyFilter}
                 showSourceName={showSourceName}
                 caseSensitive={caseSensitive}
                 hideRegexPattern={hideRegexPattern}
