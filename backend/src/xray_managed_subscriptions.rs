@@ -1070,6 +1070,23 @@ async fn removals_are_tags(tags: &[&str]) -> bool {
     true
 }
 
+async fn ensure_runtime_outbounds(current: &[Value]) -> Result<(), String> {
+    if current.is_empty() {
+        return Ok(());
+    }
+    let runtime_tags = runtime_outbound_tags().await?;
+    let missing: Vec<&Value> = current
+        .iter()
+        .filter(|node| node["tag"].as_str().is_some_and(|tag| !runtime_tags.contains(tag)))
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let payload = json!({"outbounds": missing}).to_string();
+    subscription_api(&["ado", "stdin:"], Some(payload)).await?;
+    Ok(())
+}
+
 async fn update_runtime_outbounds(previous: &[Value], current: &[Value]) -> Result<(), String> {
     let old = outbounds_by_tag(previous)?;
     let new = outbounds_by_tag(current)?;
@@ -1268,6 +1285,8 @@ where
                 .await
                 .map_err(|_| "Ошибка применения конфигурации")?;
             }
+        } else if apply_runtime && use_api && is_running() {
+            let _ = ensure_runtime_outbounds(&planned).await;
         }
         saved.tags = tags;
         // A preview is only for the initial apply. Future manual/scheduled refreshes
