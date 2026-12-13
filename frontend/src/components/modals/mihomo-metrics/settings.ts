@@ -5,6 +5,7 @@ export interface MihomoMetricsSettings {
   pollIntervalSec: number
   windowSeconds: TimeWindowSeconds
   startPaused: boolean
+  pauseOnClose: boolean
   hideDnsOut: boolean
 }
 
@@ -18,6 +19,7 @@ export const DEFAULT_METRICS_SETTINGS: MihomoMetricsSettings = {
   pollIntervalSec: 4,
   windowSeconds: 300,
   startPaused: false,
+  pauseOnClose: true,
   hideDnsOut: true,
 }
 
@@ -55,6 +57,7 @@ export function loadMetricsSettings(): MihomoMetricsSettings {
       pollIntervalSec,
       windowSeconds,
       startPaused: typeof parsed.startPaused === 'boolean' ? parsed.startPaused : DEFAULT_METRICS_SETTINGS.startPaused,
+      pauseOnClose: typeof parsed.pauseOnClose === 'boolean' ? parsed.pauseOnClose : DEFAULT_METRICS_SETTINGS.pauseOnClose,
       hideDnsOut: typeof parsed.hideDnsOut === 'boolean' ? parsed.hideDnsOut : DEFAULT_METRICS_SETTINGS.hideDnsOut,
     }
   } catch {

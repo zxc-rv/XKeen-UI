@@ -64,7 +64,7 @@ export function MihomoMetricsModal() {
   }
 
   const collector = useMihomoMetricsCollector({
-    open,
+    open: metricsSettings.pauseOnClose ? open : true,
     isRunning: isMihomo && isRunning,
     clashApiPort: state.clashApiPort ?? '',
     clashApiSecret: state.clashApiSecret ?? null,
@@ -298,6 +298,20 @@ export function MihomoMetricsModal() {
                             </InputGroupButton>
                           </InputGroupAddon>
                         </InputGroup>
+                      </Field>
+
+                      <Field orientation="horizontal" className="justify-between gap-3">
+                        <FieldContent>
+                          <FieldLabel htmlFor="metrics-pause-on-close" className="text-sm font-medium">
+                            Пауза при закрытии
+                          </FieldLabel>
+                          <FieldDescription className="text-xs">Останавливать сбор метрик, когда окно закрыто</FieldDescription>
+                        </FieldContent>
+                        <Switch
+                          id="metrics-pause-on-close"
+                          checked={metricsSettings.pauseOnClose}
+                          onCheckedChange={(checked) => updateMetricsSettings({ pauseOnClose: checked })}
+                        />
                       </Field>
 
                       <Field orientation="horizontal" className="justify-between gap-3">
