@@ -104,7 +104,7 @@ export function planXraySubscription<T extends { tag?: unknown }>(
     // only for subscription reconciliation and must not leak into UI/config.
     const baseTag = typeof outbound.tag === 'string' && outbound.tag.trim() ? outbound.tag : identity
     let tag = baseTag
-    for (let suffix = 2; reservedTags.has(tag); suffix++) tag = baseTag + '-' + suffix
+    for (let suffix = 2; reservedTags.has(tag); suffix++) tag = baseTag + ' ' + suffix
     reservedTags.add(tag)
     identities.set(tag, identity)
     displayNames.set(tag, baseTag)

@@ -178,7 +178,7 @@ fn parse_inner(body: &str) -> Result<Vec<serde_json::Value>, &'static str> {
                         while merged_tags.contains(&candidate)
                             || (candidate != tag && local_tags.contains(candidate.as_str()))
                         {
-                            candidate = format!("{base}-{suffix}");
+                            candidate = format!("{base} {suffix}");
                             suffix += 1;
                         }
                         merged_tags.insert(candidate.clone());
@@ -563,8 +563,8 @@ mod tests {
             assert_eq!(nodes[0]["proxySettings"]["tag"], "direct");
             assert_eq!(nodes[0]["tag"], "proxy1");
             assert_eq!(nodes[3]["tag"], "proxy2");
-            assert_eq!(nodes[3]["proxySettings"]["tag"], "direct-2");
-            assert_eq!(nodes[4]["tag"], "direct-2");
+            assert_eq!(nodes[3]["proxySettings"]["tag"], "direct 2");
+            assert_eq!(nodes[4]["tag"], "direct 2");
         }
     }
 

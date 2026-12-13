@@ -228,7 +228,7 @@ pub fn reconcile(
         let mut tag = provider_tag.clone();
         let mut suffix = 2;
         while !occupied.insert(tag.clone()) {
-            tag = format!("{provider_tag}-{suffix}");
+            tag = format!("{provider_tag} {suffix}");
             suffix += 1;
         }
         planned.insert(provider_tag.clone(), tag);
@@ -308,7 +308,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(updated[0]["tag"], "proxy-original");
-        assert_eq!(updated[0]["proxySettings"]["tag"], "relay-2");
+        assert_eq!(updated[0]["proxySettings"]["tag"], "relay 2");
         assert_eq!(updated[0]["streamSettings"]["tlsSettings"]["fingerprint"], "firefox");
     }
 
@@ -360,7 +360,7 @@ mod tests {
         assert_eq!(updated.len(), 4);
         assert_eq!(
             updated[0]["streamSettings"]["xhttpSettings"]["downloadSettings"]["sockopt"]["dialerProxy"],
-            "relay-2"
+            "relay 2"
         );
         assert_eq!(updated[1]["proxySettings"]["tag"], "dns");
         assert_eq!(updated[3]["tag"], "installed-service");
