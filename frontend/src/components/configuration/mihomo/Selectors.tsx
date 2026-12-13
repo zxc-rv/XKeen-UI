@@ -26,7 +26,6 @@ import { LazyMotion, domAnimation, m } from 'framer-motion'
 import {
   IconBolt,
   IconChevronDown,
-  IconChevronUp,
   IconCircleArrowRightFilled,
   IconLoader2,
   IconPlugX,
@@ -39,6 +38,7 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } fro
 import { DISPLAY_EVENT, GROUP_BY_SUBSCRIPTIONS_EVENT, readGroupBySubscriptions, readSelectorDisplay } from './SelectorDisplaySettings'
 
 import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
 import { useShallow } from 'zustand/react/shallow'
 import { clashFetch } from '../../../lib/api'
 import { fetchClashProxies, getConnections, showToast, useProxiesStore, useSettings } from '../../../lib/store'
@@ -126,13 +126,20 @@ interface SelectorsStore {
   testingAll: Record<string, boolean>
   testingSingle: Record<string, boolean>
   smartNodes: Record<string, Record<string, SmartNodeWeight>>
+  collapsedGroups: Record<string, Record<string, boolean>>
 }
 
-const useSelectorsStore = create<SelectorsStore>(() => ({
-  testingAll: {},
-  testingSingle: {},
-  smartNodes: {},
-}))
+const useSelectorsStore = create<SelectorsStore>()(
+  persist(
+    () => ({
+      testingAll: {},
+      testingSingle: {},
+      smartNodes: {},
+      collapsedGroups: {},
+    }),
+    { name: 'mihomo-selector-collapsed-groups', partialize: ({ collapsedGroups }) => ({ collapsedGroups }) }
+  )
+)
 
 function isSmartType(type?: string): boolean {
   return type?.toLowerCase() === 'smart'
@@ -321,26 +328,29 @@ function groupProxiesBySubscription(
     result.push({ key: provider.name, label: provider.name, proxies: visibleProxies, total: providerProxies.length })
   }
   const restProxies = allRest.filter((proxyName) => visible.has(proxyName))
-  if (restProxies.length > 0) result.push({ key: '__rest__', label: 'Остальное', proxies: restProxies, total: allRest.length })
+  if (restProxies.length > 0) result.push({ key: '__other__', label: 'Остальное', proxies: restProxies, total: allRest.length })
   return result
 }
 
 function ProxyGroupHeading({
   group,
+  collapsed,
+  onToggle,
   onTest,
-  pickerNode,
 }: {
   group: ProxyGroup
+  collapsed: boolean
+  onToggle: (groupKey: string) => void
   onTest: (proxyNames: string[]) => Promise<void>
-  pickerNode?: boolean
 }) {
   const isTesting = useSelectorsStore((s) => group.proxies.some((name) => s.testingSingle[name]))
-  const isRest = group.key === '__rest__'
+  const isRest = group.key === '__other__'
+  const subject = isRest ? 'остальное' : 'подписку'
+  const toggleLabel = `${collapsed ? 'Развернуть' : 'Свернуть'} ${subject}`
+  const testLabel = `Замерить ${subject}`
+  const iconButtonClassName = 'hover:text-foreground flex size-5 shrink-0 items-center justify-center transition-colors disabled:opacity-50'
   return (
-    <div
-      data-picker-node={pickerNode || undefined}
-      className="text-muted-foreground col-span-full flex min-w-0 items-center gap-1 py-0.5 text-xs"
-    >
+    <div className="text-muted-foreground flex min-w-0 items-center gap-1 py-0.5 text-xs">
       <span className="truncate tracking-wider">{group.label}</span>
       <span className="shrink-0 tabular-nums">
         ({group.proxies.length}
@@ -350,21 +360,63 @@ function ProxyGroupHeading({
       <Tooltip>
         <TooltipTrigger
           render={
-            <Button
+            <button
               type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="size-5 shrink-0"
-              aria-label={isRest ? 'Замерить остальное' : `Замерить подписку ${group.label}`}
-              disabled={isTesting}
-              onClick={() => void onTest(group.proxies)}
+              className={iconButtonClassName}
+              aria-label={toggleLabel}
+              aria-expanded={!collapsed}
+              onClick={() => onToggle(group.key)}
             >
-              {isTesting ? <Spinner variant="dots" /> : <IconBolt size={13} />}
-            </Button>
+              <IconChevronDown size={16} className={cn('transition-transform duration-200 ease-out', !collapsed && 'rotate-180')} />
+            </button>
           }
         />
-        <TooltipContent>{isRest ? 'Замерить остальное' : 'Замерить подписку'}</TooltipContent>
+        <TooltipContent>{toggleLabel}</TooltipContent>
       </Tooltip>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button type="button" className={iconButtonClassName} aria-label={testLabel} disabled={isTesting} onClick={() => void onTest(group.proxies)}>
+              {isTesting ? <Spinner variant="dots" /> : <IconBolt size={16} />}
+            </button>
+          }
+        />
+        <TooltipContent>{testLabel}</TooltipContent>
+      </Tooltip>
+    </div>
+  )
+}
+
+function ProxyGroupSection({
+  group,
+  collapsed,
+  onToggle,
+  onTest,
+  gridClassName,
+  renderProxyCard,
+  pickerNode,
+}: {
+  group: ProxyGroup
+  collapsed: boolean
+  onToggle: (groupKey: string) => void
+  onTest: (proxyNames: string[]) => Promise<void>
+  gridClassName: string
+  renderProxyCard: (proxyName: string) => React.ReactNode
+  pickerNode?: boolean
+}) {
+  return (
+    <div data-picker-node={pickerNode || undefined} className="col-span-full min-w-0">
+      <ProxyGroupHeading group={group} collapsed={collapsed} onToggle={onToggle} onTest={onTest} />
+      <LazyMotion features={domAnimation}>
+        <m.div
+          initial={false}
+          animate={{ height: collapsed ? 0 : 'auto', opacity: collapsed ? 0 : 1 }}
+          transition={{ duration: 0.2, ease: 'easeOut' }}
+          className="overflow-hidden"
+        >
+          <div className={cn(gridClassName, 'pt-2')}>{group.proxies.map(renderProxyCard)}</div>
+        </m.div>
+      </LazyMotion>
     </div>
   )
 }
@@ -1045,6 +1097,7 @@ const SelectorRow = memo(function SelectorRow({
   const [isMobileViewport, setIsMobileViewport] = useState(() => window.matchMedia('(max-width: 767px)').matches)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const collapsedGroups = useSelectorsStore((s) => s.collapsedGroups[selectorName])
   const [pickerAnimationReady, setPickerAnimationReady] = useState(false)
   const [pickerClosing, setPickerClosing] = useState(false)
   const [pickerTextStyle, setPickerTextStyle] = useState<React.CSSProperties>({})
@@ -1226,16 +1279,35 @@ const SelectorRow = memo(function SelectorRow({
       onTestSingle={onTestSingle}
     />
   )
+  const toggleGroup = (groupKey: string) => {
+    blurActiveElement()
+    useSelectorsStore.setState((state) => ({
+      collapsedGroups: {
+        ...state.collapsedGroups,
+        [selectorName]: { ...state.collapsedGroups[selectorName], [groupKey]: !state.collapsedGroups[selectorName]?.[groupKey] },
+      },
+    }))
+  }
+  const renderGroups = (groups: ProxyGroup[], renderCard: (proxyName: string) => React.ReactNode, gridClassName: string, pickerNode?: boolean) =>
+    groups.map((group) =>
+      group.label ? (
+        <ProxyGroupSection
+          key={group.key}
+          group={group}
+          collapsed={!!collapsedGroups?.[group.key]}
+          onToggle={toggleGroup}
+          onTest={onTestProxies}
+          gridClassName={gridClassName}
+          renderProxyCard={renderCard}
+          pickerNode={pickerNode}
+        />
+      ) : (
+        <Fragment key={group.key}>{group.proxies.map(renderCard)}</Fragment>
+      )
+    )
   const proxyCardGrid = (
     <div className={proxyCardGridClassName}>
-      {groupBySubscriptions
-        ? groupedProxies.map((group) => (
-            <Fragment key={group.key}>
-              {group.label && <ProxyGroupHeading group={group} onTest={onTestProxies} />}
-              {group.proxies.map(renderProxyCard)}
-            </Fragment>
-          ))
-        : filteredSortedProxies.map(renderProxyCard)}
+      {groupBySubscriptions ? renderGroups(groupedProxies, renderProxyCard, proxyCardGridClassName) : filteredSortedProxies.map(renderProxyCard)}
     </div>
   )
 
@@ -1349,12 +1421,7 @@ const SelectorRow = memo(function SelectorRow({
       </div>
     )
     const proxyCards = groupBySubscriptions
-      ? groupedPickerProxies.map((group) => (
-          <Fragment key={group.key}>
-            {group.label && <ProxyGroupHeading group={group} onTest={onTestProxies} pickerNode />}
-            {group.proxies.map(renderPickerCard)}
-          </Fragment>
-        ))
+      ? renderGroups(groupedPickerProxies, renderPickerCard, 'grid grid-cols-2 gap-2', true)
       : pickerProxies.map(renderPickerCard)
 
     if (isMobileViewport) {
@@ -1427,8 +1494,8 @@ const SelectorRow = memo(function SelectorRow({
                   className="fixed inset-0 isolate z-40 bg-[#020817]/80"
                   onClick={() => onPickerOpenChange(false)}
                   initial={{ opacity: 0 }}
-                  animate={{ opacity: pickerClosing ? 0 : 1 }}
-                  transition={{ duration: 0.3, ease: PICKER_EASE }}
+                  animate={{ opacity: pickerClosing || !pickerAnimationReady ? 0 : 1 }}
+                  transition={{ duration: 0.3, ease: 'easeInOut' }}
                 />
               }
               className="!fixed !inset-0 !h-[100dvh] !w-screen !max-w-none !translate-x-0 !translate-y-0 !animate-none !gap-0 !overflow-hidden !bg-transparent !p-0 !ring-0 !transition-none !duration-0"
@@ -1710,7 +1777,7 @@ const SelectorRow = memo(function SelectorRow({
               onMouseDown={blurActiveElement}
               onClick={() => onToggleCollapse(selectorName)}
             >
-              {collapsed ? <IconChevronDown size={13} /> : <IconChevronUp size={13} />}
+              <IconChevronDown size={13} className={cn('transition-transform duration-200 ease-out', !collapsed && 'rotate-180')} />
             </Button>
             <Tooltip open={groupPingTooltip.open} onOpenChange={groupPingTooltip.setOpen}>
               <TooltipTrigger

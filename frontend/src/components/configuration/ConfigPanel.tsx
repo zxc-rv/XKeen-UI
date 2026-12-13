@@ -24,7 +24,6 @@ import {
   IconBoltFilled,
   IconCheck,
   IconChevronDown,
-  IconChevronUp,
   IconCode,
   IconDeviceFloppy,
   IconDotsFilled,
@@ -1609,7 +1608,7 @@ export function ConfigPanel({
                           )
                         }
                       >
-                        {allSelectorsCollapsed ? <IconChevronDown /> : <IconChevronUp />}
+                        <IconChevronDown className={cn('transition-transform duration-200 ease-out', !allSelectorsCollapsed && 'rotate-180')} />
                       </Button>
                     }
                   />
