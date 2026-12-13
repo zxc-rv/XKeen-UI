@@ -301,7 +301,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
             mihomoRepo: data.updater.mihomo_repo ?? DEFAULT_MIHOMO_REPO,
             pingTestUrl: data.clash_api?.ping_url ?? DEFAULT_PING_TEST_URL,
             pingTestTimeout: data.clash_api?.ping_timeout ?? DEFAULT_PING_TEST_TIMEOUT,
-            showSourceName: data.clash_api?.show_source_name ?? false,
+            showSourceName: data.clash_api?.show_source_name ?? true,
             closeConnectionsOnApply: data.clash_api?.close_connections_on_apply ?? false,
             mobileLayout: data.clash_api?.mobile_layout ?? true,
             pingMode: data.clash_api?.ping_mode ?? 'double_keep_alive',
