@@ -55,34 +55,24 @@ export function serializeSubscriptionHeaders(headers: SubscriptionHeaders): stri
     .join('\n')
 }
 
-export function subscriptionHwid(headers: SubscriptionHeaders, fallback: string): string {
-  return headerValue(headers, 'x-hwid') || fallback
-}
-
 export function withSubscriptionHwid(headers: SubscriptionHeaders, value: string): SubscriptionHeaders {
   return withHeader(headers, 'x-hwid', value)
 }
 
-export function subscriptionRequestHeaders(headers: SubscriptionHeaders, fallbackHwid: string): SubscriptionHeaders {
-  return withSubscriptionHwid(headers, subscriptionHwid(headers, fallbackHwid) || fallbackHwid)
-}
-
 export function XraySubscriptionHeaders({
   headers,
-  defaultHwid,
   onChange,
   disabled,
   onError,
   id = 'subscription-hwid',
 }: {
   headers: SubscriptionHeaders
-  defaultHwid: string
   onChange: (headers: SubscriptionHeaders) => void
   disabled?: boolean
   onError?: (message: string) => void
   id?: string
 }) {
-  const hwid = subscriptionHwid(headers, defaultHwid)
+  const hwid = headerValue(headers, 'x-hwid') ?? ''
   const userAgent = headerValue(headers, 'user-agent') ?? DEFAULT_XRAY_USER_AGENT
   const defaultAgent = isDefaultUserAgent(userAgent)
   const [customAgent, setCustomAgent] = useState(false)
