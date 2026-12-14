@@ -111,6 +111,26 @@ const H2_OPTS: SchemaNode = obj({ host: arr(str()), path: str() })
 
 const HTTP_OPTS: SchemaNode = obj({ method: str(), path: arr(str()), headers: map(arr(str())) })
 
+const XHTTP_OPTS: SchemaNode = obj({
+  path: str(),
+  host: str(),
+  mode: str(['auto', 'packet-up', 'stream-up', 'stream-one']),
+  headers: map(str()),
+  'no-grpc-header': bool(),
+  'x-padding-bytes': str(),
+  'sc-max-each-post-bytes': num(),
+  'sc-min-posts-interval-ms': num(),
+  'sc-max-buffered-posts': num(),
+  'reuse-settings': obj({
+    'max-concurrency': str(),
+    'max-connections': str(),
+    'c-max-reuse-times': str(),
+    'h-max-request-times': str(),
+    'h-max-reusable-secs': str(),
+  }),
+  'download-settings': any(),
+})
+
 // proxies/tls/ — REALITY / ECH sub-objects shared by vmess/vless/trojan(/listeners).
 const REALITY_OPTS: SchemaNode = obj({
   'public-key': str(),
@@ -209,7 +229,7 @@ const PROXY: SchemaNode = obj(
       ...VMESS_VLESS_TLS,
       ...VMESS_VLESS_TRANSPORT,
       network: str(['tcp', 'ws', 'grpc', 'h2', 'http', 'httpupgrade', 'xhttp']),
-      'xhttp-opts': any(),
+      'xhttp-opts': XHTTP_OPTS,
     }),
     // proxies/trojan/
     trojan: obj({
@@ -394,13 +414,51 @@ const PROXY: SchemaNode = obj(
     direct: obj({}),
     // proxies/dns/
     dns: obj({}),
-    // Exotic/niche outbound types — type enum only, no key details authored.
-    sudoku: obj({}),
+    // proxies/sudoku/
+    sudoku: obj({
+      key: str(),
+      'aead-method': str(['chacha20-poly1305', 'aes-128-gcm', 'none']),
+      'padding-min': num(),
+      'padding-max': num(),
+      'table-type': str(['prefer_ascii', 'prefer_entropy']),
+      'custom-table': str(),
+      'custom-tables': arr(str()),
+      'enable-pure-downlink': bool(),
+      'disable-http-mask': bool(),
+      'http-mask-mode': str(['legacy', 'stream', 'poll', 'ws']),
+      'http-mask-tls': bool(),
+      'http-mask-host': str(),
+      'path-root': str(),
+      multiplex: str(['off', 'auto', 'on']),
+      httpmask: obj({
+        disable: bool(),
+        mode: str(['legacy', 'stream', 'poll', 'ws']),
+        tls: bool(),
+        host: str(),
+        'path-root': str(),
+      }),
+    }),
     shadowquic: obj({}),
     easytier: obj({}),
     tailscale: obj({}),
     masque: obj({}),
-    trusttunnel: obj({}),
+    // proxies/trusttunnel/
+    trusttunnel: obj({
+      username: str(),
+      password: str(),
+      sni: str(),
+      'skip-cert-verify': bool(),
+      alpn: arr(str()),
+      'client-fingerprint': str(CLIENT_FINGERPRINTS),
+      fingerprint: str(),
+      certificate: str(),
+      'private-key': str(),
+      'ech-opts': any(),
+      quic: bool(),
+      'congestion-controller': str(['bbr', 'cubic', 'new_reno']),
+      cwnd: num(),
+      'health-check': bool(),
+    }),
     zerotier: obj({}),
     openvpn: obj({}),
   })
@@ -509,8 +567,10 @@ const RULE_PROVIDER: SchemaNode = obj(RULE_PROVIDER_COMMON, by('type', { http: o
 const DNS: SchemaNode = obj({
   enable: bool(),
   'cache-algorithm': str(['lru', 'arc']),
+  'cache-max-size': num(),
   'prefer-h3': bool(),
   listen: str(),
+  'listen-routing-mark': num(),
   ipv6: bool(),
   'ipv6-timeout': num(),
   'use-hosts': bool(),
@@ -523,6 +583,7 @@ const DNS: SchemaNode = obj({
   'fake-ip-filter': arr(str()),
   'fake-ip-filter-mode': str(['blacklist', 'whitelist', 'rule']),
   'fake-ip-ttl': num(),
+  'fake-ip-disable-mapping': bool(),
   nameserver: arr(str()),
   fallback: arr(str()),
   'nameserver-policy': map(any()),
@@ -572,6 +633,7 @@ const EXPERIMENTAL: SchemaNode = obj({
   'quic-go-disable-gso': bool(),
   'quic-go-disable-ecn': bool(),
   'dialer-ip4p-convert': bool(),
+  fingerprints: arr(str()),
 })
 
 // inbound/tun/ — root-level `tun`, also reused (spread) by the `tun` listener type below.
@@ -587,8 +649,23 @@ const TUN_KEYS = {
   'route-address-set': arr(str()),
   'route-exclude-address': arr(str()),
   'route-exclude-address-set': arr(str()),
+  'inet4-route-address': arr(str()),
+  'inet6-route-address': arr(str()),
+  'inet4-route-exclude-address': arr(str()),
+  'inet6-route-exclude-address': arr(str()),
   'inet4-address': arr(str()),
   'inet6-address': arr(str()),
+  'auto-redirect-input-mark': num(),
+  'auto-redirect-output-mark': num(),
+  'auto-redirect-iproute2-fallback-rule-index': num(),
+  'loopback-address': arr(str()),
+  recvmsgx: bool(),
+  sendmsgx: bool(),
+  'icmp-timeout': num(),
+  'exclude-src-port': arr(num()),
+  'exclude-src-port-range': arr(str()),
+  'exclude-dst-port': arr(num()),
+  'exclude-dst-port-range': arr(str()),
   mtu: num(),
   gso: bool(),
   'gso-max-size': num(),
@@ -705,6 +782,13 @@ const LISTENER: SchemaNode = obj(
       ...LISTENER_TLS,
       'mux-option': any(),
     }),
+    // inbound/listeners/trusttunnel/
+    trusttunnel: obj({
+      users: LISTENER_USERS,
+      alpn: arr(str()),
+      'max-streams': num(),
+      ...LISTENER_TLS,
+    }),
     // inbound/listeners/tunnel/
     tunnel: obj({ network: arr(str(['tcp', 'udp'])), target: str() }),
     // inbound/listeners/tun/ (per-listener TUN, distinct from the root-level `tun` section)
@@ -754,6 +838,10 @@ export const MIHOMO_ROOT: SchemaNode = obj({
   'global-client-fingerprint': str(CLIENT_FINGERPRINTS),
   'geodata-mode': bool(),
   'geodata-loader': str(['standard', 'memconservative']),
+  'geosite-matcher': str(['succinct', 'mph']),
+  'inbound-tfo': bool(),
+  'inbound-mptcp': bool(),
+  iptables: obj({ enable: bool(), 'inbound-interface': str(), bypass: arr(str()), 'dns-redirect': bool() }),
   'geo-auto-update': bool(),
   'geo-update-interval': num(),
   'geox-url': obj({ geoip: str(), geosite: str(), mmdb: str(), asn: str() }),
