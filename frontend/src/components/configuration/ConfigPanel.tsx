@@ -1781,8 +1781,11 @@ export function ConfigPanel({
           )}
 
           {mountConfig && (
-            <div hidden={!showConfig} className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 px-2.5 pb-21 md:px-4 md:pb-4">
-              <div className="min-w-0 text-xs">
+            <div
+              hidden={!showConfig}
+              className="flex shrink-0 flex-wrap items-center justify-start gap-1.5 px-2.5 pb-21 md:justify-between md:px-4 md:pb-4"
+            >
+              <div className="min-w-0 text-xs empty:hidden">
                 {isConfigsLoading ? (
                   <Skeleton className="h-4 w-30" />
                 ) : shownValidation && activeConfig && isJsonOrYaml ? (
@@ -1813,7 +1816,7 @@ export function ConfigPanel({
                   </span>
                 ) : null}
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 md:ml-auto">
                 {isConfigsLoading ? (
                   <div className="flex gap-1.5">
                     {[120, 117, 96, 100].map((w) => (
