@@ -303,32 +303,41 @@ function groupProxiesBySubscription(
     return providerByProxy.get(proxyName) ?? null
   }
 
-  const allGroups = new Map<string, string[]>()
-  const allRest: string[] = []
+  const totals = new Map<string, number>()
+  let restTotal = 0
   for (const proxyName of allProxyNames) {
     const providerName = providerOf(proxyName)
     if (!providerName) {
-      allRest.push(proxyName)
+      restTotal++
       continue
     }
-    const list = allGroups.get(providerName)
-    if (list) list.push(proxyName)
-    else allGroups.set(providerName, [proxyName])
+    totals.set(providerName, (totals.get(providerName) ?? 0) + 1)
   }
 
-  if (allGroups.size === 0) return [{ key: 'all', label: '', proxies: proxyNames, total: allProxyNames.length }]
+  if (totals.size === 0) return [{ key: 'all', label: '', proxies: proxyNames, total: allProxyNames.length }]
 
-  const visible = new Set(proxyNames)
+  const visibleGroups = new Map<string, string[]>()
+  const visibleRest: string[] = []
+  for (const proxyName of proxyNames) {
+    const providerName = providerOf(proxyName)
+    if (!providerName) {
+      visibleRest.push(proxyName)
+      continue
+    }
+    const list = visibleGroups.get(providerName)
+    if (list) list.push(proxyName)
+    else visibleGroups.set(providerName, [proxyName])
+  }
+
   const result: ProxyGroup[] = []
   for (const provider of providers) {
-    const providerProxies = allGroups.get(provider.name)
-    if (!providerProxies?.length) continue
-    const visibleProxies = providerProxies.filter((proxyName) => visible.has(proxyName))
-    if (!visibleProxies.length) continue
-    result.push({ key: provider.name, label: provider.name, proxies: visibleProxies, total: providerProxies.length })
+    const total = totals.get(provider.name)
+    if (!total) continue
+    const visibleProxies = visibleGroups.get(provider.name)
+    if (!visibleProxies?.length) continue
+    result.push({ key: provider.name, label: provider.name, proxies: visibleProxies, total })
   }
-  const restProxies = allRest.filter((proxyName) => visible.has(proxyName))
-  if (restProxies.length > 0) result.push({ key: '__other__', label: 'Остальное', proxies: restProxies, total: allRest.length })
+  if (visibleRest.length > 0) result.push({ key: '__other__', label: 'Остальное', proxies: visibleRest, total: restTotal })
   return result
 }
 
