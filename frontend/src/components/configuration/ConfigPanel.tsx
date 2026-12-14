@@ -20,6 +20,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import {
   IconAdjustmentsHorizontal,
   IconArrowsExchange,
+  IconArrowsSplit2,
   IconBox,
   IconBoltFilled,
   IconCheck,
@@ -80,6 +81,7 @@ import type { CodeMirrorRef } from './CodeMirror'
 const GuiRouting = lazyLoad(() => import('./xray/GuiRouting'), 'GuiRouting')
 const GuiLog = lazyLoad(() => import('./xray/GuiLog'), 'GuiLog')
 const GuiOutbounds = lazyLoad(() => import('./xray/GuiOutbounds'), 'GuiOutbounds')
+const GuiRules = lazyLoad(() => import('./mihomo/GuiRules'), 'GuiRules')
 const loadConnections = () => import('./mihomo/Connections')
 const ConnectionsPanel = lazyLoad(loadConnections, 'ConnectionsPanel')
 const SelectorsPanel = lazyLoad(() => import('./mihomo/Selectors'), 'SelectorsPanel')
@@ -611,6 +613,32 @@ export function ConfigPanel({
   const closeConnsOnApply = useSettings((s) => s.closeConnectionsOnApply)
   const hiddenConfigFiles = useSettings((s) => s.hiddenConfigFiles)
   const [configHistoryFile, setConfigHistoryFile] = useState<string | null>(null)
+  const [configSubTab, setConfigSubTab] = useState<'editor' | 'routing'>('editor')
+  const [configNavOpen, setConfigNavOpen] = useState(false)
+  const configNavAnchorRef = useRef<HTMLButtonElement>(null)
+  const configNavCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const configNavHoverRef = useRef(false)
+
+  const keepConfigNavOpen = useCallback(() => {
+    if (configNavCloseTimerRef.current) clearTimeout(configNavCloseTimerRef.current)
+    configNavCloseTimerRef.current = null
+    setConfigNavOpen(true)
+  }, [])
+
+  const closeConfigNavSoon = useCallback(() => {
+    if (configNavCloseTimerRef.current) clearTimeout(configNavCloseTimerRef.current)
+    configNavCloseTimerRef.current = setTimeout(() => {
+      configNavHoverRef.current = false
+      setConfigNavOpen(false)
+    }, 300)
+  }, [])
+
+  useEffect(
+    () => () => {
+      if (configNavCloseTimerRef.current) clearTimeout(configNavCloseTimerRef.current)
+    },
+    []
+  )
   const applyTargets = useRoutersStore((s) => s.applyTargets)
   const getMassTargets = () => {
     if (!multiRouter) return [LOCAL_ROUTER_ID]
@@ -1319,7 +1347,26 @@ export function ConfigPanel({
     }
   }, [guiOutbounds, fileForGui, contentForGui, isRoutingGui, isLogGui])
 
-  const isAnyGui = isRoutingGui || isLogGui || isOutboundsGui
+  const isMihomoRulesGui = isCoreMihomo && currentPanel === 'config' && configSubTab === 'routing'
+  const isAnyGui = isRoutingGui || isLogGui || isOutboundsGui || isMihomoRulesGui
+
+  const selectConfigSubTab = useCallback(
+    (nextSubTab: 'editor' | 'routing') => {
+      if (configNavCloseTimerRef.current) clearTimeout(configNavCloseTimerRef.current)
+      configNavCloseTimerRef.current = null
+      configNavHoverRef.current = false
+      setConfigNavOpen(false)
+      setConfigSubTab(nextSubTab)
+      if (currentPanel !== 'config') changePanel('config')
+      if (nextSubTab === 'routing') {
+        const mainIndex = configsRef.current.findIndex((c) => c.file.split('/').pop()?.toLowerCase() === 'config.yaml')
+        if (mainIndex >= 0 && mainIndex !== activeIndexRef.current) {
+          switchTab(mainIndex)
+        }
+      }
+    },
+    [currentPanel, changePanel, switchTab]
+  )
 
   const coreConfigs = configs.filter((c) => !isXkeenFile(c.file) && !hiddenConfigFiles.includes(c.file))
   const xkeenConfigs = configs.filter((c) => isXkeenFile(c.file) && !hiddenConfigFiles.includes(c.file))
@@ -1534,7 +1581,7 @@ export function ConfigPanel({
           >
             <div className="hidden min-w-0 shrink-0 items-center gap-2 md:flex">
               {isMihomo ? (
-                <div className="min-w-0">
+                <div className="flex min-w-0 items-center gap-3">
                   <Tabs value={currentPanel} onValueChange={(value) => changePanel(value as PanelTab)} className="w-max flex-row!">
                     <TabsList variant="line" className="w-max shrink-0 gap-3 p-0 whitespace-nowrap">
                       <TabsTrigger value="selectors" className="p-0 text-sm font-semibold md:text-lg" disabled={!isRunning}>
@@ -1546,12 +1593,144 @@ export function ConfigPanel({
                       <TabsTrigger value="dns" className="p-0 text-sm font-semibold md:text-lg">
                         DNS
                       </TabsTrigger>
-                      <TabsTrigger value="config" className="p-0 text-sm font-semibold md:text-lg">
-                        Конфигурация
-                      </TabsTrigger>
+                      <DropdownMenu
+                        open={configNavOpen && currentPanel === 'config'}
+                        modal={false}
+                        onOpenChange={(open, details) => {
+                          if (!open && details.reason === 'focus-out' && configNavHoverRef.current) return
+                          setConfigNavOpen(open)
+                        }}
+                      >
+                        <TabsTrigger
+                          ref={configNavAnchorRef}
+                          value="config"
+                          className="gap-1 p-0 text-sm font-semibold md:text-lg"
+                          onPointerEnter={(event) => {
+                            if (event.pointerType === 'mouse' && currentPanel === 'config') {
+                              configNavHoverRef.current = true
+                              keepConfigNavOpen()
+                            }
+                          }}
+                          onPointerLeave={(event) => {
+                            if (event.pointerType === 'mouse' && currentPanel === 'config') closeConfigNavSoon()
+                          }}
+                          onClick={() => {
+                            if (currentPanel !== 'config') {
+                              setConfigNavOpen(false)
+                            }
+                          }}
+                        >
+                          Конфигурация
+                          <IconChevronDown
+                            aria-hidden
+                            className={cn(
+                              'size-4 shrink-0 opacity-70 transition-transform duration-200',
+                              configNavOpen && currentPanel === 'config' && 'rotate-180'
+                            )}
+                          />
+                        </TabsTrigger>
+                        {currentPanel === 'config' && (
+                          <DropdownMenuContent
+                            anchor={configNavAnchorRef}
+                            align="start"
+                            side="bottom"
+                            sideOffset={6}
+                            className="w-44 min-w-44"
+                            onPointerEnter={(event) => {
+                              if (event.pointerType === 'mouse') {
+                                configNavHoverRef.current = true
+                                keepConfigNavOpen()
+                              }
+                            }}
+                            onPointerLeave={(event) => {
+                              if (event.pointerType === 'mouse') closeConfigNavSoon()
+                            }}
+                          >
+                            <DropdownMenuGroup>
+                              <DropdownMenuItem
+                                onSelect={() => selectConfigSubTab('editor')}
+                                className={cn(configSubTab === 'editor' && 'bg-(--menu-active-bg) font-medium text-[#60a5fa]')}
+                              >
+                                <IconFileCode />
+                                Редактор
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onSelect={() => selectConfigSubTab('routing')}
+                                className={cn(configSubTab === 'routing' && 'bg-(--menu-active-bg) font-medium text-[#60a5fa]')}
+                              >
+                                <IconArrowsSplit2 />
+                                Маршрутизация
+                              </DropdownMenuItem>
+                            </DropdownMenuGroup>
+                          </DropdownMenuContent>
+                        )}
+                      </DropdownMenu>
                     </TabsList>
                   </Tabs>
                 </div>
+              ) : isCoreMihomo ? (
+                <DropdownMenu
+                  open={configNavOpen}
+                  modal={false}
+                  onOpenChange={(open, details) => {
+                    if (!open && details.reason === 'focus-out' && configNavHoverRef.current) return
+                    setConfigNavOpen(open)
+                  }}
+                >
+                  <button
+                    ref={configNavAnchorRef}
+                    type="button"
+                    className="text-foreground inline-flex cursor-pointer items-center gap-1 text-lg font-semibold select-none"
+                    onPointerEnter={(event) => {
+                      if (event.pointerType === 'mouse') {
+                        configNavHoverRef.current = true
+                        keepConfigNavOpen()
+                      }
+                    }}
+                    onPointerLeave={(event) => {
+                      if (event.pointerType === 'mouse') closeConfigNavSoon()
+                    }}
+                  >
+                    Конфигурация
+                    <IconChevronDown
+                      aria-hidden
+                      className={cn('size-4 shrink-0 opacity-70 transition-transform duration-200', configNavOpen && 'rotate-180')}
+                    />
+                  </button>
+                  <DropdownMenuContent
+                    anchor={configNavAnchorRef}
+                    align="start"
+                    side="bottom"
+                    sideOffset={6}
+                    className="w-44 min-w-44"
+                    onPointerEnter={(event) => {
+                      if (event.pointerType === 'mouse') {
+                        configNavHoverRef.current = true
+                        keepConfigNavOpen()
+                      }
+                    }}
+                    onPointerLeave={(event) => {
+                      if (event.pointerType === 'mouse') closeConfigNavSoon()
+                    }}
+                  >
+                    <DropdownMenuGroup>
+                      <DropdownMenuItem
+                        onSelect={() => selectConfigSubTab('editor')}
+                        className={cn(configSubTab === 'editor' && 'bg-(--menu-active-bg) font-medium text-[#60a5fa]')}
+                      >
+                        <IconFileCode />
+                        Редактор
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={() => selectConfigSubTab('routing')}
+                        className={cn(configSubTab === 'routing' && 'bg-(--menu-active-bg) font-medium text-[#60a5fa]')}
+                      >
+                        <IconArrowsSplit2 />
+                        Маршрутизация
+                      </DropdownMenuItem>
+                    </DropdownMenuGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               ) : (
                 <h2 className="shrink-0 text-lg font-semibold select-none">Конфигурация</h2>
               )}
@@ -1621,7 +1800,7 @@ export function ConfigPanel({
 
             {mountConfig && (
               <div
-                hidden={!showConfig}
+                hidden={!showConfig || isMihomoRulesGui}
                 className="scrollbar-none overflow-x-auto overflow-y-hidden [-ms-overflow-style:none] md:ml-auto [&::-webkit-scrollbar]:hidden"
               >
                 {isConfigsLoading ? (
@@ -1693,6 +1872,16 @@ export function ConfigPanel({
             )}
             {isEditorMounted && activeConfig && isOutboundsGui && (
               <GuiOutbounds editorRef={editorRef} configs={configs} activeConfigIndex={activeConfigIndex} />
+            )}
+            {isMihomoRulesGui && !isConfigsLoading && (
+              <LazyBoundary>
+                <GuiRules
+                  editorRef={editorRef}
+                  configs={configs}
+                  activeConfigIndex={activeConfigIndex}
+                  onBackToEditor={() => selectConfigSubTab('editor')}
+                />
+              </LazyBoundary>
             )}
 
             {isMihomo && (
@@ -1849,6 +2038,18 @@ export function ConfigPanel({
                         Сохранить файл <Kbd>Ctrl+S</Kbd>
                       </TooltipContent>
                     </Tooltip>
+                    {isCoreMihomo && (
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        aria-label="Маршрутизация"
+                        aria-pressed={isMihomoRulesGui}
+                        className={cn('md:hidden', isMihomoRulesGui && 'border-[#60a5fa] text-blue-400')}
+                        onClick={() => selectConfigSubTab(isMihomoRulesGui ? 'editor' : 'routing')}
+                      >
+                        <IconArrowsSplit2 />
+                      </Button>
+                    )}
                     <Tooltip>
                       <TooltipTrigger
                         render={
