@@ -74,7 +74,7 @@ import { ProvidersModal } from '../modals/Providers'
 import { XkeenCommandsModal } from '../modals/XkeenCommands'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '../ui/context-menu'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '../ui/input-group'
-import { Popover, PopoverContent } from '../ui/popover'
+import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from '../ui/popover'
 import type { CodeMirrorRef } from './CodeMirror'
 
 const GuiRouting = lazyLoad(() => import('./xray/GuiRouting'), 'GuiRouting')
@@ -729,6 +729,7 @@ export function ConfigPanel({
   const [providersModalKind, setProvidersModalKind] = useState<ProvidersModalKind | null>(null)
   const [isProvidersModalOpen, setIsProvidersModalOpen] = useState(false)
   const [xkeenCommandsOpen, setXkeenCommandsOpen] = useState(false)
+  const [validationPopoverOpen, setValidationPopoverOpen] = useState(false)
   const mountProvidersModal = useLazyMount(isProvidersModalOpen)
   const currentPanel = activePanel === 'log' ? (isMobile ? 'log' : 'config') : isMihomo ? activePanel : 'config'
   const isLogPanel = currentPanel === 'log'
@@ -868,6 +869,13 @@ export function ConfigPanel({
   const canSave = !!(activeConfig?.isDirty && validationState?.isValid)
   const canApply = canSave && isRunning && !isPending
   const canFormat = !!(isJsonOrYaml && validationState?.isValid)
+  const validationErrorTitle = currentApplyError ? `Ошибка валидации ${capitalize(currentCore)}` : 'Ошибка валидации'
+  const validationErrorDetail =
+    (shownValidation?.location ? shownValidation.error?.replace(/\s*\[строка \d+\]$/, '') : shownValidation?.error) || 'Файл невалиден'
+
+  useEffect(() => {
+    setValidationPopoverOpen(false)
+  }, [activeConfigFile, shownValidation?.isValid])
 
   function openConfigHistory(file: string) {
     const index = configsRef.current.findIndex((config) => config.file === file)
@@ -1766,6 +1774,55 @@ export function ConfigPanel({
                     onSave={() => saveCurrentConfig()}
                   />
                 </Suspense>
+                {isMobile && shownValidation && activeConfig && isJsonOrYaml && (
+                  <div className="pointer-events-none absolute right-4 bottom-4 z-20 md:hidden">
+                    {shownValidation.isValid ? (
+                      <span
+                        role="status"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-400 shadow-sm backdrop-blur-md"
+                      >
+                        <IconCheck size={14} />
+                        Валиден
+                      </span>
+                    ) : (
+                      <Popover open={validationPopoverOpen} onOpenChange={setValidationPopoverOpen}>
+                        <PopoverTrigger
+                          render={
+                            <Button
+                              variant="ghost"
+                              aria-label="Ошибка валидации — подробности"
+                              className="pointer-events-auto h-8 max-w-full rounded-full border border-red-500/20 bg-red-500/10 px-3 text-xs font-medium text-red-400 shadow-sm backdrop-blur-md hover:bg-red-500/15 aria-expanded:bg-red-500/15"
+                            >
+                              <IconX size={14} className="shrink-0" />
+                              <span>Ошибка</span>
+                              <IconChevronDown size={12} className="shrink-0 rotate-180 opacity-80" />
+                            </Button>
+                          }
+                        />
+                        <PopoverContent side="top" align="end" className="w-80 max-w-[calc(100vw-2rem)]">
+                          <PopoverHeader>
+                            <PopoverTitle>{validationErrorTitle}</PopoverTitle>
+                            <PopoverDescription className="break-words">{validationErrorDetail}</PopoverDescription>
+                          </PopoverHeader>
+                          {shownValidation.location ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="self-start"
+                              onClick={() => {
+                                const location = shownValidation.location
+                                if (location) editorRef.current?.revealLine(location.line, location.column)
+                                setValidationPopoverOpen(false)
+                              }}
+                            >
+                              Строка {shownValidation.location.line}
+                            </Button>
+                          ) : null}
+                        </PopoverContent>
+                      </Popover>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1784,8 +1841,11 @@ export function ConfigPanel({
           )}
 
           {mountConfig && (
-            <div hidden={!showConfig} className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 px-2.5 pb-21 md:px-4 md:pb-4">
-              <div className="min-w-0 text-xs">
+            <div
+              hidden={!showConfig}
+              className="flex shrink-0 items-center justify-center gap-2 px-2.5 pb-21 md:flex-wrap md:items-center md:justify-between md:gap-1.5 md:px-4 md:pb-4"
+            >
+              <div className="hidden min-w-0 text-xs md:block">
                 {isConfigsLoading ? (
                   <Skeleton className="h-4 w-30" />
                 ) : shownValidation && activeConfig && isJsonOrYaml ? (
@@ -1799,8 +1859,8 @@ export function ConfigPanel({
                     {shownValidation.isValid
                       ? `${fileLanguage?.toUpperCase()} валиден`
                       : currentApplyError
-                        ? `Ошибка валидации ${capitalize(currentCore)}`
-                        : `Ошибка: ${(shownValidation.location ? shownValidation.error?.replace(/\s*\[строка \d+\]$/, '') : shownValidation.error) || 'Файл невалиден'}`}
+                        ? validationErrorTitle
+                        : `Ошибка: ${validationErrorDetail}`}
                     {shownValidation.location ? (
                       <Button
                         variant="outline"
@@ -1816,11 +1876,11 @@ export function ConfigPanel({
                   </span>
                 ) : null}
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex w-full flex-wrap items-center justify-center gap-1.5 md:ml-auto md:w-auto md:justify-start">
                 {isConfigsLoading ? (
-                  <div className="flex gap-1.5">
-                    {[120, 117, 96, 100].map((w) => (
-                      <Skeleton key={w} className="h-9" style={{ width: w }} />
+                  <div className="flex flex-wrap justify-center gap-1.5">
+                    {['w-[120px]', 'w-[117px]', 'w-9', 'w-9'].map((width) => (
+                      <Skeleton key={width} className={cn('h-9', width)} />
                     ))}
                   </div>
                 ) : (
@@ -1855,8 +1915,15 @@ export function ConfigPanel({
                     <Tooltip>
                       <TooltipTrigger
                         render={
-                          <Button variant="outline" disabled={!canFormat} onClick={() => editorRef.current?.format()}>
-                            <IconCode data-icon="inline-start" /> <span className="hidden sm:inline">Формат</span>
+                          <Button
+                            variant="outline"
+                            disabled={!canFormat}
+                            aria-label="Форматировать"
+                            className="max-md:size-9 max-md:p-0!"
+                            onClick={() => editorRef.current?.format()}
+                          >
+                            <IconCode data-icon="inline-start" />
+                            <span className="hidden md:inline">Формат</span>
                           </Button>
                         }
                       />
@@ -1867,8 +1934,9 @@ export function ConfigPanel({
                     <DropdownMenu>
                       <DropdownMenuTrigger
                         render={
-                          <Button variant="outline">
-                            <IconDotsFilled data-icon="inline-start" /> <span className="hidden sm:inline">Утилиты</span>
+                          <Button variant="outline" aria-label="Утилиты" className="max-md:size-9 max-md:p-0!">
+                            <IconDotsFilled data-icon="inline-start" />
+                            <span className="hidden md:inline">Утилиты</span>
                           </Button>
                         }
                       />
