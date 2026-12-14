@@ -125,6 +125,8 @@ type ProvidersModalKind = 'rules' | 'proxies'
 
 const TOGGLE_ALL_SELECTORS_EVENT = 'mihomo:toggle-all-selectors'
 const SHOW_HIDDEN_SELECTORS_KEY = 'showHiddenSelectors'
+const LIQUID_GLASS_SURFACE_CLASS =
+  'border-border/70 border shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] backdrop-blur-md backdrop-saturate-150 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)]'
 
 interface Props {
   onOpenImport: () => void
@@ -1420,7 +1422,7 @@ export function ConfigPanel({
       <div
         className={cn(
           liquidGlass
-            ? 'border-border/70 bg-card/75 relative max-w-full rounded-full border p-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] backdrop-blur-md backdrop-saturate-150 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)]'
+            ? cn(LIQUID_GLASS_SURFACE_CLASS, 'bg-card/75 relative max-w-full rounded-full p-1')
             : 'border-border bg-card relative max-w-full rounded-full border p-1',
           navWidth
         )}
@@ -1510,6 +1512,37 @@ export function ConfigPanel({
       </div>
     </div>
   )
+
+  const validationStatusContent =
+    shownValidation && activeConfig && isJsonOrYaml ? (
+      <span
+        className={cn(
+          'flex flex-wrap items-center gap-1.5 text-[13px] tracking-wide',
+          shownValidation.isValid ? 'text-green-400/90' : 'text-red-500'
+        )}
+      >
+        {shownValidation.isValid ? <IconCheck size={15} className="shrink-0" /> : <IconX size={15} className="shrink-0" />}
+        <span className="min-w-0 break-words">
+          {shownValidation.isValid
+            ? `${fileLanguage?.toUpperCase()} валиден`
+            : currentApplyError
+              ? `Ошибка валидации ${capitalize(currentCore)}`
+              : `Ошибка: ${(shownValidation.location ? shownValidation.error?.replace(/\s*\[строка \d+\]$/, '') : shownValidation.error) || 'Файл невалиден'}`}
+        </span>
+        {shownValidation.location ? (
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => {
+              const location = shownValidation.location
+              if (location) editorRef.current?.revealLine(location.line, location.column)
+            }}
+          >
+            строка {shownValidation.location.line}
+          </Button>
+        ) : null}
+      </span>
+    ) : null
 
   return (
     <TooltipProvider delayDuration={700} timeout={0}>
@@ -1763,6 +1796,18 @@ export function ConfigPanel({
                     onSave={() => saveCurrentConfig()}
                   />
                 </Suspense>
+                {validationStatusContent && (
+                  <div
+                    className={cn(
+                      LIQUID_GLASS_SURFACE_CLASS,
+                      'bg-card/55 pointer-events-none absolute right-5 bottom-5 z-10 max-w-[calc(100%-2.5rem)] px-3 py-1.5 text-xs md:hidden',
+                      shownValidation?.isValid ? 'rounded-full' : 'rounded-2xl',
+                      shownValidation?.location && 'pointer-events-auto'
+                    )}
+                  >
+                    {validationStatusContent}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1781,37 +1826,12 @@ export function ConfigPanel({
           )}
 
           {mountConfig && (
-            <div hidden={!showConfig} className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 px-2.5 pb-21 md:px-4 md:pb-4">
-              <div className="min-w-0 text-xs">
-                {isConfigsLoading ? (
-                  <Skeleton className="h-4 w-30" />
-                ) : shownValidation && activeConfig && isJsonOrYaml ? (
-                  <span
-                    className={cn(
-                      'flex items-center gap-1.5 text-[13px] tracking-wide',
-                      shownValidation.isValid ? 'text-green-400/90' : 'text-red-500'
-                    )}
-                  >
-                    {shownValidation.isValid ? <IconCheck size={15} /> : <IconX size={15} />}
-                    {shownValidation.isValid
-                      ? `${fileLanguage?.toUpperCase()} валиден`
-                      : currentApplyError
-                        ? `Ошибка валидации ${capitalize(currentCore)}`
-                        : `Ошибка: ${(shownValidation.location ? shownValidation.error?.replace(/\s*\[строка \d+\]$/, '') : shownValidation.error) || 'Файл невалиден'}`}
-                    {shownValidation.location ? (
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        onClick={() => {
-                          const location = shownValidation.location
-                          if (location) editorRef.current?.revealLine(location.line, location.column)
-                        }}
-                      >
-                        строка {shownValidation.location.line}
-                      </Button>
-                    ) : null}
-                  </span>
-                ) : null}
+            <div
+              hidden={!showConfig}
+              className="flex shrink-0 flex-wrap items-center justify-center gap-1.5 px-2.5 pb-21 md:justify-between md:px-4 md:pb-4"
+            >
+              <div className="hidden min-w-0 text-xs md:block">
+                {isConfigsLoading ? <Skeleton className="h-4 w-30" /> : validationStatusContent}
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {isConfigsLoading ? (
