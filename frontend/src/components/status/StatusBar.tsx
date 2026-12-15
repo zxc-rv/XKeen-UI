@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button'
+import { useMobileNavStyle } from '@/lib/mobile-nav-style'
 import { ShineBorder } from '@/components/ui/shine-border'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
@@ -258,6 +259,8 @@ export function StatusBar({
       : 'from-blue-500/15 via-card to-cyan-500/10 shadow-[inset_0_1px_0_0_rgba(96,165,250,0.15)]'
 
   const coreVersion = coreVersions[currentCore]
+  const selectorsStatusBar = useMobileNavStyle((s) => s.selectorsStatusBar)
+  const isClassicMobileHeader = selectorsStatusBar && currentCore === 'mihomo'
 
   return (
     <>
@@ -266,14 +269,25 @@ export function StatusBar({
           data-slot="status-bar"
           data-style={settings.statusBarStyle}
           className={cn(
-            'border-border bg-card relative z-40 min-w-0 shrink-0 rounded-xl border px-2.5 pt-1.5 pb-3 max-md:mx-2.5 max-md:mt-1.5 sm:px-4 md:py-3',
+            'border-border bg-card relative z-40 min-w-0 shrink-0 rounded-xl border px-2.5 max-md:mx-2.5 sm:px-4 md:py-3',
+            isClassicMobileHeader ? 'py-2 max-md:mt-1' : 'pt-1.5 pb-3 max-md:mt-1.5',
             className
           )}
         >
-          <legend className="ml-2.5 px-1 text-sm font-medium md:hidden">Статус</legend>
-          <div className="flex flex-wrap items-center justify-between gap-2 max-md:pt-1 md:flex-row md:flex-nowrap">
+          <legend className={isClassicMobileHeader ? 'sr-only' : 'ml-2.5 px-1 text-sm font-medium md:hidden'}>Статус</legend>
+          <div
+            className={cn(
+              'flex items-center justify-between gap-2 md:flex-row md:flex-nowrap',
+              isClassicMobileHeader ? 'flex-col max-md:pt-0.5' : 'flex-wrap max-md:pt-1'
+            )}
+          >
             {/* Статус */}
-            <div className="order-1 flex max-w-full min-w-0 items-center justify-start md:order-1 md:ml-0 md:w-auto md:justify-start">
+            <div
+              className={cn(
+                'flex max-w-full min-w-0 items-center md:order-1 md:ml-0 md:w-auto md:justify-start',
+                isClassicMobileHeader ? 'order-2 justify-center' : 'order-1 justify-start'
+              )}
+            >
               <div
                 data-slot="service-status"
                 data-style={settings.statusBarStyle}
@@ -393,21 +407,36 @@ export function StatusBar({
             </div>
 
             {/* Логотип */}
-            <div className="order-2 mx-auto flex shrink-0 items-center justify-center md:absolute md:left-1/2 md:order-2 md:mx-0 md:ml-0 md:-translate-x-1/2">
+            <div
+              className={cn(
+                'mx-auto flex shrink-0 items-center justify-center md:absolute md:left-1/2 md:order-2 md:mx-0 md:ml-0 md:-translate-x-1/2',
+                isClassicMobileHeader ? 'order-1' : 'order-2'
+              )}
+            >
               <a
                 href="https://github.com/zxc-rv/XKeen-UI"
                 target="_blank"
                 rel="noreferrer"
                 className="rounded-md transition-opacity hover:opacity-85"
               >
-                <span className="bg-linear-to-r from-[#00D3F2] via-[#2B7FFF] to-[#155DFC] bg-clip-text text-[22px] font-semibold text-transparent sm:text-2xl md:text-[28px]">
+                <span
+                  className={cn(
+                    'bg-linear-to-r from-[#00D3F2] via-[#2B7FFF] to-[#155DFC] bg-clip-text font-semibold text-transparent',
+                    isClassicMobileHeader ? 'text-[28px]' : 'text-[22px] sm:text-2xl md:text-[28px]'
+                  )}
+                >
                   XKeen UI
                 </span>
               </a>
             </div>
 
             {/* Правая сторона */}
-            <div className="order-3 ml-auto flex w-full items-center justify-start gap-1.5 md:w-auto md:justify-end">
+            <div
+              className={cn(
+                'order-3 ml-auto flex w-full items-center gap-1.5 md:w-auto md:justify-end',
+                isClassicMobileHeader ? 'justify-center' : 'justify-start'
+              )}
+            >
               {isConfigsLoading || !version ? (
                 <Skeleton className="h-9 w-35.75" />
               ) : (

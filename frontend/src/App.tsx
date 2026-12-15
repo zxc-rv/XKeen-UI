@@ -19,6 +19,7 @@ import { UpdateModal } from './components/modals/Update'
 import { StatusBar } from './components/status/StatusBar'
 import { Toaster } from './components/ui/toast'
 import { apiCall, capitalize } from './lib/api'
+import { useMobileNavStyle } from './lib/mobile-nav-style'
 import { useLazyMount } from './lib/loader'
 import { ONLINE_PING_INTERVAL_MS, LOCAL_ROUTER_ID, routerId } from './lib/multi-routers/model'
 import { applyRoutersFromSettings, refreshAllOnline } from './lib/multi-routers/actions'
@@ -131,8 +132,16 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const activeCore = useCurrentCore()
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false)
   const mountSubscriptions = useLazyMount(subscriptionsOpen)
-  const [logVisible, setLogVisible] = useState(false)
-  const handlePanelChange = useCallback((panel: PanelTab) => setLogVisible(panel === 'log'), [])
+  const [statusBarVisible, setStatusBarVisible] = useState(false)
+  const handlePanelChange = useCallback((panel: PanelTab) => {
+    const { currentCore, serviceStatus } = getAppState()
+    const { selectorsStatusBar } = useMobileNavStyle.getState()
+    setStatusBarVisible(
+      selectorsStatusBar && currentCore === 'mihomo'
+        ? panel === 'selectors' || (panel === 'config' && serviceStatus !== 'running')
+        : panel === 'log'
+    )
+  }, [])
   const editorRef = useRef<CodeMirrorRef | null>(null)
   const configActionsRef = useRef<{ switchTab: (index: number) => void; getActiveIndex: () => number }>({
     switchTab: () => {},
@@ -699,7 +708,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
               openModal('showUpdateModal')
             }}
             onLogout={logout}
-            className={logVisible ? undefined : 'max-md:hidden'}
+            className={statusBarVisible ? undefined : 'max-md:hidden'}
           />
           <ConfigPanel
             editorRef={editorRef}
