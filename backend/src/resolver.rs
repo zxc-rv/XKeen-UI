@@ -59,6 +59,34 @@ async fn lookup(host: String, family: i32) -> std::io::Result<Vec<SocketAddr>> {
     .await?
 }
 
+fn combine_lookup_results(
+    ipv4: std::io::Result<Vec<SocketAddr>>, ipv6: std::io::Result<Vec<SocketAddr>>,
+) -> std::io::Result<Vec<SocketAddr>> {
+    match (ipv4, ipv6) {
+        (Err(v4_err), Err(v6_err)) => {
+            if v6_err.kind() == ErrorKind::Unsupported {
+                Err(v4_err)
+            } else {
+                Err(Error::new(v4_err.kind(), format!("IPv4: {v4_err}; IPv6: {v6_err}")))
+            }
+        }
+        (ipv4, ipv6) => Ok(ipv4.into_iter().chain(ipv6).flatten().collect()),
+    }
+}
+
+pub(crate) async fn lookup_addresses(host: &str, ipv4_only: bool) -> std::io::Result<Vec<SocketAddr>> {
+    let host_v4 = host.to_owned();
+    let host_v6 = host.to_owned();
+    let (ipv4, ipv6) = tokio::join!(lookup(host_v4, AF_INET), async {
+        if ipv4_only {
+            Err(Error::from(ErrorKind::Unsupported))
+        } else {
+            lookup(host_v6, AF_INET6).await
+        }
+    });
+    combine_lookup_results(ipv4, ipv6)
+}
+
 async fn probe(host: String, address: SocketAddr) -> std::io::Result<SocketAddr> {
     let server_name = ServerName::try_from(host).map_err(|error| Error::new(ErrorKind::InvalidInput, error))?;
     timeout(PROBE_TIMEOUT, async {
@@ -77,17 +105,12 @@ impl Resolve for HostResolver {
             let ipv4_only = IPV4_ONLY_DOMAINS
                 .iter()
                 .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")));
-            let (ipv4, ipv6) = tokio::join!(lookup(host.clone(), AF_INET), async {
-                if ipv4_only {
-                    Err(Error::from(ErrorKind::Unsupported))
-                } else {
-                    lookup(host.clone(), AF_INET6).await
-                }
-            });
-            let addresses: Vec<SocketAddr> = match (ipv4, ipv6) {
-                (Err(reason), Err(_)) => return Err(ResolveError { host, reason }.into()),
-                (ipv4, ipv6) => ipv4.into_iter().chain(ipv6).flatten().collect(),
-            };
+            let addresses = lookup_addresses(&host, ipv4_only)
+                .await
+                .map_err(|reason| ResolveError {
+                    host: host.clone(),
+                    reason,
+                })?;
             if let Some(session) = &session {
                 let readable: Vec<String> = addresses.iter().map(|address| address.ip().to_string()).collect();
                 session.log("info", format!("Хост {host} разрешен в [{}]", readable.join(", ")));
@@ -103,5 +126,64 @@ impl Resolve for HostResolver {
             };
             Ok(Box::new(selected.into_iter()) as Addrs)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+    fn v4(a: u8, b: u8, c: u8, d: u8) -> SocketAddr {
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::new(a, b, c, d)), 0)
+    }
+
+    fn v6(ip: &str) -> SocketAddr {
+        SocketAddr::new(IpAddr::V6(ip.parse::<Ipv6Addr>().unwrap()), 0)
+    }
+
+    #[test]
+    fn combine_lookup_results_accepts_partial_ipv4_or_ipv6_success() {
+        let ipv4_addr = v4(1, 1, 1, 1);
+        let ipv6_addr = v6("2606:4700:4700::1111");
+
+        let only_v4 = combine_lookup_results(
+            Ok(vec![ipv4_addr]),
+            Err(Error::new(ErrorKind::TimedOut, "aaaa timeout")),
+        )
+        .unwrap();
+        assert_eq!(only_v4, vec![ipv4_addr]);
+
+        let only_v6 =
+            combine_lookup_results(Err(Error::new(ErrorKind::TimedOut, "a timeout")), Ok(vec![ipv6_addr])).unwrap();
+        assert_eq!(only_v6, vec![ipv6_addr]);
+
+        let both = combine_lookup_results(Ok(vec![ipv4_addr]), Ok(vec![ipv6_addr])).unwrap();
+        assert_eq!(both, vec![ipv4_addr, ipv6_addr]);
+    }
+
+    #[test]
+    fn combine_lookup_results_preserves_root_causes_when_both_fail() {
+        let err = combine_lookup_results(
+            Err(Error::new(ErrorKind::TimedOut, "v4 timed out")),
+            Err(Error::new(ErrorKind::Other, "v6 nxdomain")),
+        )
+        .unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("v4 timed out"), "{msg}");
+        assert!(msg.contains("v6 nxdomain"), "{msg}");
+
+        let v4_only_err = combine_lookup_results(
+            Err(Error::new(ErrorKind::TimedOut, "v4 timed out")),
+            Err(Error::from(ErrorKind::Unsupported)),
+        )
+        .unwrap_err();
+        assert_eq!(v4_only_err.to_string(), "v4 timed out");
+    }
+
+    #[test]
+    fn combine_lookup_results_returns_empty_vec_when_no_records() {
+        let empty = combine_lookup_results(Ok(vec![]), Ok(vec![])).unwrap();
+        assert!(empty.is_empty());
     }
 }
