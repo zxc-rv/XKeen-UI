@@ -668,10 +668,10 @@ const ProxyCard = memo(function ProxyCard({
             onError={(e) => ((e.target as HTMLImageElement).style.display = 'none')}
           />
         )}
-        {chain.length > 0 ? (
-          <Tooltip>
-            <TooltipTrigger render={<span className="truncate text-[13px] font-medium">{proxyName}</span>} />
-            <TooltipContent side="top" className="p-2">
+        <Tooltip>
+          <TooltipTrigger render={<span className="truncate text-[13px] font-medium">{proxyName}</span>} />
+          <TooltipContent side="top" className={cn(chain.length > 0 && 'p-2')}>
+            {chain.length > 0 ? (
               <div className="flex flex-wrap items-center gap-1">
                 {chain.map((item, i) => (
                   <div key={item.name} className="flex items-center gap-1">
@@ -688,11 +688,11 @@ const ProxyCard = memo(function ProxyCard({
                   </div>
                 ))}
               </div>
-            </TooltipContent>
-          </Tooltip>
-        ) : (
-          <span className="truncate text-[13px] font-medium">{proxyName}</span>
-        )}
+            ) : (
+              <span className="break-all">{proxyName}</span>
+            )}
+          </TooltipContent>
+        </Tooltip>
       </div>
 
       <div className="flex items-center justify-between gap-1">
@@ -1321,7 +1321,7 @@ const SelectorRow = memo(function SelectorRow({
       ? 'grid-cols-3'
       : display === 'triple_column'
         ? 'grid-cols-2'
-        : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
+        : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6'
   )
   const renderProxyCard = (proxyName: string) => (
     <ProxyCard
