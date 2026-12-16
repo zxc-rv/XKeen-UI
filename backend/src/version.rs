@@ -10,6 +10,7 @@ use tokio::time::timeout;
 
 const GITHUB_RELEASE: &str = "https://github.com";
 const FAILURE_COOLDOWN: Duration = Duration::from_secs(300);
+const XKEEN_VAR_FILE: &str = "/opt/sbin/.xkeen/01_info/01_info_variable.sh";
 
 pub async fn get_local_core_version(core: &str) -> Option<String> {
     let arg = if core == "mihomo" { "-v" } else { "version" };
@@ -31,6 +32,46 @@ pub async fn get_local_core_version(core: &str) -> Option<String> {
     } else {
         format!("v{}", ver)
     })
+}
+
+fn parse_sh_var<'a>(content: &'a str, name: &str) -> Option<&'a str> {
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix(name).and_then(|s| s.strip_prefix('=')) {
+            let value = rest.trim().split('#').next().unwrap_or("").trim();
+            let unquoted = value
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .or_else(|| value.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+                .unwrap_or(value)
+                .trim();
+            if !unquoted.is_empty() {
+                return Some(unquoted);
+            }
+        }
+    }
+    None
+}
+
+fn parse_xkeen_version(content: &str) -> Option<String> {
+    let ver = parse_sh_var(content, "xkeen_current_version")?;
+    let prefixed = if ver.starts_with('v') {
+        ver.to_string()
+    } else {
+        format!("v{}", ver)
+    };
+    Some(match parse_sh_var(content, "xkeen_build") {
+        Some(build) if !build.eq_ignore_ascii_case("stable") => format!("{} {}", prefixed, build),
+        _ => prefixed,
+    })
+}
+
+async fn get_local_xkeen_version() -> Option<String> {
+    let content = tokio::fs::read_to_string(XKEEN_VAR_FILE).await.ok()?;
+    parse_xkeen_version(&content)
 }
 
 pub async fn check_updates_handler(State(state): State<AppState>) -> impl IntoResponse {
@@ -58,7 +99,11 @@ pub async fn version_handler(State(state): State<AppState>) -> impl IntoResponse
 
     let current_core = state.core.read().unwrap().name.clone();
 
-    let (xray_version, mihomo_version) = tokio::join!(get_local_core_version("xray"), get_local_core_version("mihomo"));
+    let (xray_version, mihomo_version, xkeen_version) = tokio::join!(
+        get_local_core_version("xray"),
+        get_local_core_version("mihomo"),
+        get_local_xkeen_version()
+    );
 
     let mut res = serde_json::Map::new();
 
@@ -110,6 +155,10 @@ pub async fn version_handler(State(state): State<AppState>) -> impl IntoResponse
         if let Some(v) = mihomo_version {
             res.insert("mihomo".into(), json!({ "version": v }));
         }
+    }
+
+    if let Some(v) = xkeen_version {
+        res.insert("xkeen".into(), json!({ "version": v }));
     }
 
     res.insert("success".into(), json!(true));
@@ -196,5 +245,34 @@ fn compare_versions(latest: &str, current: &str) -> bool {
     match (semver::Version::parse(latest), semver::Version::parse(current)) {
         (Ok(latest_version), Ok(current_version)) => latest_version > current_version,
         _ => latest != current,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_xkeen_version;
+
+    #[test]
+    fn parses_version_and_build_from_vars() {
+        let sample = r#"
+# Информация
+current_datetime=$(date +"%Y-%m-%d_%H-%M")
+xkeen_current_version="2.3"
+xkeen_build="Beta"
+"#;
+        assert_eq!(parse_xkeen_version(sample).as_deref(), Some("v2.3 Beta"));
+    }
+
+    #[test]
+    fn omits_stable_build_and_strips_inline_comment() {
+        let sample = "xkeen_current_version=\"2.2\" # current\nxkeen_build='Stable'\n";
+        assert_eq!(parse_xkeen_version(sample).as_deref(), Some("v2.2"));
+    }
+
+    #[test]
+    fn handles_missing_build_and_existing_v_prefix() {
+        assert_eq!(parse_xkeen_version("xkeen_current_version=\"v2.2\"\n").as_deref(), Some("v2.2"));
+        assert_eq!(parse_xkeen_version("xkeen_current_version=\"2.2\"\nxkeen_build=\"\"\n").as_deref(), Some("v2.2"));
+        assert_eq!(parse_xkeen_version("# xkeen_current_version=\"2.2\"\n"), None);
     }
 }
