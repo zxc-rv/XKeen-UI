@@ -4,12 +4,16 @@ use crate::updater::{self, get_repo};
 use axum::extract::State;
 use axum::response::{IntoResponse, Json};
 use serde_json::json;
+use std::sync::{LazyLock, RwLock};
 use std::time::{Duration, Instant};
 use tokio::process::Command;
 use tokio::time::timeout;
 
 const GITHUB_RELEASE: &str = "https://github.com";
 const FAILURE_COOLDOWN: Duration = Duration::from_secs(300);
+const XKEEN_VERSION_TTL: Duration = Duration::from_secs(60);
+
+static XKEEN_VERSION_CACHE: LazyLock<RwLock<Option<(Instant, Option<String>)>>> = LazyLock::new(|| RwLock::new(None));
 
 pub async fn get_local_core_version(core: &str) -> Option<String> {
     let arg = if core == "mihomo" { "-v" } else { "version" };
@@ -33,7 +37,59 @@ pub async fn get_local_core_version(core: &str) -> Option<String> {
     })
 }
 
+fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' && chars.peek() == Some(&'[') {
+            chars.next();
+            for ch in chars.by_ref() {
+                if ch.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+async fn get_local_xkeen_version() -> Option<String> {
+    if let Some((ts, cached)) = XKEEN_VERSION_CACHE.read().unwrap().as_ref()
+        && ts.elapsed() < XKEEN_VERSION_TTL
+    {
+        return cached.clone();
+    }
+    let mut cmd = Command::new("/opt/sbin/xkeen");
+    cmd.arg("-v");
+    let parsed = match timeout(Duration::from_secs(5), cmd.output()).await.ok().and_then(Result::ok) {
+        Some(out) => {
+            let clean = strip_ansi(&String::from_utf8_lossy(&out.stdout));
+            clean
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+                .and_then(|line| line.strip_prefix("XKeen").or_else(|| line.strip_prefix("xkeen")))
+                .and_then(|rest| rest.trim().split('(').next())
+                .map(str::trim)
+                .filter(|ver| !ver.is_empty())
+                .map(|ver| {
+                    if ver.starts_with('v') {
+                        ver.to_string()
+                    } else {
+                        format!("v{}", ver)
+                    }
+                })
+        }
+        None => None,
+    };
+    *XKEEN_VERSION_CACHE.write().unwrap() = Some((Instant::now(), parsed.clone()));
+    parsed
+}
+
 pub async fn check_updates_handler(State(state): State<AppState>) -> impl IntoResponse {
+    *XKEEN_VERSION_CACHE.write().unwrap() = None;
     refresh_updates(&state).await;
     version_handler(State(state)).await
 }
@@ -58,7 +114,11 @@ pub async fn version_handler(State(state): State<AppState>) -> impl IntoResponse
 
     let current_core = state.core.read().unwrap().name.clone();
 
-    let (xray_version, mihomo_version) = tokio::join!(get_local_core_version("xray"), get_local_core_version("mihomo"));
+    let (xray_version, mihomo_version, xkeen_version) = tokio::join!(
+        get_local_core_version("xray"),
+        get_local_core_version("mihomo"),
+        get_local_xkeen_version()
+    );
 
     let mut res = serde_json::Map::new();
 
@@ -110,6 +170,10 @@ pub async fn version_handler(State(state): State<AppState>) -> impl IntoResponse
         if let Some(v) = mihomo_version {
             res.insert("mihomo".into(), json!({ "version": v }));
         }
+    }
+
+    if let Some(v) = xkeen_version {
+        res.insert("xkeen".into(), json!({ "version": v }));
     }
 
     res.insert("success".into(), json!(true));

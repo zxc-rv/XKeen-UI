@@ -75,7 +75,16 @@ async function persistDnsEnabled(enabled: boolean) {
   if (historyError) throw new Error(`Конфигурация DNS сохранена, но история не записана: ${historyError}`)
 }
 
+function XkeenLogo({ className, ...props }: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={cn('size-4', className)} {...props}>
+      <path d="M2.5 3.5h5.2l5.1 6.7-2.6 3.4L2.5 3.5zm9.1 9.5 2.6-3.4 4.8-5.1h3.5l-7.2 7.8 6.2 8.2h-5.2l-4.7-6.2-5.4 6.2H2.5l9.1-7.5z" />
+    </svg>
+  )
+}
+
 export function StatusBar({
+  onOpenXkeenCommands,
   onOpenCoreManage,
   onOpenSettings,
   onRefreshStatus,
@@ -83,6 +92,7 @@ export function StatusBar({
   onLogout,
   className,
 }: {
+  onOpenXkeenCommands: () => void
   onOpenCoreManage: () => void
   onOpenSettings: () => void
   onRefreshStatus: () => void
@@ -259,6 +269,7 @@ export function StatusBar({
       : 'from-blue-500/15 via-card to-cyan-500/10 shadow-[inset_0_1px_0_0_rgba(96,165,250,0.15)]'
 
   const coreVersion = coreVersions[currentCore]
+  const xkeenVersion = coreVersions.xkeen
   const selectorsStatusBar = useMobileNavStyle((s) => s.selectorsStatusBar)
   const isClassicMobileHeader = selectorsStatusBar && currentCore === 'mihomo'
 
@@ -437,6 +448,26 @@ export function StatusBar({
                 isClassicMobileHeader ? 'justify-center' : 'justify-start'
               )}
             >
+              {isConfigsLoading || !version ? (
+                <Skeleton className="hidden h-9 w-24 md:block" />
+              ) : (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button variant="outline" className="hidden md:inline-flex" onClick={onOpenXkeenCommands} disabled={isPending}>
+                        <XkeenLogo data-icon="inline-start" />
+                        <span className="text-[13px]">XKeen</span>
+                        {xkeenVersion && (
+                          <span className="text-muted-foreground/60 mt-0.5 text-xs" title={xkeenVersion}>
+                            {xkeenVersion}
+                          </span>
+                        )}
+                      </Button>
+                    }
+                  />
+                  <TooltipContent>Команды XKeen</TooltipContent>
+                </Tooltip>
+              )}
               {isConfigsLoading || !version ? (
                 <Skeleton className="h-9 w-35.75" />
               ) : (
