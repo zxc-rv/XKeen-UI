@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Field, FieldLabel } from '@/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { Spinner } from '@/components/ui/spinner'
 import { useHighlightedCode } from '@/hooks/use-highlighted-code'
 import { cn } from '@/lib/utils'
 import {
@@ -403,7 +404,8 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
                   <code className="text-muted-foreground block text-xs break-all">{selected.command}</code>
                 </div>
                 {running ? (
-                  <Badge variant="secondary" className="shrink-0">
+                  <Badge variant="secondary" className="shrink-0 gap-1.5">
+                    <Spinner className="size-3" />
                     Выполняется
                   </Badge>
                 ) : result === true ? (
