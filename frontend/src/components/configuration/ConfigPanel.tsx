@@ -138,7 +138,7 @@ interface Props {
   onRefreshConfigs: () => Promise<Config[]>
   onPanelChange?: (panel: PanelTab) => void
   editorRef: React.RefObject<CodeMirrorRef | null>
-  configActionsRef: React.RefObject<{ switchTab: (index: number) => void; getActiveIndex: () => number }>
+  configActionsRef: React.RefObject<{ switchTab: (index: number) => void; getActiveIndex: () => number; openConfig: () => void }>
 }
 
 interface ConfigTabProps {
@@ -1016,8 +1016,8 @@ export function ConfigPanel({
   }, [activeConfig?.content, activeConfig?.file, currentPanel, editorRef, isEditorMounted, pendingSectionJump])
 
   useEffect(() => {
-    configActionsRef.current = { switchTab, getActiveIndex: () => activeIndexRef.current }
-  }, [configActionsRef, switchTab])
+    configActionsRef.current = { switchTab, getActiveIndex: () => activeIndexRef.current, openConfig: () => changePanel('config') }
+  }, [configActionsRef, switchTab, changePanel])
 
   async function executeSave(targets: string[], cfg: Config, content: string, targetIndex: number) {
     const historyErrors: string[] = []

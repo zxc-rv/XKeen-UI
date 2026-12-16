@@ -1,23 +1,29 @@
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ClearIcon } from '@/components/ui/clear-icon'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Label } from '@/components/ui/label'
+import { Progress } from '@/components/ui/progress'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   IconBellKey,
+  IconBellOff,
   IconBlocks,
   IconDeviceFloppy,
   IconEye,
   IconFilter,
+  IconFilterOff,
   IconLetterCase,
   IconPencil,
+  IconPlus,
   IconRefresh,
 } from '@tabler/icons-react'
 import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
@@ -209,22 +215,6 @@ function UpdatedCell({ provider }: { provider: Provider }) {
   )
 }
 
-function ProxyProviderCells({ provider }: { provider: ProxyProvider }) {
-  return (
-    <>
-      <NameCell name={provider.name} count={provider.proxies?.length ?? 0} className="max-w-72" />
-      <TableCell>
-        <ProviderBadge tone={VEHICLE_TONES[normalizeVehicleType(provider.vehicleType)]}>
-          {formatVehicleType(provider.vehicleType)}
-        </ProviderBadge>
-      </TableCell>
-      <TableCell className="min-w-42 font-medium tabular-nums">{formatTraffic(provider.subscriptionInfo)}</TableCell>
-      <TableCell className="tabular-nums">{formatDateTime(provider.subscriptionInfo?.Expire)}</TableCell>
-      <UpdatedCell provider={provider} />
-    </>
-  )
-}
-
 function RuleProviderCells({ provider, index }: { provider: RuleProvider; index: number }) {
   return (
     <>
@@ -251,8 +241,67 @@ function LoadingTable() {
   )
 }
 
+function LoadingCards() {
+  return (
+    <div className="grid gap-3">
+      {Array.from({ length: 3 }, (_, index) => (
+        <Card key={index} size="sm" className="bg-input-background">
+          <CardHeader className="border-b">
+            <Skeleton className="h-5 w-40" />
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <Skeleton className="h-6 w-full" />
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <Skeleton className="h-8 w-full" />
+              <Skeleton className="h-8 w-full" />
+            </div>
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  )
+}
+
+function CardRowAction({
+  label,
+  busy,
+  icon,
+  className,
+  ...props
+}: ComponentProps<typeof Button> & { label: string; busy: boolean; icon: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className={cn('hover:bg-transparent! hover:text-blue-400 [&_svg]:size-4!', className)}
+            aria-label={label}
+            {...props}
+          >
+            {busy ? <Spinner /> : icon}
+          </Button>
+        }
+      />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+function CardStat({ label, value, title, className }: { label: string; value: string; title?: string; className?: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <dt className="text-muted-foreground text-xs">{label}</dt>
+      <dd title={title} className={cn('text-xs tabular-nums', className)}>
+        {value}
+      </dd>
+    </div>
+  )
+}
+
 export function ProvidersModal({ open, kind, clashApiPort, clashApiSecret, clashApiUnix, onOpenChange }: Props) {
-  const { showToast } = useAppActions()
+  const { dispatch, showToast } = useAppActions()
   const proxyProviders = useProxiesStore((state) => state.proxyProviders)
   const ruleProviders = useProxiesStore((state) => state.ruleProviders)
   const [loading, setLoading] = useState(() => !isProvidersLoaded(kind))
@@ -393,6 +442,11 @@ export function ProvidersModal({ open, kind, clashApiPort, clashApiSecret, clash
       .catch(() => undefined)
   }
 
+  function openCreateDialog() {
+    onOpenChange(false)
+    dispatch({ type: 'SHOW_MODAL', modal: 'showImportModal', show: true })
+  }
+
   const renderActions = (provider: Provider) => (
     <TableCell className="text-right">
       <div className="flex items-center justify-end gap-0.5">
@@ -417,112 +471,296 @@ export function ProvidersModal({ open, kind, clashApiPort, clashApiSecret, clash
   const headers =
     kind === 'proxies' ? ['Название', 'Тип', 'Трафик', 'Истекает', 'Обновлено'] : ['#', 'Название', 'Формат', 'Поведение', 'Обновлено']
 
+  const isProxies = kind === 'proxies'
+
   return (
     <TooltipProvider delayDuration={500} skipDelayDuration={0}>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent initialFocus={false} className="w-full max-w-[95vw]! md:w-[min(80vw,850px)]">
-          <div className="flex max-h-[88dvh] flex-col gap-4 overflow-hidden md:max-h-[55dvh]">
-            <DialogHeader className="shrink-0">
-              <DialogTitle className="flex items-center gap-2 pr-8 pb-3">
-                <KindIcon size={22} className="text-chart-2" />
-                {kind === 'proxies' ? 'Провайдеры прокси' : 'Провайдеры правил'}
-              </DialogTitle>
-            </DialogHeader>
+        <DialogContent
+          initialFocus={false}
+          className={
+            isProxies
+              ? 'flex h-[75dvh]! max-w-3xl! flex-col overflow-hidden p-4 sm:p-5 md:h-144!'
+              : 'w-full max-w-[95vw]! md:w-[min(80vw,850px)]'
+          }
+        >
+          {isProxies ? (
+            <>
+              <DialogHeader className="pr-10">
+                <DialogTitle className="flex items-center gap-2">
+                  <KindIcon size={27} className="text-chart-2" /> Подписки Mihomo
+                </DialogTitle>
+                <DialogDescription>Управление провайдерами прокси Mihomo и их подключениями.</DialogDescription>
+              </DialogHeader>
 
-            <InputGroup className="shrink-0">
-              <InputGroupInput value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Фильтр" />
-              <InputGroupAddon>
-                <IconFilter />
-              </InputGroupAddon>
-              <InputGroupAddon align="inline-end" className="gap-0">
-                {filter && (
-                  <InputGroupButton className="text-muted-foreground hover:text-destructive" onClick={() => setFilter('')}>
-                    <ClearIcon size={13} />
-                  </InputGroupButton>
-                )}
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <InputGroupButton
-                        aria-pressed={caseSensitive}
-                        className="hover:bg-transparent! active:translate-y-0 aria-pressed:text-blue-400 aria-pressed:hover:text-blue-400"
-                        onClick={() => setCaseSensitive((previous) => !previous)}
-                      >
-                        <IconLetterCase size={16} />
-                      </InputGroupButton>
-                    }
-                  />
-                  <TooltipContent side="bottom">Учитывать регистр</TooltipContent>
-                </Tooltip>
-              </InputGroupAddon>
-            </InputGroup>
+              <InputGroup className="shrink-0">
+                <InputGroupInput
+                  aria-label="Фильтр подписок"
+                  value={filter}
+                  onChange={(event) => setFilter(event.target.value)}
+                  placeholder="Фильтр"
+                />
+                <InputGroupAddon>
+                  <IconFilter />
+                </InputGroupAddon>
+                <InputGroupAddon align="inline-end" className="gap-0">
+                  {filter && (
+                    <InputGroupButton className="text-muted-foreground hover:text-destructive" onClick={() => setFilter('')}>
+                      <ClearIcon size={13} />
+                    </InputGroupButton>
+                  )}
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <InputGroupButton
+                          aria-label="Учитывать регистр"
+                          aria-pressed={caseSensitive}
+                          className="hover:bg-transparent! active:translate-y-0 aria-pressed:text-blue-400 aria-pressed:hover:text-blue-400"
+                          onClick={() => setCaseSensitive((previous) => !previous)}
+                        >
+                          <IconLetterCase />
+                        </InputGroupButton>
+                      }
+                    />
+                    <TooltipContent>Учитывать регистр</TooltipContent>
+                  </Tooltip>
+                </InputGroupAddon>
+              </InputGroup>
 
-            <div className="border-border bg-input-background min-h-0 flex-1 scrollbar-thin overflow-auto rounded-xl border">
               {loading ? (
-                <LoadingTable />
-              ) : rows.length === 0 ? (
-                <Empty className="min-h-90 border-none">
+                <ScrollArea className="-mx-4 -mt-2.5 min-h-0 flex-1 sm:-mx-5">
+                  <div className="px-4 pt-0.5 pb-1 sm:px-5">
+                    <LoadingCards />
+                  </div>
+                </ScrollArea>
+              ) : filteredRows.length === 0 ? (
+                <Empty className="min-h-0 flex-1 border">
                   <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <KindIcon className="size-8" />
-                    </EmptyMedia>
-                    <EmptyTitle className="text-[16px] tracking-normal">Ничего не найдено</EmptyTitle>
+                    <EmptyMedia variant="icon">{rows.length === 0 ? <IconBellOff /> : <IconFilterOff />}</EmptyMedia>
+                    <EmptyTitle>{rows.length === 0 ? 'Нет добавленных подписок' : 'Нет совпадений'}</EmptyTitle>
+                    {rows.length > 0 && <EmptyDescription>Попробуйте изменить фильтр</EmptyDescription>}
                   </EmptyHeader>
-                  <EmptyContent>
-                    <Button variant="ghost" size="sm" onClick={() => void loadProviders()}>
-                      <IconRefresh data-icon="inline-start" className="size-4" />
-                      Повторить
-                    </Button>
-                  </EmptyContent>
+                  {rows.length === 0 && (
+                    <EmptyContent>
+                      <Button variant="outline" onClick={openCreateDialog}>
+                        <IconPlus data-icon="inline-start" />
+                        Добавить подписку
+                      </Button>
+                    </EmptyContent>
+                  )}
                 </Empty>
               ) : (
-                <Table className="min-w-100 text-[13px]! [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4">
-                  <TableHeader>
-                    <TableRow>
-                      {headers.map((header) => (
-                        <TableHead key={header} className={header === '#' ? 'w-10' : undefined}>
-                          {header}
-                        </TableHead>
-                      ))}
-                      <TableHead className="w-28 text-right">
-                        <ActionButton
-                          busy={updatingNames.length > 1}
-                          icon={<IconRefresh className="size-4" />}
-                          onClick={() =>
-                            void updateProviders(
-                              updatableNames,
-                              kind === 'proxies' ? 'Провайдеры прокси обновлены' : 'Провайдеры правил обновлены'
-                            )
-                          }
-                          disabled={isUpdating || updatableNames.length === 0}
-                        />
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {filteredRows.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={COLUMN_COUNT} className="text-muted-foreground py-8 text-center">
-                          Нет совпадений
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      filteredRows.map((provider, index) => (
-                        <TableRow key={provider.name}>
-                          {kind === 'proxies' ? (
-                            <ProxyProviderCells provider={provider as ProxyProvider} />
-                          ) : (
-                            <RuleProviderCells provider={provider as RuleProvider} index={index} />
-                          )}
-                          {renderActions(provider)}
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
+                <ScrollArea className="-mx-4 -mt-2.5 min-h-0 flex-1 sm:-mx-5">
+                  <div className="px-4 pt-0.5 pb-1 sm:px-5">
+                    <ul className="grid gap-3">
+                      {(filteredRows as ProxyProvider[]).map((provider) => {
+                        const info = provider.subscriptionInfo
+                        const used = (info?.Upload ?? 0) + (info?.Download ?? 0)
+                        const total = info?.Total ?? 0
+                        const progress = total > 0 ? Math.min(100, (used / total) * 100) : 0
+                        const progressTone =
+                          progress >= 90
+                            ? '[&_[data-slot=progress-indicator]]:bg-red-500'
+                            : progress >= 70
+                              ? '[&_[data-slot=progress-indicator]]:bg-amber-500'
+                              : undefined
+                        const totalLabel = total > 0 ? formatBytes(total) : '∞'
+                        const expiresDate = parseDate(info?.Expire)
+                        const expired = expiresDate !== null && expiresDate.getTime() < Date.now()
+                        const count = provider.proxies?.length ?? 0
+                        const neverUpdated = isUpdatable(provider) && isNeverUpdated(provider.updatedAt)
+                        return (
+                          <li key={provider.name} className="min-w-0">
+                            <Card size="sm" className="bg-input-background">
+                              <CardHeader className="border-b">
+                                <CardTitle className="flex min-w-0 items-center gap-2 text-sm sm:text-base">
+                                  <span className="truncate" title={provider.name}>
+                                    {provider.name}
+                                  </span>
+                                  <Tooltip>
+                                    <TooltipTrigger
+                                      render={
+                                        <Badge variant="sky" className="shrink-0 cursor-default tabular-nums">
+                                          {count}
+                                        </Badge>
+                                      }
+                                    />
+                                    <TooltipContent>Подключений: {count}</TooltipContent>
+                                  </Tooltip>
+                                  <ProviderBadge tone={VEHICLE_TONES[normalizeVehicleType(provider.vehicleType)]}>
+                                    {formatVehicleType(provider.vehicleType)}
+                                  </ProviderBadge>
+                                  {expired && <Badge variant="rose">Истекла</Badge>}
+                                </CardTitle>
+                                <CardAction className="flex items-center gap-0.5">
+                                  <CardRowAction
+                                    label="Показать YAML"
+                                    busy={viewingName === provider.name}
+                                    icon={<IconEye />}
+                                    onClick={() => void viewProviderContent(provider)}
+                                    disabled={!!viewingName || isUpdating}
+                                  />
+                                  {isUpdatable(provider) && (
+                                    <CardRowAction
+                                      label="Обновить подписку"
+                                      busy={updatingNames.includes(provider.name)}
+                                      icon={<IconRefresh />}
+                                      onClick={() => void updateProviders([provider.name], `Провайдер ${provider.name} обновлён`)}
+                                      disabled={isUpdating}
+                                    />
+                                  )}
+                                </CardAction>
+                              </CardHeader>
+                              <CardContent className="flex flex-col gap-3">
+                                <div className="flex flex-col gap-1.5">
+                                  <span className="text-muted-foreground text-xs">Трафик</span>
+                                  <div className="flex items-center gap-2 text-xs">
+                                    <span className="shrink-0 tabular-nums">{formatBytes(used)}</span>
+                                    <Progress value={progress} className={cn('h-1.5 min-w-0 flex-1', progressTone)} />
+                                    <span className="text-muted-foreground shrink-0 tabular-nums">{totalLabel}</span>
+                                  </div>
+                                </div>
+                                <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                  <CardStat
+                                    label="Истекает"
+                                    value={expiresDate ? formatDateTime(info?.Expire) : 'Нет данных'}
+                                    className={cn(expired && 'text-destructive')}
+                                  />
+                                  <CardStat
+                                    label="Обновлено"
+                                    value={
+                                      !isUpdatable(provider)
+                                        ? 'Встроенный'
+                                        : neverUpdated
+                                          ? 'Не обновлялось'
+                                          : formatRelativeTime(provider.updatedAt)
+                                    }
+                                    title={isUpdatable(provider) && parseDate(provider.updatedAt) ? formatDateTime(provider.updatedAt) : undefined}
+                                    className={cn(neverUpdated && 'text-destructive')}
+                                  />
+                                </dl>
+                              </CardContent>
+                            </Card>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </div>
+                </ScrollArea>
               )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {updatableNames.length > 0 && (
+                  <Button
+                    variant="outline"
+                    disabled={isUpdating}
+                    onClick={() => void updateProviders(updatableNames, 'Провайдеры прокси обновлены')}
+                  >
+                    {updatingNames.length > 1 ? <Spinner data-icon="inline-start" /> : <IconRefresh data-icon="inline-start" />}
+                    Обновить все
+                  </Button>
+                )}
+                <Button disabled={isUpdating} onClick={openCreateDialog}>
+                  <IconPlus data-icon="inline-start" />
+                  Добавить подписку
+                </Button>
+              </div>
+            </>
+          ) : (
+            <div className="flex max-h-[88dvh] flex-col gap-4 overflow-hidden md:max-h-[55dvh]">
+              <DialogHeader className="shrink-0">
+                <DialogTitle className="flex items-center gap-2 pr-8 pb-3">
+                  <KindIcon size={22} className="text-chart-2" />
+                  Провайдеры правил
+                </DialogTitle>
+              </DialogHeader>
+
+              <InputGroup className="shrink-0">
+                <InputGroupInput value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Фильтр" />
+                <InputGroupAddon>
+                  <IconFilter />
+                </InputGroupAddon>
+                <InputGroupAddon align="inline-end" className="gap-0">
+                  {filter && (
+                    <InputGroupButton className="text-muted-foreground hover:text-destructive" onClick={() => setFilter('')}>
+                      <ClearIcon size={13} />
+                    </InputGroupButton>
+                  )}
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <InputGroupButton
+                          aria-pressed={caseSensitive}
+                          className="hover:bg-transparent! active:translate-y-0 aria-pressed:text-blue-400 aria-pressed:hover:text-blue-400"
+                          onClick={() => setCaseSensitive((previous) => !previous)}
+                        >
+                          <IconLetterCase size={16} />
+                        </InputGroupButton>
+                      }
+                    />
+                    <TooltipContent side="bottom">Учитывать регистр</TooltipContent>
+                  </Tooltip>
+                </InputGroupAddon>
+              </InputGroup>
+
+              <div className="border-border bg-input-background min-h-0 flex-1 scrollbar-thin overflow-auto rounded-xl border">
+                {loading ? (
+                  <LoadingTable />
+                ) : rows.length === 0 ? (
+                  <Empty className="min-h-90 border-none">
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <KindIcon className="size-8" />
+                      </EmptyMedia>
+                      <EmptyTitle className="text-[16px] tracking-normal">Ничего не найдено</EmptyTitle>
+                    </EmptyHeader>
+                    <EmptyContent>
+                      <Button variant="ghost" size="sm" onClick={() => void loadProviders()}>
+                        <IconRefresh data-icon="inline-start" className="size-4" />
+                        Повторить
+                      </Button>
+                    </EmptyContent>
+                  </Empty>
+                ) : (
+                  <Table className="min-w-100 text-[13px]! [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4">
+                    <TableHeader>
+                      <TableRow>
+                        {headers.map((header) => (
+                          <TableHead key={header} className={header === '#' ? 'w-10' : undefined}>
+                            {header}
+                          </TableHead>
+                        ))}
+                        <TableHead className="w-28 text-right">
+                          <ActionButton
+                            busy={updatingNames.length > 1}
+                            icon={<IconRefresh className="size-4" />}
+                            onClick={() => void updateProviders(updatableNames, 'Провайдеры правил обновлены')}
+                            disabled={isUpdating || updatableNames.length === 0}
+                          />
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredRows.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={COLUMN_COUNT} className="text-muted-foreground py-8 text-center">
+                            Нет совпадений
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        filteredRows.map((provider, index) => (
+                          <TableRow key={provider.name}>
+                            <RuleProviderCells provider={provider as RuleProvider} index={index} />
+                            {renderActions(provider)}
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </DialogContent>
       </Dialog>
 

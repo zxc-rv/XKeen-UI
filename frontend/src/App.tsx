@@ -143,9 +143,10 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     )
   }, [])
   const editorRef = useRef<CodeMirrorRef | null>(null)
-  const configActionsRef = useRef<{ switchTab: (index: number) => void; getActiveIndex: () => number }>({
+  const configActionsRef = useRef<{ switchTab: (index: number) => void; getActiveIndex: () => number; openConfig: () => void }>({
     switchTab: () => {},
     getActiveIndex: () => 0,
+    openConfig: () => {},
   })
 
   useEffect(() => {
@@ -465,6 +466,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
         }
       }
 
+      configActionsRef.current.openConfig()
       if (targetIndex !== configActionsRef.current.getActiveIndex()) configActionsRef.current.switchTab(targetIndex)
 
       setTimeout(() => {
@@ -660,6 +662,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
         return
       }
 
+      configActionsRef.current.openConfig()
       if (targetIndex !== configActionsRef.current.getActiveIndex()) configActionsRef.current.switchTab(targetIndex)
 
       setTimeout(() => {
