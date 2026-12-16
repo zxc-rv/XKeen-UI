@@ -637,12 +637,15 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
 
               <div className="flex items-center justify-between">
                 <div className="flex flex-col gap-1">
-                  <Label htmlFor="dns-toggle" className="text-sm font-medium">
-                    Включить управление DNS
-                  </Label>
+                  <span className="text-sm font-medium">Включить управление DNS</span>
                   <p className="text-muted-foreground text-xs">Передача управления DNS от KeeneticOS к Mihomo</p>
                 </div>
-                <Switch id="dns-toggle" checked={isAllActive} onCheckedChange={handleToggleEnable} disabled={isToggling || isLoading} />
+                <Switch
+                  aria-label="Включить управление DNS"
+                  checked={isAllActive}
+                  onCheckedChange={handleToggleEnable}
+                  disabled={isToggling || isLoading}
+                />
               </div>
             </div>
           </div>
