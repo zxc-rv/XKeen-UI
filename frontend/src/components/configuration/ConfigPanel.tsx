@@ -49,7 +49,7 @@ import {
   IconBlocks,
 } from '@tabler/icons-react'
 import * as jsyaml from 'js-yaml'
-import { Activity, startTransition, useCallback, useEffect, useMemo, useRef, useState, memo, Suspense } from 'react'
+import { Activity, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, memo, Suspense } from 'react'
 import { apiCall, capitalize, clashFetch, getFileLanguage } from '../../lib/api'
 import { saveConfigRevision, supportsConfigHistory } from '../../lib/config-history'
 import { LazyBoundary, lazyLoad, useLazyMount } from '../../lib/loader'
@@ -602,6 +602,7 @@ export function ConfigPanel({
     clashApiUnix,
   } = state
   const liquidGlass = useMobileNavStyle((s) => s.liquidGlass)
+  const selectorsStatusBar = useMobileNavStyle((s) => s.selectorsStatusBar)
   const configHistoryMaxSnapshots = useSettings((s) => s.configHistoryMaxSnapshots)
   const isLocalHistoryEnabled = configHistoryMaxSnapshots > 0
   const guiRouting = useSettings((s) => s.guiRouting)
@@ -778,9 +779,9 @@ export function ConfigPanel({
       cancelIdle?.()
     }
   }, [isConfigsLoading, serviceStatus, isMihomo, proxiesLoading, isMobile, mountedPanels, isEditorMounted, mountPanel])
-  useEffect(() => {
+  useLayoutEffect(() => {
     onPanelChange?.(currentPanel)
-  }, [currentPanel, onPanelChange])
+  }, [currentPanel, onPanelChange, selectorsStatusBar, isRunning])
   const [massConfirm, setMassConfirm] = useState<{
     title: string
     description: string
@@ -1394,7 +1395,7 @@ export function ConfigPanel({
         { value: 'connections', label: 'Соединения', icon: IconArrowsExchange, disabled: !isRunning },
         { value: 'dns', label: 'DNS', icon: IconWorld },
         { value: 'config', label: 'Конфиг', icon: IconFileCode },
-        { value: 'log', label: 'Статус', icon: IconTerminal2 },
+        { value: 'log', label: selectorsStatusBar ? 'Журнал' : 'Статус', icon: IconTerminal2 },
       ]
     : [
         { value: 'config', label: 'Конфиг', icon: IconFileCode },
@@ -1505,10 +1506,20 @@ export function ConfigPanel({
                   )}
                   <span className="relative z-20">
                     <NavIcon className="size-5.5" stroke={isSelected ? 2.2 : 1.8} />
-                    {isStatus && hasUpdate && (
+                    {hasUpdate && (isMihomo && selectorsStatusBar ? value === 'selectors' : isStatus) && (
                       <span className="absolute -top-0.5 -right-0.5 flex">
-                        <span className="absolute inline-flex size-full animate-ping rounded-full bg-blue-400 opacity-75" />
-                        <span className="relative inline-flex size-1.75 rounded-full bg-blue-500" />
+                        <span
+                          className={cn(
+                            'absolute inline-flex size-full animate-ping rounded-full opacity-75',
+                            isMihomo && selectorsStatusBar ? 'bg-emerald-400' : 'bg-blue-400'
+                          )}
+                        />
+                        <span
+                          className={cn(
+                            'relative inline-flex size-1.75 rounded-full',
+                            isMihomo && selectorsStatusBar ? 'bg-emerald-500' : 'bg-blue-500'
+                          )}
+                        />
                       </span>
                     )}
                   </span>
@@ -1540,6 +1551,10 @@ export function ConfigPanel({
           <div
             className={cn(
               'flex shrink-0 flex-col gap-2 px-2.5 pt-2.5 md:flex-row md:items-start md:px-4 md:pt-4',
+              isMihomo &&
+                selectorsStatusBar &&
+                (currentPanel === 'selectors' || (currentPanel === 'config' && !isRunning)) &&
+                'max-md:pt-0',
               (isLogPanel || currentPanel === 'dns' || currentPanel === 'connections') && 'max-md:hidden'
             )}
           >
