@@ -1424,7 +1424,7 @@ export function ConfigPanel({
     panelNavItems.findIndex((item) => item.value === currentPanel)
   )
   const mobilePanelNav = (
-    <div className="mobile-panel-nav absolute inset-x-5 z-20 flex justify-center select-none [-webkit-touch-callout:none] before:absolute before:-inset-2 before:content-[''] md:hidden">
+    <div className="mobile-panel-nav fixed inset-x-5 z-20 flex justify-center select-none [-webkit-touch-callout:none] before:absolute before:-inset-2 before:content-[''] md:hidden">
       <div
         className={cn(
           liquidGlass
