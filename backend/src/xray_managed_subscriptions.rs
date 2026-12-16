@@ -43,6 +43,8 @@ struct Settings {
     exclude_regex: String,
     #[serde(default, skip_serializing)]
     preview_revision: Option<String>,
+    #[serde(default, skip_serializing)]
+    tags: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -384,13 +386,14 @@ async fn add(State(state): State<AppState>, Json(mut settings): Json<Settings>) 
         return reply(Err(error));
     }
     let id = uuid::Uuid::new_v4().simple().to_string();
+    let initial_tags = settings.tags.take().unwrap_or_default();
     let saved = Saved {
         id,
         config_name: None,
         settings,
         creation_preview_id: Some(preview_id),
         creation_request_hash: Some(request_hash),
-        tags: BTreeMap::new(),
+        tags: initial_tags,
         config_hash: None,
         success_ts: None,
         next_update: 0,
@@ -416,7 +419,10 @@ async fn edit(
         let mut settings = request.settings;
         normalize_headers(&mut settings.headers)?;
         validate_settings(&settings)?;
-        if same_download_settings(&saved.settings, &settings) {
+        let requested_tags = settings.tags.take();
+        if same_download_settings(&saved.settings, &settings)
+            && requested_tags.as_ref().is_none_or(|tags| *tags == saved.tags)
+        {
             settings.preview_revision = None;
             if saved.settings.interval_seconds != settings.interval_seconds {
                 saved.next_update = next_update(settings.interval_seconds);
@@ -432,6 +438,9 @@ async fn edit(
         }
         if settings.preview_revision.is_none() {
             return Err("Сначала загрузите и проверьте предпросмотр подписки".into());
+        }
+        if let Some(tags) = requested_tags {
+            saved.tags = tags;
         }
         saved.settings = settings;
         update(Some(&state), saved, &mut 300).await.map(|record| json!(record))
@@ -805,6 +814,26 @@ fn validate_settings(settings: &Settings) -> Result<(), String> {
             .any(|tag| tag.is_empty() || tag.len() > 256)
     {
         return Err("Некорректные настройки подписки".into());
+    }
+    if let Some(tags) = &settings.tags {
+        if tags.len() > 1000
+            || tags.iter().any(|(key, value)| {
+                let trimmed = value.trim();
+                key.is_empty()
+                    || key.len() > 256
+                    || trimmed.is_empty()
+                    || trimmed.len() > 256
+                    || trimmed.chars().any(char::is_control)
+            })
+        {
+            return Err("Некорректные настройки подписки".into());
+        }
+        let mut unique = BTreeSet::new();
+        for value in tags.values() {
+            if !unique.insert(value.trim()) {
+                return Err("Тег не может повторяться у нескольких узлов".into());
+            }
+        }
     }
     Ok(())
 }
@@ -1864,6 +1893,7 @@ mod tests {
             fingerprint: "inherit".into(),
             exclude_tags: BTreeSet::new(),
             exclude_regex: String::new(),
+                tags: None,
             preview_revision: None,
         };
         assert!(validate_settings(&valid).is_ok());
@@ -1895,6 +1925,7 @@ mod tests {
             fingerprint: "inherit".into(),
             exclude_tags: BTreeSet::new(),
             exclude_regex: String::new(),
+                tags: None,
             preview_revision: Some("preview-1".into()),
         };
         let request_hash = creation_request_hash(&settings);
@@ -1980,6 +2011,7 @@ mod tests {
             fingerprint: "inherit".into(),
             exclude_tags: BTreeSet::new(),
             exclude_regex: String::new(),
+                tags: None,
             preview_revision: None,
         };
         let mut metadata_edit = original.clone();
@@ -2002,6 +2034,7 @@ mod tests {
             fingerprint: "inherit".into(),
             exclude_tags: BTreeSet::new(),
             exclude_regex: String::new(),
+                tags: None,
             preview_revision: Some("initial-preview".into()),
         };
         settings.preview_revision = None;
@@ -2021,6 +2054,7 @@ mod tests {
                 fingerprint: "inherit".into(),
                 exclude_tags: BTreeSet::new(),
                 exclude_regex: String::new(),
+                tags: None,
                 preview_revision: None,
             },
             creation_preview_id: None,
@@ -2110,6 +2144,7 @@ mod tests {
                 fingerprint: "firefox".into(),
                 exclude_tags: BTreeSet::new(),
                 exclude_regex: String::new(),
+                tags: None,
                 preview_revision: None,
             },
             creation_preview_id: None,
@@ -2170,6 +2205,7 @@ mod tests {
                 fingerprint: "inherit".into(),
                 exclude_tags: BTreeSet::new(),
                 exclude_regex: String::new(),
+                tags: None,
                 preview_revision: None,
             },
             creation_preview_id: None,
@@ -2229,6 +2265,7 @@ mod tests {
                 fingerprint: "inherit".into(),
                 exclude_tags: BTreeSet::new(),
                 exclude_regex: String::new(),
+                tags: None,
                 preview_revision: Some("initial-preview".into()),
             },
             creation_preview_id: None,

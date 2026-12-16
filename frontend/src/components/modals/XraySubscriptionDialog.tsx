@@ -118,6 +118,9 @@ export function XraySubscriptionDialog({
   const [subscriptionError, setSubscriptionError] = useState('')
   const [copied, setCopied] = useState(false)
   const [excludedTags, setExcludedTags] = useState<Set<string>>(() => new Set())
+  const [customTags, setCustomTags] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(managedRecord?.tags ?? {}).filter(([provider, installed]) => installed !== provider))
+  )
   const [excludeRegex, setExcludeRegex] = useState(
     () =>
       managedRecord?.settings.exclude_regex ??
@@ -130,7 +133,10 @@ export function XraySubscriptionDialog({
   const proxyNodes = previewNodes.filter(isSubscriptionProxy)
   const matchedTags = new Set(proxyNodes.filter((node) => parsedExcludeRegex.regex?.test(String(node.tag))).map((node) => String(node.tag)))
   const visibleNodes = proxyNodes.filter((node) => !matchedTags.has(String(node.tag)))
-  const selectedNodes = selectSubscriptionOutbounds(previewNodes, new Set([...excludedTags, ...matchedTags]))
+  const selectedNodes = selectSubscriptionOutbounds(previewNodes, new Set([...excludedTags, ...matchedTags])).map((node) => {
+    const custom = customTags[String(node.tag)]?.trim()
+    return custom ? { ...node, tag: custom } : node
+  })
   const subscriptionJson = JSON.stringify({ outbounds: selectedNodes }, null, 2)
   const visibleSelectedCount = visibleNodes.filter((node) => !excludedTags.has(String(node.tag))).length
   const showAddForm = addMode && !subscriptionPreview
@@ -302,6 +308,28 @@ export function XraySubscriptionDialog({
       .sort()
       .join('\n')
   const savedHeaders = savedSettings?.headers ?? {}
+  const normalizeCustomTags = (tags: Record<string, string>): Record<string, string> => {
+    const present = new Set(visibleNodes.map((node) => String(node.tag)))
+    return Object.fromEntries(
+      Object.entries(tags)
+        .filter(([key, value]) => present.has(key) && !excludedTags.has(key) && value.trim().length > 0)
+        .map(([key, value]) => [key, value.trim()])
+        .sort(([a], [b]) => a.localeCompare(b))
+    )
+  }
+  const currentCustomTags = normalizeCustomTags(customTags)
+  const savedCustomTags = normalizeCustomTags(
+    Object.fromEntries(Object.entries(managedRecord?.tags ?? {}).filter(([provider, installed]) => installed !== provider))
+  )
+  const customTagsChanged = JSON.stringify(currentCustomTags) !== JSON.stringify(savedCustomTags)
+  const duplicateCustomTag = (() => {
+    const seen = new Set<string>()
+    for (const value of Object.values(currentCustomTags)) {
+      if (seen.has(value)) return value
+      seen.add(value)
+    }
+    return null
+  })()
   const subscriptionChanged =
     !savedSettings ||
     metadataChanged ||
@@ -309,7 +337,8 @@ export function XraySubscriptionDialog({
     fingerprint !== savedSettings.fingerprint ||
     regexChanged ||
     normalizeHeaders(requestHeaders()) !== normalizeHeaders(savedHeaders) ||
-    exclusionsChanged
+    exclusionsChanged ||
+    customTagsChanged
 
   async function saveMetadata() {
     if (!managedRecord || subscriptionLoading || !metadataChanged || !name.trim()) return
@@ -346,6 +375,10 @@ export function XraySubscriptionDialog({
       setSubscriptionError(parsedExcludeRegex.error)
       return
     }
+    if (duplicateCustomTag) {
+      setSubscriptionError(`Кастомный тег «${duplicateCustomTag}» указан у нескольких узлов`)
+      return
+    }
     if (serverManaged && subscriptionPreview.source && !subscriptionChanged) return
     if (serverManaged && subscriptionPreview.source) {
       setSubscriptionLoading(true)
@@ -364,6 +397,7 @@ export function XraySubscriptionDialog({
             preview_revision: subscriptionPreview.source.previewRevision,
             exclude_tags: currentExcludeTags,
             exclude_regex: excludeRegex.trim(),
+            tags: currentCustomTags,
           },
           { timeoutMs: 75000 }
         )
@@ -754,6 +788,18 @@ export function XraySubscriptionDialog({
                                   {subscriptionPreview.displayNames?.get(String(node.tag)) ?? String(node.tag)}
                                 </span>
                               </label>
+                              <Input
+                                value={customTags[String(node.tag)] ?? ''}
+                                placeholder="Тег для роутинга"
+                                aria-label={`Тег для роутинга для ${node.tag}`}
+                                disabled={subscriptionLoading || excludedTags.has(String(node.tag))}
+                                className="my-0.5 h-6.5 w-32 shrink-0 px-2 text-xs sm:w-40"
+                                onChange={(event) => {
+                                  const key = String(node.tag)
+                                  const value = event.target.value
+                                  setCustomTags((previous) => ({ ...previous, [key]: value }))
+                                }}
+                              />
                               <Tooltip>
                                 <TooltipTrigger
                                   render={
