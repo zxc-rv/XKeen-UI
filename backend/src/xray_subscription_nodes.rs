@@ -207,10 +207,7 @@ pub fn reconcile(
     let skip_excluded = |tag: &str| !by_tag.get(tag).is_some_and(|node| is_service_outbound(node)) && is_excluded(tag);
     let mut planned = BTreeMap::new();
     let mut occupied = reserved.clone();
-    for provider_tag in provider_tags
-        .iter()
-        .filter(|tag| keep_tag(tag) && !skip_excluded(tag))
-    {
+    for provider_tag in provider_tags.iter().filter(|tag| keep_tag(tag) && !skip_excluded(tag)) {
         if let Some(tag) = known_tags.get(provider_tag) {
             if !occupied.insert(tag.clone()) {
                 return Err("Тег подписки конфликтует с существующим Outbound");
@@ -218,10 +215,7 @@ pub fn reconcile(
             planned.insert(provider_tag.clone(), tag.clone());
         }
     }
-    for provider_tag in provider_tags
-        .iter()
-        .filter(|tag| keep_tag(tag) && !skip_excluded(tag))
-    {
+    for provider_tag in provider_tags.iter().filter(|tag| keep_tag(tag) && !skip_excluded(tag)) {
         if planned.contains_key(provider_tag) {
             continue;
         }

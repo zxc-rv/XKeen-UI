@@ -166,7 +166,7 @@ mod tests {
     fn combine_lookup_results_preserves_root_causes_when_both_fail() {
         let err = combine_lookup_results(
             Err(Error::new(ErrorKind::TimedOut, "v4 timed out")),
-            Err(Error::new(ErrorKind::Other, "v6 nxdomain")),
+            Err(Error::other("v6 nxdomain")),
         )
         .unwrap_err();
         let msg = err.to_string();

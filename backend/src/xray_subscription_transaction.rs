@@ -115,7 +115,10 @@ mod tests {
             journal: dir.join("journal.json"),
         };
         write_atomic(&files.config, "old").await.unwrap();
-        files.prepare(true, read_optional(&files.config).await.unwrap()).await.unwrap();
+        files
+            .prepare(true, read_optional(&files.config).await.unwrap())
+            .await
+            .unwrap();
         assert!(files.prepare(false, None).await.is_err());
         write_atomic(&files.config, "new").await.unwrap();
         write_atomic(&files.metadata, "metadata").await.unwrap();
