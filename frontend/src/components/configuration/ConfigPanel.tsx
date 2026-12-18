@@ -1482,7 +1482,7 @@ export function ConfigPanel({
                     panelPointerDownRef.current = null
                   }}
                   className={cn(
-                    'relative h-auto! min-w-0 flex-col gap-0.75 rounded-full border-0! py-1.5 text-[10px] font-medium  text-black! shadow-none! transition-none select-none [-webkit-touch-callout:none] after:hidden focus:outline-none! data-active:border-transparent! data-active:bg-transparent! data-[state=active]:border-transparent! data-[state=active]:bg-transparent! dark:text-white!',
+                    'relative h-auto! min-w-0 flex-col gap-0.75 rounded-full border-0! py-1.5 text-[10px] font-medium text-black! shadow-none! transition-none select-none [-webkit-touch-callout:none] after:hidden focus:outline-none! data-active:border-transparent! data-active:bg-transparent! data-[state=active]:border-transparent! data-[state=active]:bg-transparent! dark:text-white!',
                     compactNav ? (liquidGlass ? 'flex-none px-5' : 'w-24 flex-none px-2') : 'flex-1 px-0 max-[359px]:text-[9px]',
                     navKeyboardFocus ? 'focus-visible:ring-ring focus-visible:ring-2' : 'focus:ring-0! focus-visible:ring-0!',
                     isStatus ? statusTabTone : 'data-active:text-blue-400! dark:data-active:text-blue-400!'
@@ -1523,7 +1523,7 @@ export function ConfigPanel({
                       </span>
                     )}
                   </span>
-                  <span className="relative z-20 max-w-full truncate leading-none">{label}</span>
+                  <span className="relative z-20 max-w-full truncate leading-[1.3]">{label}</span>
                 </TabsTrigger>
               )
             })}
@@ -1790,14 +1790,14 @@ export function ConfigPanel({
                   />
                 </Suspense>
                 {isMobile && shownValidation && activeConfig && isJsonOrYaml && (
-                  <div className="pointer-events-none absolute right-4 bottom-4 z-20 md:hidden">
+                  <div className="pointer-events-none absolute right-5 bottom-5 z-20 md:hidden">
                     {shownValidation.isValid ? (
                       <span
                         role="status"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-400 shadow-sm backdrop-blur-md"
+                        aria-label="Файл валиден"
+                        className="inline-flex size-9 items-center justify-center rounded-md border border-emerald-500/20 bg-emerald-500/10 text-emerald-400 shadow-sm backdrop-blur-md"
                       >
-                        <IconCheck size={14} />
-                        Валиден
+                        <IconCheck size={16} />
                       </span>
                     ) : (
                       <Popover open={validationPopoverOpen} onOpenChange={setValidationPopoverOpen}>
@@ -1806,7 +1806,7 @@ export function ConfigPanel({
                             <Button
                               variant="ghost"
                               aria-label="Ошибка валидации — подробности"
-                              className="pointer-events-auto h-8 max-w-full rounded-full border border-red-500/20 bg-red-500/10 px-3 text-xs font-medium text-red-400 shadow-sm backdrop-blur-md hover:bg-red-500/15 aria-expanded:bg-red-500/15"
+                              className="pointer-events-auto h-9 max-w-full rounded-md border border-red-500/20 bg-red-500/10 px-3 text-xs font-medium text-red-400 shadow-sm backdrop-blur-md hover:bg-red-500/15 aria-expanded:bg-red-500/15"
                             >
                               <IconX size={14} className="shrink-0" />
                               <span>Ошибка</span>
@@ -1844,7 +1844,7 @@ export function ConfigPanel({
 
           {isMobile && isLogPanel && (
             <div className="relative min-h-0 flex-1">
-              <fieldset className="border-border absolute inset-x-2.5 top-1.5 bottom-21 rounded-xl border px-4">
+              <fieldset className="border-border absolute inset-x-2.5 top-1.5 bottom-[var(--mobile-panel-content-clearance)] rounded-xl border px-4">
                 {!multiRouter && <legend className="px-1 text-sm font-medium">Журнал</legend>}
                 <div className="absolute inset-0">
                   <LogPanel embedded />
@@ -1856,7 +1856,7 @@ export function ConfigPanel({
           {mountConfig && (
             <div
               hidden={!showConfig}
-              className="flex shrink-0 items-center justify-center gap-2 px-2.5 pb-21 md:flex-wrap md:items-center md:justify-between md:gap-1.5 md:px-4 md:pb-4"
+              className="flex shrink-0 items-center justify-center gap-2 px-2.5 pb-[var(--mobile-panel-content-clearance)] md:flex-wrap md:items-center md:justify-between md:gap-1.5 md:px-4 md:pb-4"
             >
               <div className="hidden min-w-0 text-xs md:block">
                 {isConfigsLoading ? (

@@ -881,7 +881,7 @@ function ConnectionDialogTraffic({ conn }: { conn: Connection }) {
 
 const ConnectionDialogTitle = memo(function ConnectionDialogTitle({ conn }: { conn: Connection }) {
   const title = getConnectionHost(conn) || 'Соединение'
-  return <DialogTitle className="min-w-0 truncate text-base">{title}</DialogTitle>
+  return <DialogTitle className="min-w-0 truncate text-base leading-snug">{title}</DialogTitle>
 })
 
 const ConnectionDialog = memo(function ConnectionDialog({
@@ -916,9 +916,7 @@ const ConnectionDialog = memo(function ConnectionDialog({
 
   return (
     <Dialog open={open && !!connId} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent
-        className={`flex max-h-[80dvh]! max-w-lg! flex-col overflow-hidden ${tileMode ? 'max-h-[88dvh]! max-w-[calc(100vw-1.5rem)]!' : ''}`}
-      >
+      <DialogContent className={`flex max-h-[80dvh]! max-w-lg! flex-col overflow-hidden ${tileMode ? 'max-w-[calc(100vw-1.5rem)]!' : ''}`}>
         <Tabs
           value={detailsTab}
           onValueChange={(value) => {
@@ -2012,7 +2010,11 @@ const MobileConnectionsView = memo(function MobileConnectionsView({
           </ButtonGroup>
         </div>
       </div>
-      <div ref={scrollContainerRef} data-panel-scroll className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-21">
+      <div
+        ref={scrollContainerRef}
+        data-panel-scroll
+        className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-[var(--mobile-panel-content-clearance)]"
+      >
         {connections.length ? (
           <div className="flex flex-col gap-2">
             {connections.slice(0, visibleLimit).map(({ conn, closed }) => (
@@ -2250,7 +2252,7 @@ export function ConnectionsPanel({ clashApiPort, clashApiSecret, clashApiUnix, a
   return (
     <TooltipProvider delayDuration={500} skipDelayDuration={0}>
       {active && !showMobileLayout && (
-        <div className="border-border bg-input-background absolute inset-x-2.5 top-1.5 bottom-21 flex flex-col overflow-hidden rounded-xl border md:inset-4">
+        <div className="border-border bg-input-background absolute inset-x-2.5 top-1.5 bottom-[var(--mobile-panel-content-clearance)] flex flex-col overflow-hidden rounded-xl border md:inset-4">
           <ConnectionsHeader
             filter={filter}
             activeTab={activeTab}

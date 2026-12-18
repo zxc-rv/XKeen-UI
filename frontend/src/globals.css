@@ -389,6 +389,22 @@
   }
 }
 
+/*
+ * Mobile content clearance below panels. The content bottom should sit the
+ * same distance (0.625rem) from the floating tab bar as the content does from
+ * the screen sides. Accounts for the nav height (3.75rem) and its bottom
+ * offset in browser and standalone modes.
+ */
+:root {
+  --mobile-panel-content-clearance: calc(0.5rem + 3.75rem + 0.625rem);
+}
+
+@media (max-width: 767px) {
+  html.app-standalone {
+    --mobile-panel-content-clearance: calc(1.25rem + 3.75rem + 0.625rem);
+  }
+}
+
 /* ─── Log badges (shadcn Badge style) ─── */
 .log-line {
   display: block;

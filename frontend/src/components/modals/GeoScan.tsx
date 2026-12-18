@@ -169,7 +169,7 @@ export function GeoScanModal() {
               checked={allSelected}
               onCheckedChange={() => setSelectedFiles(allSelected ? [] : [...currentFiles])}
             />
-            <Label htmlFor="select-all" className="text-muted-foreground cursor-pointer text-xs tracking-wide">
+            <Label htmlFor="select-all" className="text-muted-foreground cursor-pointer text-xs leading-normal tracking-wide">
               Все файлы
             </Label>
           </div>
@@ -205,7 +205,10 @@ export function GeoScanModal() {
                   <div key={file} className={cn('rounded-md transition-colors', status?.status === 'found' && 'bg-card')}>
                     <div className="flex h-9 items-center gap-3 px-3 py-1.5">
                       <Checkbox id={`file-${file}`} checked={isChecked} onCheckedChange={() => toggleFile(file)} />
-                      <Label htmlFor={`file-${file}`} className="flex-1 cursor-pointer truncate text-xs font-normal tracking-wide">
+                      <Label
+                        htmlFor={`file-${file}`}
+                        className="flex-1 cursor-pointer truncate text-xs leading-normal font-normal tracking-wide"
+                      >
                         {file}
                       </Label>
                       {mtimes[file] != null && (
