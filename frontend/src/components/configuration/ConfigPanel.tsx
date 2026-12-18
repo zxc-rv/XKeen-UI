@@ -36,6 +36,7 @@ import {
   IconFileUpload,
   IconGlobe,
   IconHistory,
+  IconPlanet,
   IconLink,
   IconPencil,
   IconRefresh,
@@ -83,6 +84,7 @@ const GuiOutbounds = lazyLoad(() => import('./xray/GuiOutbounds'), 'GuiOutbounds
 const loadConnections = () => import('./mihomo/Connections')
 const ConnectionsPanel = lazyLoad(loadConnections, 'ConnectionsPanel')
 const SelectorsPanel = lazyLoad(() => import('./mihomo/Selectors'), 'SelectorsPanel')
+const AmneziaPremiumPanel = lazyLoad(() => import('./mihomo/AmneziaPremiumPanel'), 'AmneziaPremiumPanel')
 const GlassLens = lazyLoad(() => import('../ui/liquid-glass/glass-lens'), 'GlassLens')
 import { DnsPanel } from './mihomo/DnsPanel'
 import { getMihomoSectionHeaderLine, getMihomoSections, type MihomoSectionKey } from './mihomo/sectionNavigation'
@@ -102,7 +104,7 @@ const BackupsModalContainer = memo(function BackupsModalContainer({ onRefreshCon
 })
 
 type ClashMode = 'rule' | 'global' | 'direct'
-export type PanelTab = 'selectors' | 'connections' | 'config' | 'dns' | 'log'
+export type PanelTab = 'selectors' | 'connections' | 'config' | 'dns' | 'amnezia' | 'log'
 type ApiResult = { success: boolean; error?: string }
 
 const HOT_RELOAD_UNAVAILABLE = 'Hot reload unavailable'
@@ -130,6 +132,7 @@ interface Props {
   onOpenImport: () => void
   onOpenXraySubscriptions: () => void
   onOpenImportAmnezia: () => void
+  onAddToConfig: (content: string, type: string, position: 'start' | 'end') => void
   onOpenTemplate: () => void
   onOpenGeoScan: () => void
   onOpenGeoExplorer: () => void
@@ -579,6 +582,7 @@ export function ConfigPanel({
   onOpenImport,
   onOpenXraySubscriptions,
   onOpenImportAmnezia,
+  onAddToConfig,
   onOpenTemplate,
   onOpenGeoScan,
   onOpenGeoExplorer,
@@ -609,6 +613,7 @@ export function ConfigPanel({
   const guiLog = useSettings((s) => s.guiLog)
   const guiOutbounds = useSettings((s) => s.guiOutbounds)
   const multiRouter = useSettings((s) => s.multiRouter)
+  const amneziaPremium = useSettings((s) => s.amneziaPremium)
   const closeConnsOnApply = useSettings((s) => s.closeConnectionsOnApply)
   const hiddenConfigFiles = useSettings((s) => s.hiddenConfigFiles)
   const [configHistoryFile, setConfigHistoryFile] = useState<string | null>(null)
@@ -747,6 +752,7 @@ export function ConfigPanel({
   useEffect(() => {
     if (isConfigsLoading || serviceStatus === 'loading' || serviceStatus === 'pending' || (isMihomo && proxiesLoading)) return
     const queue: PanelTab[] = isMihomo ? ['config', 'connections', 'dns'] : []
+    if (isMihomo && amneziaPremium) queue.push('amnezia')
     if (isMobile) queue.push('log')
     const next = queue.find((panel) => !mountedPanels.has(panel))
     if (!next || (next !== 'config' && !isEditorMounted)) return
@@ -778,7 +784,7 @@ export function ConfigPanel({
       cancelAnimationFrame(frame)
       cancelIdle?.()
     }
-  }, [isConfigsLoading, serviceStatus, isMihomo, proxiesLoading, isMobile, mountedPanels, isEditorMounted, mountPanel])
+  }, [isConfigsLoading, serviceStatus, isMihomo, amneziaPremium, proxiesLoading, isMobile, mountedPanels, isEditorMounted, mountPanel])
   useLayoutEffect(() => {
     onPanelChange?.(currentPanel)
   }, [currentPanel, onPanelChange, selectorsStatusBar, isRunning])
@@ -1018,6 +1024,37 @@ export function ConfigPanel({
   useEffect(() => {
     configActionsRef.current = { switchTab, getActiveIndex: () => activeIndexRef.current, openConfig: () => changePanel('config') }
   }, [configActionsRef, switchTab, changePanel])
+
+  /** Полностью заменяет текст config.yaml (in-place обновление/удаление блоков
+   *  плагина «Amnezia Premium» по строкам-маркерам).
+   *  Сначала — стор (авторитетен всегда), затем — редактор, если он уже смонтирован:
+   *  так обновление не теряется, даже когда пользователь на другой вкладке. */
+  const replaceConfigYaml = useCallback(
+    (content: string) => {
+      const index = configsRef.current.findIndex((c) => c.file.endsWith('/config.yaml') || c.file === 'config.yaml')
+      if (index === -1) {
+        showToast('Файл config.yaml не найден', 'error')
+        return
+      }
+      dispatch({ type: 'UPDATE_CONFIG_DIRTY', index, isDirty: true, content })
+      if (index !== activeIndexRef.current) {
+        // Эффект смены активного конфига загрузит новый контент стора в редактор.
+        switchTab(index)
+        return
+      }
+      editorRef.current?.replaceAll(content)
+    },
+    [dispatch, switchTab, showToast]
+  )
+
+  /** Провайдер-файл, сохранённый из вкладки «Amnezia Premium», — точечно синхронизируем стор
+   *  (content = savedContent, isDirty = false), не трогая чужие dirty-буферы. */
+  const handleAmneziaFileSaved = useCallback(
+    (file: string, content: string) => {
+      dispatch({ type: 'UPSERT_CONFIG', file, content })
+    },
+    [dispatch]
+  )
 
   async function executeSave(targets: string[], cfg: Config, content: string, targetIndex: number) {
     const historyErrors: string[] = []
@@ -1395,6 +1432,7 @@ export function ConfigPanel({
         { value: 'connections', label: 'Соединения', icon: IconArrowsExchange, disabled: !isRunning },
         { value: 'dns', label: 'DNS', icon: IconWorld },
         { value: 'config', label: 'Конфиг', icon: IconFileCode },
+        ...(amneziaPremium ? [{ value: 'amnezia' as const, label: 'Amnezia Premium', icon: IconPlanet }] : []),
         { value: 'log', label: selectorsStatusBar ? 'Журнал' : 'Статус', icon: IconTerminal2 },
       ]
     : [
@@ -1575,6 +1613,11 @@ export function ConfigPanel({
                       <TabsTrigger value="config" className="p-0 text-sm font-semibold md:text-lg">
                         Конфигурация
                       </TabsTrigger>
+                      {amneziaPremium && (
+                        <TabsTrigger value="amnezia" className="p-0 text-sm font-semibold md:text-lg">
+                          Amnezia Premium
+                        </TabsTrigger>
+                      )}
                     </TabsList>
                   </Tabs>
                 </div>
@@ -1772,6 +1815,25 @@ export function ConfigPanel({
                   >
                     <LazyBoundary>
                       <DnsPanel active={currentPanel === 'dns'} />
+                    </LazyBoundary>
+                  </div>
+                )}
+                {amneziaPremium && mountedPanels.has('amnezia') && (
+                  <div
+                    ref={(el) => {
+                      panelScrollRefs.current.amnezia = el
+                    }}
+                    className={cn(currentPanel !== 'amnezia' && 'hidden')}
+                  >
+                    <LazyBoundary>
+                      <AmneziaPremiumPanel
+                        configs={configs}
+                        isRunning={isRunning}
+                        onReplaceConfigText={replaceConfigYaml}
+                        onAddToConfig={onAddToConfig}
+                        onConfigSaved={handleAmneziaFileSaved}
+                        showToast={showToast}
+                      />
                     </LazyBoundary>
                   </div>
                 )}
@@ -2040,7 +2102,8 @@ export function ConfigPanel({
           )}
           {mobilePanelNav}
         </div>
-        {!isMobile && <LogPanel />}
+        {/* На вкладке Amnezia Premium журнал скрыт: форма занимает освободившееся место (по просьбе пользователя). */}
+        {!isMobile && currentPanel !== 'amnezia' && <LogPanel />}
         {providersModalKind && mountProvidersModal && (
           <ProvidersModal
             open={isProvidersModalOpen}

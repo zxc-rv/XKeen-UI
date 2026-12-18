@@ -51,6 +51,7 @@ const initialSettings: AppSettings = {
   timezone: 0,
   authEnabled: false,
   multiRouter: false,
+  amneziaPremium: false,
   hiddenConfigFiles: [],
   configHistoryMaxSnapshots: 0,
   emojiFont: getStoredEmojiFont(),
@@ -127,6 +128,24 @@ const useStore = create<StoreState>((set) => ({
           const configs = [...state.configs]
           configs[action.index] = { ...prevConfig, content: action.content, savedContent: action.content, isDirty: false }
           return { configs }
+        }
+        case 'UPSERT_CONFIG': {
+          const index = state.configs.findIndex((c) => c.file === action.file)
+          if (index < 0) {
+            return {
+              configs: [...state.configs, { file: action.file, content: action.content, savedContent: action.content, isDirty: false }],
+            }
+          }
+          const prevConfig = state.configs[index]
+          if (prevConfig.content === action.content && prevConfig.savedContent === action.content && !prevConfig.isDirty) return {}
+          const configs = [...state.configs]
+          configs[index] = { ...prevConfig, content: action.content, savedContent: action.content, isDirty: false }
+          return { configs }
+        }
+        case 'REMOVE_CONFIG': {
+          const index = state.configs.findIndex((c) => c.file === action.file)
+          if (index < 0) return {}
+          return { configs: state.configs.filter((c) => c.file !== action.file) }
         }
         case 'SET_SETTINGS':
           return { settings: { ...state.settings, ...action.settings } }
