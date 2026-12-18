@@ -1844,13 +1844,21 @@ export function ConfigPanel({
 
           {isMobile && mountedPanels.has('log') && (
             <Activity mode={isLogPanel ? 'visible' : 'hidden'}>
-              <div className="relative min-h-0 flex-1">
-                <fieldset className="border-border absolute inset-x-2.5 top-1.5 bottom-21 rounded-xl border px-4">
-                  {!multiRouter && <legend className="px-1 text-sm font-medium">Журнал</legend>}
-                  <div className="absolute inset-0">
+              <div className="mobile-log-shell flex min-h-0 flex-1 flex-col px-2.5 pt-3.5 pb-21">
+                <div
+                  role="region"
+                  aria-label="Журнал"
+                  className="border-border relative flex min-h-0 flex-1 flex-col rounded-xl border"
+                >
+                  {!multiRouter && (
+                    <span className="bg-card text-foreground pointer-events-none absolute -top-2.5 left-3.5 z-20 px-1 text-sm leading-5 font-medium select-none">
+                      Журнал
+                    </span>
+                  )}
+                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
                     <LogPanel embedded />
                   </div>
-                </fieldset>
+                </div>
               </div>
             </Activity>
           )}

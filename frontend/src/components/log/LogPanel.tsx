@@ -313,7 +313,7 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
 
   return (
     <TooltipProvider delayDuration={500}>
-      <div className={cn('relative w-full', embedded ? 'h-full' : 'h-70 pb-3 md:shrink-0')}>
+      <div className={cn('relative w-full', embedded ? 'min-h-0 flex-1' : 'h-70 pb-3 md:shrink-0')}>
         <div
           ref={backdropRef}
           className="fixed inset-0 z-40 bg-black/50 opacity-0"
@@ -456,7 +456,7 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
             >
               <div className="bg-input-background absolute inset-x-2.5 top-2.5 bottom-2 overflow-hidden rounded-md border md:inset-4">
                 {isEmpty && (
-                  <Empty className="h-full gap-0">
+                  <Empty className="pointer-events-none absolute inset-0 gap-0">
                     <EmptyMedia variant="icon" className="size-8.5">
                       <IconFile className="text-muted-foreground size-5" />
                     </EmptyMedia>
@@ -467,7 +467,7 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
                   ref={logRef}
                   tabIndex={0}
                   className={cn(
-                    'text-foreground scrollbar-width:thin h-full overflow-y-auto px-3 py-1.5 font-mono text-[13px] leading-[1.6] wrap-anywhere contain-content',
+                    'text-foreground scrollbar-width:thin h-full overflow-y-auto px-3 py-1.5 font-mono text-[13px] leading-[1.6] wrap-anywhere contain-content [overflow-anchor:none]',
                     isAnimating && 'pointer-events-none'
                   )}
                   onScroll={handleScroll}

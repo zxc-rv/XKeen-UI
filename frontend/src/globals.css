@@ -387,6 +387,10 @@
   html.app-standalone .mobile-panel-nav {
     bottom: 1.25rem;
   }
+
+  html.app-standalone .mobile-log-shell {
+    padding-bottom: 6rem;
+  }
 }
 
 /* ─── Log badges (shadcn Badge style) ─── */
