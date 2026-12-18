@@ -1,3 +1,4 @@
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { GraveIcon } from '@/components/ui/ping-failed-icon'
 import { useLayoutEffect } from 'react'
 import { ProviderEditor } from '@/components/configuration/editor/ProviderEditor'
@@ -15,6 +16,7 @@ import {
 import {
   parseXraySubscriptionResponse,
   applyXraySubscriptionFingerprint,
+  applySubscriptionTags,
   isSubscriptionProxy,
   parseSubscriptionFilter,
   selectSubscriptionOutbounds,
@@ -28,10 +30,10 @@ import {
 } from '@/lib/xray-subscription-config'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Checkbox } from '@/components/ui/checkbox'
-import { IconBolt, IconX, IconCopy, IconCheck, IconDeviceFloppy, IconLink, IconPlus } from '@tabler/icons-react'
+import { IconBolt, IconX, IconCopy, IconCheck, IconDeviceFloppy, IconInfoCircle, IconLink, IconPlus } from '@tabler/icons-react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
@@ -45,6 +47,39 @@ import { useEffect, useRef, useState } from 'react'
 const CLIENT_FINGERPRINTS = ['chrome', 'firefox', 'safari', 'iOS', 'android', 'edge', '360', 'qq', 'random']
 
 type Outbound = Record<string, any>
+
+function SubscriptionSettingLabel({ htmlFor, tooltip, children }: { htmlFor: string; tooltip: string; children: string }) {
+  const [open, setOpen] = useState(false)
+
+  return (
+    <div className="flex items-center gap-1">
+      <FieldLabel htmlFor={htmlFor} className="text-xs">
+        {children}
+      </FieldLabel>
+      <TooltipProvider delayDuration={300}>
+        <Tooltip open={open} onOpenChange={setOpen}>
+          <TooltipTrigger
+            render={<span className="text-muted-foreground inline-flex cursor-help" />}
+            aria-label={`Подробнее: ${children}`}
+            onClick={() => setOpen((prev) => !prev)}
+          >
+            <IconInfoCircle size={14} />
+          </TooltipTrigger>
+          <TooltipContent
+            side="right"
+            sideOffset={8}
+            className="max-w-xs whitespace-pre-line"
+            onClick={() => {
+              if (typeof window !== 'undefined' && window.innerWidth < 768) setOpen(false)
+            }}
+          >
+            {tooltip}
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    </div>
+  )
+}
 
 export function SubscriptionJson({ code, compact = false }: { code: string; compact?: boolean }) {
   return (
@@ -118,6 +153,11 @@ export function XraySubscriptionDialog({
   const [subscriptionError, setSubscriptionError] = useState('')
   const [copied, setCopied] = useState(false)
   const [excludedTags, setExcludedTags] = useState<Set<string>>(() => new Set())
+  const [tagPrefix, setTagPrefix] = useState(managedRecord?.settings.tag_prefix ?? '')
+  const [tagSuffix, setTagSuffix] = useState(managedRecord?.settings.tag_suffix ?? '')
+  const [customTags, setCustomTags] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(managedRecord?.tags ?? {}).filter(([provider, installed]) => installed !== provider))
+  )
   const [excludeRegex, setExcludeRegex] = useState(
     () =>
       managedRecord?.settings.exclude_regex ??
@@ -130,7 +170,12 @@ export function XraySubscriptionDialog({
   const proxyNodes = previewNodes.filter(isSubscriptionProxy)
   const matchedTags = new Set(proxyNodes.filter((node) => parsedExcludeRegex.regex?.test(String(node.tag))).map((node) => String(node.tag)))
   const visibleNodes = proxyNodes.filter((node) => !matchedTags.has(String(node.tag)))
-  const selectedNodes = selectSubscriptionOutbounds(previewNodes, new Set([...excludedTags, ...matchedTags]))
+  const selectedNodes = applySubscriptionTags(
+    selectSubscriptionOutbounds(previewNodes, new Set([...excludedTags, ...matchedTags])),
+    customTags,
+    tagPrefix,
+    tagSuffix
+  )
   const subscriptionJson = JSON.stringify({ outbounds: selectedNodes }, null, 2)
   const visibleSelectedCount = visibleNodes.filter((node) => !excludedTags.has(String(node.tag))).length
   const showAddForm = addMode && !subscriptionPreview
@@ -302,6 +347,28 @@ export function XraySubscriptionDialog({
       .sort()
       .join('\n')
   const savedHeaders = savedSettings?.headers ?? {}
+  const normalizeCustomTags = (tags: Record<string, string>): Record<string, string> => {
+    const present = new Set(visibleNodes.map((node) => String(node.tag)))
+    return Object.fromEntries(
+      Object.entries(tags)
+        .filter(([key, value]) => present.has(key) && !excludedTags.has(key) && value.trim().length > 0)
+        .map(([key, value]) => [key, value.trim()])
+        .sort(([a], [b]) => a.localeCompare(b))
+    )
+  }
+  const currentCustomTags = normalizeCustomTags(customTags)
+  const savedCustomTags = normalizeCustomTags(
+    Object.fromEntries(Object.entries(managedRecord?.tags ?? {}).filter(([provider, installed]) => installed !== provider))
+  )
+  const customTagsChanged = JSON.stringify(currentCustomTags) !== JSON.stringify(savedCustomTags)
+  const duplicateCustomTag = (() => {
+    const seen = new Set<string>()
+    for (const value of Object.values(currentCustomTags)) {
+      if (seen.has(value)) return value
+      seen.add(value)
+    }
+    return null
+  })()
   const subscriptionChanged =
     !savedSettings ||
     metadataChanged ||
@@ -309,7 +376,10 @@ export function XraySubscriptionDialog({
     fingerprint !== savedSettings.fingerprint ||
     regexChanged ||
     normalizeHeaders(requestHeaders()) !== normalizeHeaders(savedHeaders) ||
-    exclusionsChanged
+    exclusionsChanged ||
+    tagPrefix !== (savedSettings.tag_prefix ?? '') ||
+    tagSuffix !== (savedSettings.tag_suffix ?? '') ||
+    customTagsChanged
 
   async function saveMetadata() {
     if (!managedRecord || subscriptionLoading || !metadataChanged || !name.trim()) return
@@ -346,6 +416,10 @@ export function XraySubscriptionDialog({
       setSubscriptionError(parsedExcludeRegex.error)
       return
     }
+    if (duplicateCustomTag) {
+      setSubscriptionError(`Кастомный тег «${duplicateCustomTag}» указан у нескольких узлов`)
+      return
+    }
     if (serverManaged && subscriptionPreview.source && !subscriptionChanged) return
     if (serverManaged && subscriptionPreview.source) {
       setSubscriptionLoading(true)
@@ -364,6 +438,9 @@ export function XraySubscriptionDialog({
             preview_revision: subscriptionPreview.source.previewRevision,
             exclude_tags: currentExcludeTags,
             exclude_regex: excludeRegex.trim(),
+            tag_prefix: tagPrefix,
+            tag_suffix: tagSuffix,
+            tags: currentCustomTags,
           },
           { timeoutMs: 75000 }
         )
@@ -526,9 +603,15 @@ export function XraySubscriptionDialog({
                   <fieldset className="border-border rounded-lg border px-4 pt-1.5 pb-4">
                     <legend className="px-1 text-sm font-medium">Фильтр</legend>
                     <div className="grid gap-1.5 pt-1">
-                      <Label className="text-xs">Фильтр подключений</Label>
+                      <SubscriptionSettingLabel
+                        htmlFor="xray-subscription-exclude-regex-add"
+                        tooltip="Подключения, чей outboundTag совпадает с регулярным выражением, будут исключены из итогового списка"
+                      >
+                        Фильтр подключений
+                      </SubscriptionSettingLabel>
                       <InputGroup className="h-8">
                         <InputGroupInput
+                          id="xray-subscription-exclude-regex-add"
                           value={excludeRegex}
                           disabled={subscriptionLoading}
                           onChange={(event) => changeExcludeRegex(event.target.value)}
@@ -541,10 +624,7 @@ export function XraySubscriptionDialog({
                           REGEX
                         </InputGroupAddon>
                       </InputGroup>
-                      <p className={cn('text-xs', parsedExcludeRegex.error ? 'text-destructive' : 'text-muted-foreground')}>
-                        {parsedExcludeRegex.error ||
-                          'Подключения, чей outboundTag совпадает с регулярным выражением, будут исключены из итогового списка'}
-                      </p>
+                      {parsedExcludeRegex.error && <p className="text-destructive text-xs">{parsedExcludeRegex.error}</p>}
                     </div>
                   </fieldset>
 
@@ -633,14 +713,14 @@ export function XraySubscriptionDialog({
                             items={[
                               { value: 'inherit', label: 'Наследовать от провайдера' },
                               ...CLIENT_FINGERPRINTS.map((value) => ({ value, label: value })),
-                            ]}
+                              ]}
                             value={fingerprint}
                             onValueChange={setFingerprint}
                           >
-                            <SelectTrigger size="sm" className="h-8 w-full text-xs" aria-label="Fingerprint">
+                            <SelectTrigger popper size="sm" className="h-8 w-full text-xs" aria-label="Fingerprint">
                               <SelectValue />
                             </SelectTrigger>
-                            <SelectContent>
+                            <SelectContent position="popper">
                               <SelectGroup>
                                 <SelectItem value="inherit">
                                   <span className="text-xs">Наследовать от провайдера</span>
@@ -656,9 +736,15 @@ export function XraySubscriptionDialog({
                         </div>
                       )}
                       <div className="mt-2 grid gap-1.5">
-                        <Label className="text-xs">Фильтр подключений</Label>
+                        <SubscriptionSettingLabel
+                          htmlFor="xray-subscription-exclude-regex"
+                          tooltip="Подключения, чей outboundTag совпадает с регулярным выражением, будут исключены из итогового списка"
+                        >
+                          Фильтр подключений
+                        </SubscriptionSettingLabel>
                         <InputGroup className="h-8">
                           <InputGroupInput
+                            id="xray-subscription-exclude-regex"
                             value={excludeRegex}
                             disabled={subscriptionLoading}
                             onChange={(event) => changeExcludeRegex(event.target.value)}
@@ -671,11 +757,46 @@ export function XraySubscriptionDialog({
                             REGEX
                           </InputGroupAddon>
                         </InputGroup>
-                        <p className={cn('text-xs', parsedExcludeRegex.error ? 'text-destructive' : 'text-muted-foreground')}>
-                          {parsedExcludeRegex.error ||
-                            'Подключения, чей outboundTag совпадает с регулярным выражением, будут исключены из итогового списка'}
-                        </p>
+                        {parsedExcludeRegex.error && <p className="text-destructive text-xs">{parsedExcludeRegex.error}</p>}
                       </div>
+                      {serverManaged && subscriptionPreview && (
+                        <FieldGroup className="mt-2 grid gap-3 sm:grid-cols-2">
+                          <Field className="gap-1.5">
+                            <SubscriptionSettingLabel
+                              htmlFor="subscription-prefix"
+                              tooltip="Добавляется в начало outboundTag каждого подключения подписки. Например: Германия -> prefix-Германия"
+                            >
+                              Префикс тега подключений
+                            </SubscriptionSettingLabel>
+                            <Input
+                              id="subscription-prefix"
+                              className="h-8 text-xs"
+                              placeholder="Опционально"
+                              maxLength={256}
+                              value={tagPrefix}
+                              onChange={(event) => setTagPrefix(event.target.value)}
+                              disabled={subscriptionLoading}
+                            />
+                          </Field>
+                          <Field className="gap-1.5">
+                            <SubscriptionSettingLabel
+                              htmlFor="subscription-suffix"
+                              tooltip="Добавляется в конец outboundTag каждого подключения подписки. Например: Германия -> Германия-suffix"
+                            >
+                              Суффикс тега подключений
+                            </SubscriptionSettingLabel>
+                            <Input
+                              id="subscription-suffix"
+                              className="h-8 text-xs"
+                              placeholder="Опционально"
+                              maxLength={256}
+                              value={tagSuffix}
+                              onChange={(event) => setTagSuffix(event.target.value)}
+                              disabled={subscriptionLoading}
+                            />
+                          </Field>
+                        </FieldGroup>
+                      )}
                     </fieldset>
                     {subscriptionError && (
                       <p role="alert" className="text-destructive text-sm">
@@ -754,6 +875,18 @@ export function XraySubscriptionDialog({
                                   {subscriptionPreview.displayNames?.get(String(node.tag)) ?? String(node.tag)}
                                 </span>
                               </label>
+                              <Input
+                                value={customTags[String(node.tag)] ?? ''}
+                                placeholder="Тег (опционально)"
+                                aria-label={`Тег для ${node.tag}`}
+                                disabled={subscriptionLoading || excludedTags.has(String(node.tag))}
+                                className="my-0.5 h-6.5 w-32 shrink-0 px-2 text-xs sm:w-40"
+                                onChange={(event) => {
+                                  const key = String(node.tag)
+                                  const value = event.target.value
+                                  setCustomTags((previous) => ({ ...previous, [key]: value }))
+                                }}
+                              />
                               <Tooltip>
                                 <TooltipTrigger
                                   render={

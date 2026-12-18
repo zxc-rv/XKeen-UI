@@ -855,6 +855,8 @@ function AuthSettingsField({
 export function SettingsModal() {
   const liquidGlass = useMobileNavStyle((s) => s.liquidGlass)
   const setLiquidGlass = useMobileNavStyle((s) => s.setLiquidGlass)
+  const selectorsStatusBar = useMobileNavStyle((s) => s.selectorsStatusBar)
+  const setSelectorsStatusBar = useMobileNavStyle((s) => s.setSelectorsStatusBar)
   const { state, dispatch, showToast } = useAppContext({ includeSettings: true })
   const { modals } = useModalContext()
   const { settings } = state
@@ -1064,6 +1066,7 @@ export function SettingsModal() {
     { value: 'default', label: 'По-умолчанию' },
     { value: 'name', label: 'По названию' },
     { value: 'ping', label: 'По пингу' },
+    { value: 'smart', label: 'По smart-весам' },
   ]
 
   return (
@@ -1089,8 +1092,8 @@ export function SettingsModal() {
             </TabsList>
           </div>
 
-          <ScrollArea className="min-h-0 flex-1">
-            <div className="pr-2 pl-1">
+          <ScrollArea className="-mx-5 min-h-0 flex-1">
+            <div className="px-5">
               <TabsContent value="general">
                 <FieldGroup className="gap-0!">
                   <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Оформление</p>
@@ -1386,6 +1389,19 @@ export function SettingsModal() {
                         </SelectGroup>
                       </SelectContent>
                     </Select>
+                  </Field>
+                  <Separator className="my-0" />
+                  <Field orientation="horizontal" className="px-0 py-3">
+                    <FieldContent>
+                      <FieldLabel htmlFor="selectors-status-bar">Статус-бар</FieldLabel>
+                      <FieldDescription className="text-[13px]">Отображать статус-бар в разделе Селекторы на мобильных устройствах</FieldDescription>
+                    </FieldContent>
+                    <Switch
+                      id="selectors-status-bar"
+                      checked={selectorsStatusBar}
+                      onCheckedChange={setSelectorsStatusBar}
+                      aria-label="Статус-бар"
+                    />
                   </Field>
                 </FieldGroup>
                 <Separator className="my-2" />

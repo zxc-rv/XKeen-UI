@@ -1,4 +1,3 @@
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
@@ -9,7 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
-import { IconAlertTriangle, IconArrowRight, IconChevronDown, IconChevronUp, IconFileUpload, IconRoute, IconX } from '@tabler/icons-react'
+import { IconArrowRight, IconChevronDown, IconChevronUp, IconFileUpload, IconRoute, IconX } from '@tabler/icons-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiCall, buildClashHeaders, capitalize, clashFetch } from '../../lib/api'
 import { useAppContext, useModalContext } from '../../lib/store'
@@ -61,7 +60,6 @@ interface RouteTestRunResponse {
   error?: string
   core?: Core
   results?: RouteTestResult[]
-  warnings?: string[]
 }
 
 interface ProxyLite {
@@ -219,7 +217,6 @@ export function RouteTesterModal() {
 
   const [running, setRunning] = useState(false)
   const [results, setResults] = useState<RouteTestResult[] | null>(null)
-  const [warnings, setWarnings] = useState<string[]>([])
   const [chains, setChains] = useState<Record<string, string[]>>({})
   const [filter, setFilter] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -308,7 +305,6 @@ export function RouteTesterModal() {
     const runId = ++runIdRef.current
     setRunning(true)
     setResults(null)
-    setWarnings([])
     setChains({})
     setFilter(null)
     setExpanded(new Set())
@@ -344,7 +340,6 @@ export function RouteTesterModal() {
         return
       }
       setResults(data.results ?? [])
-      setWarnings(data.warnings ?? [])
     } catch (e) {
       if ((e as Error).name === 'AbortError') return
       if (runIdRef.current !== runId) return
@@ -453,169 +448,155 @@ export function RouteTesterModal() {
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex shrink-0 flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <Textarea
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                  e.preventDefault()
-                  if (canRun) run()
-                }
-              }}
-              placeholder={'По одному адресу на строку, например:\nyoutube.com\n1.1.1.1\nwww.google.com'}
-              aria-label="Список целей для проверки маршрута"
-              className="max-h-72 min-h-24 resize-y text-[13px]!"
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className={cn('text-muted-foreground text-xs', overLimit && 'text-destructive')}>
-                {targets.length} {pluralizeTargets(targets.length)}
-                {overLimit && ' — не более 500 целей за раз'}
-              </span>
-              <div>
-                <input ref={fileInputRef} type="file" accept=".txt,.list,.csv,text/plain" className="hidden" onChange={handleFilePick} />
-                <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
-                  <IconFileUpload data-icon="inline-start" /> Загрузить .txt
-                </Button>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-end gap-3">
+        <div className="flex min-h-0 flex-1 scrollbar-thin flex-col gap-4 overflow-y-auto">
+          <div className="flex shrink-0 flex-col gap-3">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="route-test-port" className="text-muted-foreground text-xs tracking-wide">
-                Порт
-              </Label>
-              <InputGroup className={cn('h-9 w-24', !portValid && 'border-destructive')}>
-                <InputGroupInput
-                  id="route-test-port"
-                  type="number"
-                  min={1}
-                  max={65535}
-                  inputMode="numeric"
-                  className="[appearance:textfield] text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                  value={port}
-                  onChange={(e) => setPort(e.target.value)}
-                />
-                <InputGroupAddon align="inline-end" className="flex flex-col gap-0">
-                  <InputGroupButton
-                    aria-label="Увеличить порт"
-                    className="text-muted-foreground hover:text-foreground h-[calc(50%-0.5px)]! min-h-0! px-1 text-[9px]"
-                    onClick={() => bumpPort(1)}
-                  >
-                    <IconChevronUp />
-                  </InputGroupButton>
-                  <InputGroupButton
-                    aria-label="Уменьшить порт"
-                    className="text-muted-foreground hover:text-foreground h-[calc(50%-0.5px)]! min-h-0! px-1 text-[9px]"
-                    onClick={() => bumpPort(-1)}
-                  >
-                    <IconChevronDown />
-                  </InputGroupButton>
-                </InputGroupAddon>
-              </InputGroup>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-muted-foreground text-xs tracking-wide">Сеть</span>
-              <ButtonGroup>
-                <Button type="button" variant={network === 'tcp' ? 'default' : 'outline'} onClick={() => setNetwork('tcp')}>
-                  TCP
-                </Button>
-                <Button type="button" variant={network === 'udp' ? 'default' : 'outline'} onClick={() => setNetwork('udp')}>
-                  UDP
-                </Button>
-              </ButtonGroup>
-            </div>
-            <div className="flex min-w-40 flex-1 flex-col gap-1.5">
-              <Label htmlFor="route-test-source-ip" className="text-muted-foreground text-xs tracking-wide">
-                IP источника (необязательно)
-              </Label>
-              <Input
-                id="route-test-source-ip"
-                value={sourceIp}
-                onChange={(e) => setSourceIp(e.target.value)}
-                placeholder="192.168.1.2"
-                className={cn(!sourceIpValid && 'border-destructive')}
+              <Textarea
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault()
+                    if (canRun) run()
+                  }
+                }}
+                placeholder={'По одному адресу на строку, например:\nyoutube.com\n1.1.1.1\nwww.google.com'}
+                aria-label="Список целей для проверки маршрута"
+                className="max-h-72 min-h-24 resize-y text-[13px]!"
               />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className={cn('text-muted-foreground text-xs', overLimit && 'text-destructive')}>
+                  {targets.length} {pluralizeTargets(targets.length)}
+                  {overLimit && ' — не более 500 целей за раз'}
+                </span>
+                <div>
+                  <input ref={fileInputRef} type="file" accept=".txt,.list,.csv,text/plain" className="hidden" onChange={handleFilePick} />
+                  <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+                    <IconFileUpload data-icon="inline-start" /> Загрузить .txt
+                  </Button>
+                </div>
+              </div>
             </div>
-            {core === 'xray' && (
+
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="route-test-port" className="text-muted-foreground text-xs tracking-wide">
+                  Порт
+                </Label>
+                <InputGroup className={cn('h-9 w-24', !portValid && 'border-destructive')}>
+                  <InputGroupInput
+                    id="route-test-port"
+                    type="number"
+                    min={1}
+                    max={65535}
+                    inputMode="numeric"
+                    className="[appearance:textfield] text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                    value={port}
+                    onChange={(e) => setPort(e.target.value)}
+                  />
+                  <InputGroupAddon align="inline-end" className="flex flex-col gap-0">
+                    <InputGroupButton
+                      aria-label="Увеличить порт"
+                      className="text-muted-foreground hover:text-foreground h-[calc(50%-0.5px)]! min-h-0! px-1 text-[9px]"
+                      onClick={() => bumpPort(1)}
+                    >
+                      <IconChevronUp />
+                    </InputGroupButton>
+                    <InputGroupButton
+                      aria-label="Уменьшить порт"
+                      className="text-muted-foreground hover:text-foreground h-[calc(50%-0.5px)]! min-h-0! px-1 text-[9px]"
+                      onClick={() => bumpPort(-1)}
+                    >
+                      <IconChevronDown />
+                    </InputGroupButton>
+                  </InputGroupAddon>
+                </InputGroup>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-muted-foreground text-xs tracking-wide">Сеть</span>
+                <ButtonGroup>
+                  <Button type="button" variant={network === 'tcp' ? 'default' : 'outline'} onClick={() => setNetwork('tcp')}>
+                    TCP
+                  </Button>
+                  <Button type="button" variant={network === 'udp' ? 'default' : 'outline'} onClick={() => setNetwork('udp')}>
+                    UDP
+                  </Button>
+                </ButtonGroup>
+              </div>
               <div className="flex min-w-40 flex-1 flex-col gap-1.5">
-                <Label className="text-muted-foreground text-xs tracking-wide">Inbound</Label>
-                <Select
-                  value={inboundTag}
-                  items={{ [NO_INBOUND]: 'Не задан', ...Object.fromEntries(inboundTags.map((tag) => [tag, tag])) }}
-                  onValueChange={setInboundTag}
-                >
-                  <SelectTrigger className="w-full text-sm">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value={NO_INBOUND}>Не задан</SelectItem>
-                      {inboundTags.map((tag) => (
-                        <SelectItem key={tag} value={tag}>
-                          {tag}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
+                <Label htmlFor="route-test-source-ip" className="text-muted-foreground text-xs tracking-wide">
+                  IP источника (необязательно)
+                </Label>
+                <Input
+                  id="route-test-source-ip"
+                  value={sourceIp}
+                  onChange={(e) => setSourceIp(e.target.value)}
+                  placeholder="192.168.1.2"
+                  className={cn(!sourceIpValid && 'border-destructive')}
+                />
               </div>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button onClick={run} disabled={!canRun} className="h-9 flex-1">
-              {running ? (
-                <>
-                  <Spinner className="mr-1.5 size-4" /> Проверка...
-                </>
-              ) : (
-                'Проверить'
-              )}
-            </Button>
-            {running && (
-              <Button type="button" variant="outline" size="icon" onClick={cancelRun} className="h-9 w-9 shrink-0">
-                <IconX className="size-4" />
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {(warnings.length > 0 || results) && (
-          <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
-            {warnings.length > 0 && (
-              <Alert variant="destructive" className="shrink-0 px-3 py-2.5">
-                <IconAlertTriangle className="size-4" />
-                <AlertTitle className="text-xs">Предупреждения</AlertTitle>
-                <AlertDescription className="text-xs">
-                  <ul className="list-disc space-y-0.5 pl-4">
-                    {warnings.map((warning, index) => (
-                      <li key={index}>{warning}</li>
-                    ))}
-                  </ul>
-                </AlertDescription>
-              </Alert>
-            )}
-
-            {results && results.length > 0 && (
-              <div className="flex shrink-0 flex-wrap gap-1.5">
-                {chipEntries.map((entry) => (
-                  <Badge
-                    key={entry.key}
-                    variant={filter === entry.key ? 'default' : 'outline'}
-                    className="cursor-pointer rounded-full"
-                    onClick={() => setFilter((prev) => (prev === entry.key ? null : entry.key))}
+              {core === 'xray' && (
+                <div className="flex min-w-40 flex-1 flex-col gap-1.5">
+                  <Label className="text-muted-foreground text-xs tracking-wide">Inbound</Label>
+                  <Select
+                    value={inboundTag}
+                    items={{ [NO_INBOUND]: 'Не задан', ...Object.fromEntries(inboundTags.map((tag) => [tag, tag])) }}
+                    onValueChange={setInboundTag}
                   >
-                    {entry.label} <span className="tabular-nums opacity-75">{entry.count}</span>
-                  </Badge>
-                ))}
-              </div>
-            )}
+                    <SelectTrigger className="w-full text-sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectItem value={NO_INBOUND}>Не задан</SelectItem>
+                        {inboundTags.map((tag) => (
+                          <SelectItem key={tag} value={tag}>
+                            {tag}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </div>
 
-            {results && (
-              <div className="border-border bg-input-background min-h-0 flex-1 scrollbar-thin space-y-2 overflow-y-auto rounded-xl border p-2">
+            <div className="flex items-center gap-2">
+              <Button onClick={run} disabled={!canRun} className="h-9 flex-1">
+                {running ? (
+                  <>
+                    <Spinner className="mr-1.5 size-4" /> Проверка...
+                  </>
+                ) : (
+                  'Проверить'
+                )}
+              </Button>
+              {running && (
+                <Button type="button" variant="outline" size="icon" onClick={cancelRun} className="h-9 w-9 shrink-0">
+                  <IconX className="size-4" />
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {results && (
+            <div className="flex shrink-0 flex-col gap-2.5 md:min-h-0 md:flex-1 md:overflow-hidden">
+              {results.length > 0 && (
+                <div className="flex shrink-0 flex-wrap gap-1.5">
+                  {chipEntries.map((entry) => (
+                    <Badge
+                      key={entry.key}
+                      variant={filter === entry.key ? 'default' : 'outline'}
+                      className="cursor-pointer rounded-full"
+                      onClick={() => setFilter((prev) => (prev === entry.key ? null : entry.key))}
+                    >
+                      {entry.label} <span className="tabular-nums opacity-75">{entry.count}</span>
+                    </Badge>
+                  ))}
+                </div>
+              )}
+
+              <div className="border-border bg-input-background max-h-96 min-h-40 scrollbar-thin space-y-2 overflow-y-auto rounded-xl border p-2 md:max-h-none md:min-h-0 md:flex-1">
                 {results.length === 0 ? (
                   <div className="text-muted-foreground flex h-20 items-center justify-center text-xs">Нет результатов</div>
                 ) : (
@@ -630,13 +611,9 @@ export function RouteTesterModal() {
                   ))
                 )}
               </div>
-            )}
-          </div>
-        )}
-
-        <p className="text-muted-foreground shrink-0 pt-1 text-center text-xs">
-          В зависимости от конфигурации DNS/sniffer могут быть неточности
-        </p>
+            </div>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   )

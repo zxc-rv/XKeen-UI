@@ -40,7 +40,7 @@ const initialSettings: AppSettings = {
   mihomoRepo: DEFAULT_MIHOMO_REPO,
   pingTestUrl: DEFAULT_PING_TEST_URL,
   pingTestTimeout: DEFAULT_PING_TEST_TIMEOUT,
-  showSourceName: false,
+  showSourceName: true,
   closeConnectionsOnApply: false,
   mobileLayout: true,
   pingMode: 'double_keep_alive',

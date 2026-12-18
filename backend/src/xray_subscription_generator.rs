@@ -178,7 +178,7 @@ fn parse_inner(body: &str) -> Result<Vec<serde_json::Value>, &'static str> {
                         while merged_tags.contains(&candidate)
                             || (candidate != tag && local_tags.contains(candidate.as_str()))
                         {
-                            candidate = format!("{base}-{suffix}");
+                            candidate = format!("{base} {suffix}");
                             suffix += 1;
                         }
                         merged_tags.insert(candidate.clone());
@@ -495,7 +495,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_vless_identity_when_migrating_legacy_json() {
+    fn keeps_vless_tag_and_fields_when_migrating_legacy_json() {
         let legacy = json!({
             "tag":"legacy",
             "protocol":"vless",
@@ -507,10 +507,10 @@ mod tests {
             .unwrap()
             .remove(0);
 
-        assert_eq!(
-            crate::xray_subscription_nodes::stable_identity(&legacy),
-            crate::xray_subscription_nodes::stable_identity(&migrated)
-        );
+        assert_eq!(migrated["tag"], "legacy");
+        assert_eq!(migrated["settings"]["address"], "edge.example");
+        assert_eq!(migrated["settings"]["port"], 443);
+        assert_eq!(migrated["settings"]["id"], "11111111-2222-4333-8444-555555555555");
     }
 
     #[test]
@@ -563,8 +563,8 @@ mod tests {
             assert_eq!(nodes[0]["proxySettings"]["tag"], "direct");
             assert_eq!(nodes[0]["tag"], "proxy1");
             assert_eq!(nodes[3]["tag"], "proxy2");
-            assert_eq!(nodes[3]["proxySettings"]["tag"], "direct-2");
-            assert_eq!(nodes[4]["tag"], "direct-2");
+            assert_eq!(nodes[3]["proxySettings"]["tag"], "direct 2");
+            assert_eq!(nodes[4]["tag"], "direct 2");
         }
     }
 

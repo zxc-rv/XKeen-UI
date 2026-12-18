@@ -466,7 +466,10 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       const el = hl?.parentElement
       if (!hl || !el) return null
       const a = root.getBoundingClientRect()
-      const b = el.getBoundingClientRect()
+      // Local change (XKeen UI): measure the highlight itself, not its option. The mobile tab
+      // pill is a few px wider than its tab, and measuring the option made the travelling lens
+      // settle narrow and then visibly pop to the wider flat highlight once it landed.
+      const b = hl.getBoundingClientRect()
       if (b.width < 2 || b.height < 2) return null
       const c = engine.resolveColor(getComputedStyle(hl).backgroundColor)
       const s = engine.resolveColor(surfaceColorOf(root.parentElement))

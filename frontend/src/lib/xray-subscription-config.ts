@@ -104,7 +104,7 @@ export function planXraySubscription<T extends { tag?: unknown }>(
     // only for subscription reconciliation and must not leak into UI/config.
     const baseTag = typeof outbound.tag === 'string' && outbound.tag.trim() ? outbound.tag : identity
     let tag = baseTag
-    for (let suffix = 2; reservedTags.has(tag); suffix++) tag = baseTag + '-' + suffix
+    for (let suffix = 2; reservedTags.has(tag); suffix++) tag = baseTag + ' ' + suffix
     reservedTags.add(tag)
     identities.set(tag, identity)
     displayNames.set(tag, baseTag)
@@ -137,7 +137,6 @@ export type SubscriptionUsage = Partial<Record<'upload' | 'download' | 'total' |
 export type SubscriptionResponse = {
   content?: string
   nodes?: Outbound[]
-  identities?: Record<string, string>
   error?: string
   usage?: SubscriptionUsage
   managed?: boolean
@@ -223,10 +222,7 @@ export function parseXraySubscriptionResponse(response: SubscriptionResponse) {
   if (Array.isArray(response.nodes)) {
     const nodes = response.nodes.map((outbound) => ({
       outbound,
-      identity:
-        (typeof outbound.tag === 'string' && response.identities?.[outbound.tag]) ||
-        (typeof outbound.tag === 'string' && outbound.tag) ||
-        String(outbound.protocol),
+      identity: (typeof outbound.tag === 'string' && outbound.tag) || String(outbound.protocol),
     }))
     return { ok: true as const, nodes, skipped: 0 }
   }
@@ -241,6 +237,8 @@ export type ManagedSubscriptionSettings = {
   interval_seconds: number
   fingerprint: string
   exclude_tags?: string[]
+  tag_prefix?: string
+  tag_suffix?: string
   exclude_regex?: string
 }
 
@@ -291,4 +289,25 @@ export function selectSubscriptionOutbounds<T extends Outbound>(nodes: T[], excl
     }
   }
   return nodes.filter((node) => selected.has(String(node.tag)))
+}
+
+export function applySubscriptionTags<T extends Outbound>(nodes: T[], custom: Record<string, string>, prefix: string, suffix: string): T[] {
+  const names = new Map<string, string>()
+  for (const node of nodes) {
+    if (!isSubscriptionProxy(node)) continue
+    const tag = String(node.tag)
+    const base = Object.hasOwn(custom, tag) ? custom[tag].trim() || tag : tag
+    const name = prefix + base + suffix
+    if (name !== tag) names.set(tag, name)
+  }
+  if (!names.size) return nodes
+  return nodes.map((node) => {
+    const name = names.get(node.tag)
+    if (!subscriptionReferenceFields(node).some(([parent, key]) => names.has(parent[key]))) {
+      return name ? { ...node, tag: name } : node
+    }
+    const copy = structuredClone(node)
+    for (const [parent, key] of subscriptionReferenceFields(copy)) parent[key] = names.get(parent[key]) ?? parent[key]
+    return name ? { ...copy, tag: name } : copy
+  })
 }

@@ -20,6 +20,7 @@ import { StatusBar } from './components/status/StatusBar'
 import { Toaster } from './components/ui/toast'
 import { apiCall, capitalize } from './lib/api'
 import { LazyBoundary, lazyLoad, useLazyMount } from './lib/loader'
+import { useMobileNavStyle } from './lib/mobile-nav-style'
 import { loadMetricsSettings, METRICS_SETTINGS_CHANGED } from './components/modals/mihomo-metrics/settings'
 import { ONLINE_PING_INTERVAL_MS, LOCAL_ROUTER_ID, routerId } from './lib/multi-routers/model'
 import { applyRoutersFromSettings, refreshAllOnline } from './lib/multi-routers/actions'
@@ -146,12 +147,21 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const activeCore = useCurrentCore()
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false)
   const mountSubscriptions = useLazyMount(subscriptionsOpen)
-  const [logVisible, setLogVisible] = useState(false)
-  const handlePanelChange = useCallback((panel: PanelTab) => setLogVisible(panel === 'log'), [])
+  const [statusBarVisible, setStatusBarVisible] = useState(false)
+  const handlePanelChange = useCallback((panel: PanelTab) => {
+    const { currentCore, serviceStatus } = getAppState()
+    const { selectorsStatusBar } = useMobileNavStyle.getState()
+    setStatusBarVisible(
+      selectorsStatusBar && currentCore === 'mihomo'
+        ? panel === 'selectors' || (panel === 'config' && serviceStatus !== 'running')
+        : panel === 'log'
+    )
+  }, [])
   const editorRef = useRef<CodeMirrorRef | null>(null)
-  const configActionsRef = useRef<{ switchTab: (index: number) => void; getActiveIndex: () => number }>({
+  const configActionsRef = useRef<{ switchTab: (index: number) => void; getActiveIndex: () => number; openConfig: () => void }>({
     switchTab: () => {},
     getActiveIndex: () => 0,
+    openConfig: () => {},
   })
 
   useEffect(() => {
@@ -316,7 +326,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
             mihomoRepo: data.updater.mihomo_repo ?? DEFAULT_MIHOMO_REPO,
             pingTestUrl: data.clash_api?.ping_url ?? DEFAULT_PING_TEST_URL,
             pingTestTimeout: data.clash_api?.ping_timeout ?? DEFAULT_PING_TEST_TIMEOUT,
-            showSourceName: data.clash_api?.show_source_name ?? false,
+            showSourceName: data.clash_api?.show_source_name ?? true,
             closeConnectionsOnApply: data.clash_api?.close_connections_on_apply ?? false,
             mobileLayout: data.clash_api?.mobile_layout ?? true,
             pingMode: data.clash_api?.ping_mode ?? 'double_keep_alive',
@@ -471,6 +481,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
         }
       }
 
+      configActionsRef.current.openConfig()
       if (targetIndex !== configActionsRef.current.getActiveIndex()) configActionsRef.current.switchTab(targetIndex)
 
       setTimeout(() => {
@@ -666,6 +677,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
         return
       }
 
+      configActionsRef.current.openConfig()
       if (targetIndex !== configActionsRef.current.getActiveIndex()) configActionsRef.current.switchTab(targetIndex)
 
       setTimeout(() => {
@@ -704,7 +716,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     <div className="app-viewport bg-muted dark:bg-background flex h-dvh flex-col overflow-hidden md:h-auto md:min-h-dvh md:overflow-visible">
       <div aria-hidden="true" className="status-bar-tint" />
       <main className="flex min-h-0 flex-1 flex-col md:min-h-[auto]">
-        <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-2 pt-0 pb-1 md:min-h-[auto] md:gap-3 md:py-3 md:pr-[max(0.75rem,env(safe-area-inset-right))] md:pl-[max(0.75rem,env(safe-area-inset-left))]">
+        <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-2 pt-0 pb-0 md:min-h-[auto] md:gap-3 md:py-3 md:pr-[max(0.75rem,env(safe-area-inset-right))] md:pl-[max(0.75rem,env(safe-area-inset-left))]">
           <StatusBar
             onOpenCoreManage={() => openModal('showCoreManageModal')}
             onOpenSettings={() => openModal('showSettingsModal')}
@@ -714,7 +726,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
               openModal('showUpdateModal')
             }}
             onLogout={logout}
-            className={logVisible ? undefined : 'max-md:hidden'}
+            className={statusBarVisible ? undefined : 'max-md:hidden'}
           />
           <ConfigPanel
             editorRef={editorRef}

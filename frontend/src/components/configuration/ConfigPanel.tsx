@@ -50,7 +50,7 @@ import {
   IconChartAreaLine,
 } from '@tabler/icons-react'
 import * as jsyaml from 'js-yaml'
-import { Activity, startTransition, useCallback, useEffect, useMemo, useRef, useState, memo, Suspense } from 'react'
+import { Activity, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, memo, Suspense } from 'react'
 import { apiCall, capitalize, clashFetch, getFileLanguage } from '../../lib/api'
 import { saveConfigRevision, supportsConfigHistory } from '../../lib/config-history'
 import { LazyBoundary, lazyLoad, useLazyMount } from '../../lib/loader'
@@ -75,7 +75,7 @@ import { ProvidersModal } from '../modals/Providers'
 import { XkeenCommandsModal } from '../modals/XkeenCommands'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '../ui/context-menu'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '../ui/input-group'
-import { Popover, PopoverContent } from '../ui/popover'
+import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from '../ui/popover'
 import type { CodeMirrorRef } from './CodeMirror'
 
 const GuiRouting = lazyLoad(() => import('./xray/GuiRouting'), 'GuiRouting')
@@ -140,7 +140,7 @@ interface Props {
   onRefreshConfigs: () => Promise<Config[]>
   onPanelChange?: (panel: PanelTab) => void
   editorRef: React.RefObject<CodeMirrorRef | null>
-  configActionsRef: React.RefObject<{ switchTab: (index: number) => void; getActiveIndex: () => number }>
+  configActionsRef: React.RefObject<{ switchTab: (index: number) => void; getActiveIndex: () => number; openConfig: () => void }>
 }
 
 interface ConfigTabProps {
@@ -605,6 +605,7 @@ export function ConfigPanel({
     clashApiUnix,
   } = state
   const liquidGlass = useMobileNavStyle((s) => s.liquidGlass)
+  const selectorsStatusBar = useMobileNavStyle((s) => s.selectorsStatusBar)
   const configHistoryMaxSnapshots = useSettings((s) => s.configHistoryMaxSnapshots)
   const isLocalHistoryEnabled = configHistoryMaxSnapshots > 0
   const guiRouting = useSettings((s) => s.guiRouting)
@@ -732,6 +733,7 @@ export function ConfigPanel({
   const [providersModalKind, setProvidersModalKind] = useState<ProvidersModalKind | null>(null)
   const [isProvidersModalOpen, setIsProvidersModalOpen] = useState(false)
   const [xkeenCommandsOpen, setXkeenCommandsOpen] = useState(false)
+  const [validationPopoverOpen, setValidationPopoverOpen] = useState(false)
   const mountProvidersModal = useLazyMount(isProvidersModalOpen)
   const currentPanel = activePanel === 'log' ? (isMobile ? 'log' : 'config') : isMihomo ? activePanel : 'config'
   const isLogPanel = currentPanel === 'log'
@@ -780,9 +782,9 @@ export function ConfigPanel({
       cancelIdle?.()
     }
   }, [isConfigsLoading, serviceStatus, isMihomo, proxiesLoading, isMobile, mountedPanels, isEditorMounted, mountPanel])
-  useEffect(() => {
+  useLayoutEffect(() => {
     onPanelChange?.(currentPanel)
-  }, [currentPanel, onPanelChange])
+  }, [currentPanel, onPanelChange, selectorsStatusBar, isRunning])
   const [massConfirm, setMassConfirm] = useState<{
     title: string
     description: string
@@ -871,6 +873,13 @@ export function ConfigPanel({
   const canSave = !!(activeConfig?.isDirty && validationState?.isValid)
   const canApply = canSave && isRunning && !isPending
   const canFormat = !!(isJsonOrYaml && validationState?.isValid)
+  const validationErrorTitle = currentApplyError ? `Ошибка валидации ${capitalize(currentCore)}` : 'Ошибка валидации'
+  const validationErrorDetail =
+    (shownValidation?.location ? shownValidation.error?.replace(/\s*\[строка \d+\]$/, '') : shownValidation?.error) || 'Файл невалиден'
+
+  useEffect(() => {
+    setValidationPopoverOpen(false)
+  }, [activeConfigFile, shownValidation?.isValid])
 
   function openConfigHistory(file: string) {
     const index = configsRef.current.findIndex((config) => config.file === file)
@@ -1010,8 +1019,8 @@ export function ConfigPanel({
   }, [activeConfig?.content, activeConfig?.file, currentPanel, editorRef, isEditorMounted, pendingSectionJump])
 
   useEffect(() => {
-    configActionsRef.current = { switchTab, getActiveIndex: () => activeIndexRef.current }
-  }, [configActionsRef, switchTab])
+    configActionsRef.current = { switchTab, getActiveIndex: () => activeIndexRef.current, openConfig: () => changePanel('config') }
+  }, [configActionsRef, switchTab, changePanel])
 
   async function executeSave(targets: string[], cfg: Config, content: string, targetIndex: number) {
     const historyErrors: string[] = []
@@ -1389,7 +1398,7 @@ export function ConfigPanel({
         { value: 'connections', label: 'Соединения', icon: IconArrowsExchange, disabled: !isRunning },
         { value: 'dns', label: 'DNS', icon: IconWorld },
         { value: 'config', label: 'Конфиг', icon: IconFileCode },
-        { value: 'log', label: 'Статус', icon: IconTerminal2 },
+        { value: 'log', label: selectorsStatusBar ? 'Журнал' : 'Статус', icon: IconTerminal2 },
       ]
     : [
         { value: 'config', label: 'Конфиг', icon: IconFileCode },
@@ -1419,12 +1428,12 @@ export function ConfigPanel({
     panelNavItems.findIndex((item) => item.value === currentPanel)
   )
   const mobilePanelNav = (
-    <div className="mobile-panel-nav absolute inset-x-3 z-20 flex justify-center select-none [-webkit-touch-callout:none] before:absolute before:-inset-2 before:content-[''] md:hidden">
+    <div className="mobile-panel-nav fixed inset-x-5 z-20 flex justify-center select-none [-webkit-touch-callout:none] before:absolute before:-inset-2 before:content-[''] md:hidden">
       <div
         className={cn(
           liquidGlass
-            ? 'border-border/70 bg-card/75 relative max-w-full rounded-full border p-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] backdrop-blur-md backdrop-saturate-150 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)]'
-            : 'border-border bg-card relative max-w-full rounded-full border p-1',
+            ? 'border-border/70 bg-card/75 relative max-w-full rounded-full border px-1.75 py-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] backdrop-blur-md backdrop-saturate-150 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)]'
+            : 'border-border bg-card relative max-w-full rounded-full border px-1.75 py-1',
           navWidth
         )}
       >
@@ -1445,7 +1454,7 @@ export function ConfigPanel({
               <span
                 aria-hidden="true"
                 className={cn(
-                  'pointer-events-none absolute inset-y-0 left-0 rounded-full transition-[transform,background-color] duration-300 ease-out motion-reduce:transition-none',
+                  'pointer-events-none absolute inset-y-0 left-0 rounded-full transition-[left,background-color] duration-300 ease-out motion-reduce:transition-none',
                   currentPanel !== 'log'
                     ? 'bg-blue-500/15'
                     : isRunning
@@ -1454,7 +1463,10 @@ export function ConfigPanel({
                         ? 'bg-amber-500/15'
                         : 'bg-red-500/15'
                 )}
-                style={{ width: `${100 / panelNavItems.length}%`, transform: `translateX(${activeNavIndex * 100}%)` }}
+                style={{
+                  left: `calc(-3px + ${(activeNavIndex * 100) / panelNavItems.length}%)`,
+                  width: `calc(${100 / panelNavItems.length}% + 6px)`,
+                }}
               />
             )}
             {panelNavItems.map(({ value, label, icon: NavIcon, disabled }) => {
@@ -1473,8 +1485,8 @@ export function ConfigPanel({
                     panelPointerDownRef.current = null
                   }}
                   className={cn(
-                    'text-muted-foreground relative h-auto! min-w-0 flex-col gap-0.75 rounded-full border-0! py-1.5 text-[10px] font-medium shadow-none! transition-none select-none [-webkit-touch-callout:none] after:hidden focus:outline-none! data-active:border-transparent! data-active:bg-transparent! data-[state=active]:border-transparent! data-[state=active]:bg-transparent!',
-                    compactNav ? (liquidGlass ? 'flex-none px-5' : 'w-24 flex-none px-2') : 'flex-1 px-1',
+                    'relative h-auto! min-w-0 flex-col gap-0.75 rounded-full border-0! py-1.5 text-[10px] font-medium text-black! shadow-none! transition-none select-none [-webkit-touch-callout:none] after:hidden focus:outline-none! data-active:border-transparent! data-active:bg-transparent! data-[state=active]:border-transparent! data-[state=active]:bg-transparent! dark:text-white!',
+                    compactNav ? (liquidGlass ? 'flex-none px-5' : 'w-24 flex-none px-2') : 'flex-1 px-0 max-[359px]:text-[9px]',
                     navKeyboardFocus ? 'focus-visible:ring-ring focus-visible:ring-2' : 'focus:ring-0! focus-visible:ring-0!',
                     isStatus ? statusTabTone : 'data-active:text-blue-400! dark:data-active:text-blue-400!'
                   )}
@@ -1484,7 +1496,7 @@ export function ConfigPanel({
                       aria-hidden="true"
                       data-glass-highlight=""
                       className={cn(
-                        'absolute inset-0 rounded-full [[data-glass-moving]_&]:opacity-0',
+                        'absolute -inset-x-0.75 inset-y-0 rounded-full [[data-glass-moving]_&]:opacity-0',
                         isStatus
                           ? isRunning
                             ? 'bg-emerald-500/30'
@@ -1497,14 +1509,24 @@ export function ConfigPanel({
                   )}
                   <span className="relative z-20">
                     <NavIcon className="size-5.5" stroke={isSelected ? 2.2 : 1.8} />
-                    {isStatus && hasUpdate && (
+                    {hasUpdate && (isMihomo && selectorsStatusBar ? value === 'selectors' : isStatus) && (
                       <span className="absolute -top-0.5 -right-0.5 flex">
-                        <span className="absolute inline-flex size-full animate-ping rounded-full bg-blue-400 opacity-75" />
-                        <span className="relative inline-flex size-1.75 rounded-full bg-blue-500" />
+                        <span
+                          className={cn(
+                            'absolute inline-flex size-full animate-ping rounded-full opacity-75',
+                            isMihomo && selectorsStatusBar ? 'bg-emerald-400' : 'bg-blue-400'
+                          )}
+                        />
+                        <span
+                          className={cn(
+                            'relative inline-flex size-1.75 rounded-full',
+                            isMihomo && selectorsStatusBar ? 'bg-emerald-500' : 'bg-blue-500'
+                          )}
+                        />
                       </span>
                     )}
                   </span>
-                  <span className="relative z-20 max-w-full truncate leading-none">{label}</span>
+                  <span className="relative z-20 max-w-full truncate leading-[1.3]">{label}</span>
                 </TabsTrigger>
               )
             })}
@@ -1517,12 +1539,7 @@ export function ConfigPanel({
   return (
     <TooltipProvider delayDuration={700} timeout={0}>
       <>
-        <div
-          className={cn(
-            'border-border bg-card relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border-0 md:border',
-            isLogPanel && 'max-md:overflow-visible'
-          )}
-        >
+        <div className="border-border bg-card relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border-0 max-md:overflow-visible max-md:rounded-b-none md:border">
           {configHistoryFile && (
             <div className="absolute inset-0 z-30 flex min-h-0 flex-col">
               <ConfigHistoryView
@@ -1537,6 +1554,10 @@ export function ConfigPanel({
           <div
             className={cn(
               'flex shrink-0 flex-col gap-2 px-2.5 pt-2.5 md:flex-row md:items-start md:px-4 md:pt-4',
+              isMihomo &&
+                selectorsStatusBar &&
+                (currentPanel === 'selectors' || (currentPanel === 'config' && !isRunning)) &&
+                'max-md:pt-0',
               (isLogPanel || currentPanel === 'dns' || currentPanel === 'connections') && 'max-md:hidden'
             )}
           >
@@ -1708,7 +1729,7 @@ export function ConfigPanel({
           </div>
 
           {/* Keep panels mounted while the log tab is open so switching back doesn't remount them */}
-          <div className={cn('relative min-h-0 flex-1 md:min-h-175!', isLogPanel && 'hidden')}>
+          <div className={cn('relative min-h-0 flex-1 overflow-hidden md:min-h-175!', isLogPanel && 'hidden')}>
             {isEditorMounted && activeConfig && isRoutingGui && (
               <GuiRouting editorRef={editorRef} configs={configs} activeConfigIndex={activeConfigIndex} />
             )}
@@ -1754,6 +1775,7 @@ export function ConfigPanel({
                             clashApiPort={(activeClashApiPort ?? '') as string}
                             clashApiSecret={clashApiSecret ?? null}
                             clashApiUnix={activeClashApiUnix ?? null}
+                            active={currentPanel === 'connections'}
                           />
                         </LazyBoundary>
                       </Activity>
@@ -1786,26 +1808,76 @@ export function ConfigPanel({
                     onSave={() => saveCurrentConfig()}
                   />
                 </Suspense>
+                {isMobile && shownValidation && activeConfig && isJsonOrYaml && (
+                  <div className="pointer-events-none absolute right-5 bottom-5 z-20 md:hidden">
+                    {shownValidation.isValid ? (
+                      <span
+                        role="status"
+                        aria-label="Файл валиден"
+                        className="inline-flex size-9 items-center justify-center rounded-md border border-emerald-500/20 bg-emerald-500/10 text-emerald-400 shadow-sm backdrop-blur-md"
+                      >
+                        <IconCheck size={16} />
+                      </span>
+                    ) : (
+                      <Popover open={validationPopoverOpen} onOpenChange={setValidationPopoverOpen}>
+                        <PopoverTrigger
+                          render={
+                            <Button
+                              variant="ghost"
+                              aria-label="Ошибка валидации — подробности"
+                              className="pointer-events-auto h-9 max-w-full rounded-md border border-red-500/20 bg-red-500/10 px-3 text-xs font-medium text-red-400 shadow-sm backdrop-blur-md hover:bg-red-500/15 aria-expanded:bg-red-500/15"
+                            >
+                              <IconX size={14} className="shrink-0" />
+                              <span>Ошибка</span>
+                              <IconChevronDown size={12} className="shrink-0 rotate-180 opacity-80" />
+                            </Button>
+                          }
+                        />
+                        <PopoverContent side="top" align="end" className="w-80 max-w-[calc(100vw-2rem)]">
+                          <PopoverHeader>
+                            <PopoverTitle>{validationErrorTitle}</PopoverTitle>
+                            <PopoverDescription className="break-words">{validationErrorDetail}</PopoverDescription>
+                          </PopoverHeader>
+                          {shownValidation.location ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="self-start"
+                              onClick={() => {
+                                const location = shownValidation.location
+                                if (location) editorRef.current?.revealLine(location.line, location.column)
+                                setValidationPopoverOpen(false)
+                              }}
+                            >
+                              Строка {shownValidation.location.line}
+                            </Button>
+                          ) : null}
+                        </PopoverContent>
+                      </Popover>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
 
-          {isMobile && mountedPanels.has('log') && (
-            <Activity mode={isLogPanel ? 'visible' : 'hidden'}>
-              <div className="relative min-h-0 flex-1">
-                <fieldset className="border-border absolute inset-x-2.5 top-1.5 bottom-21 rounded-xl border px-4">
-                  {!multiRouter && <legend className="px-1 text-sm font-medium">Журнал</legend>}
-                  <div className="absolute inset-0">
-                    <LogPanel embedded />
-                  </div>
-                </fieldset>
-              </div>
-            </Activity>
+          {isMobile && isLogPanel && (
+            <div className="relative min-h-0 flex-1">
+              <fieldset className="border-border absolute inset-x-2.5 top-1.5 bottom-[var(--mobile-panel-content-clearance)] rounded-xl border px-4">
+                {!multiRouter && <legend className="px-1 text-sm font-medium">Журнал</legend>}
+                <div className="absolute inset-0">
+                  <LogPanel embedded />
+                </div>
+              </fieldset>
+            </div>
           )}
 
           {mountConfig && (
-            <div hidden={!showConfig} className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 px-2.5 pb-21 md:px-4 md:pb-4">
-              <div className="min-w-0 text-xs">
+            <div
+              hidden={!showConfig}
+              className="flex shrink-0 items-center justify-center gap-2 px-2.5 pb-[var(--mobile-panel-content-clearance)] md:flex-wrap md:items-center md:justify-between md:gap-1.5 md:px-4 md:pb-4"
+            >
+              <div className="hidden min-w-0 text-xs md:block">
                 {isConfigsLoading ? (
                   <Skeleton className="h-4 w-30" />
                 ) : shownValidation && activeConfig && isJsonOrYaml ? (
@@ -1819,8 +1891,8 @@ export function ConfigPanel({
                     {shownValidation.isValid
                       ? `${fileLanguage?.toUpperCase()} валиден`
                       : currentApplyError
-                        ? `Ошибка валидации ${capitalize(currentCore)}`
-                        : `Ошибка: ${(shownValidation.location ? shownValidation.error?.replace(/\s*\[строка \d+\]$/, '') : shownValidation.error) || 'Файл невалиден'}`}
+                        ? validationErrorTitle
+                        : `Ошибка: ${validationErrorDetail}`}
                     {shownValidation.location ? (
                       <Button
                         variant="outline"
@@ -1836,11 +1908,11 @@ export function ConfigPanel({
                   </span>
                 ) : null}
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex w-full flex-wrap items-center justify-center gap-1.5 md:ml-auto md:w-auto md:justify-start">
                 {isConfigsLoading ? (
-                  <div className="flex gap-1.5">
-                    {[120, 117, 96, 100].map((w) => (
-                      <Skeleton key={w} className="h-9" style={{ width: w }} />
+                  <div className="flex flex-wrap justify-center gap-1.5">
+                    {['w-[120px]', 'w-[117px]', 'w-9', 'w-9'].map((width) => (
+                      <Skeleton key={width} className={cn('h-9', width)} />
                     ))}
                   </div>
                 ) : (
@@ -1875,8 +1947,15 @@ export function ConfigPanel({
                     <Tooltip>
                       <TooltipTrigger
                         render={
-                          <Button variant="outline" disabled={!canFormat} onClick={() => editorRef.current?.format()}>
-                            <IconCode data-icon="inline-start" /> <span className="hidden sm:inline">Формат</span>
+                          <Button
+                            variant="outline"
+                            disabled={!canFormat}
+                            aria-label="Форматировать"
+                            className="max-md:size-9 max-md:p-0!"
+                            onClick={() => editorRef.current?.format()}
+                          >
+                            <IconCode data-icon="inline-start" />
+                            <span className="hidden md:inline">Формат</span>
                           </Button>
                         }
                       />
@@ -1887,8 +1966,9 @@ export function ConfigPanel({
                     <DropdownMenu>
                       <DropdownMenuTrigger
                         render={
-                          <Button variant="outline">
-                            <IconDotsFilled data-icon="inline-start" /> <span className="hidden sm:inline">Утилиты</span>
+                          <Button variant="outline" aria-label="Утилиты" className="max-md:size-9 max-md:p-0!">
+                            <IconDotsFilled data-icon="inline-start" />
+                            <span className="hidden md:inline">Утилиты</span>
                           </Button>
                         }
                       />

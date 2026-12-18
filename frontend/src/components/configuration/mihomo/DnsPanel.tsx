@@ -106,7 +106,7 @@ const AsnLookup = memo(function AsnLookup({ ip }: { ip: string }) {
       onClick={handleRequest}
       disabled={isLoading}
     >
-      {isLoading ? <Spinner /> : <IconSearch className='size-3.5' />}
+      {isLoading ? <Spinner /> : <IconSearch className="size-3.5" />}
     </Button>
   )
 })
@@ -605,7 +605,7 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
     <TooltipProvider delayDuration={300}>
       <div
         data-panel-scroll
-        className="absolute inset-x-2.5 top-1.5 bottom-4 flex scrollbar-thin flex-col gap-4 overflow-y-auto pb-17 md:inset-4 md:pb-0"
+        className="absolute inset-x-0 top-1.5 bottom-4 flex scrollbar-thin flex-col gap-4 overflow-y-auto px-2.5 pb-[calc(var(--mobile-panel-content-clearance)-1rem)] md:inset-y-4 md:[scrollbar-gutter:stable] md:pr-2 md:pb-0 md:pl-4"
       >
         <fieldset className="border-border rounded-lg border px-2.5 pt-1.5 pb-4 md:px-4">
           <legend className="px-1 text-sm font-medium">Статус</legend>
@@ -742,7 +742,9 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
                               </TableCell>
                               <TableCell className="w-full px-2.5 py-1.5 whitespace-normal">
                                 <span className="break-all">{record.data ?? '—'}</span>
-                                {(record.type === 1 || record.type === 28) && record.data && <AsnLookup key={record.data} ip={record.data} />}
+                                {(record.type === 1 || record.type === 28) && record.data && (
+                                  <AsnLookup key={record.data} ip={record.data} />
+                                )}
                                 {record.name && <span className="text-muted-foreground mt-0.5 block truncate text-xs">{record.name}</span>}
                               </TableCell>
                               <TableCell className="text-muted-foreground px-2.5 py-1.5 text-right tabular-nums">

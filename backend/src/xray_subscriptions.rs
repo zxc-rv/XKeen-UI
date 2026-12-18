@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
 use std::collections::VecDeque;
 use std::io::Read;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -146,9 +146,8 @@ fn subscription_revision(url: &str, headers: &str, response: &Value) -> String {
         values
     });
     let nodes = &response["nodes"];
-    let identities = &response["identities"];
     let invalid_headers = canonical.is_none().then_some(headers);
-    let payload = serde_json::to_vec(&(url.trim(), canonical, invalid_headers, nodes, identities)).unwrap_or_default();
+    let payload = serde_json::to_vec(&(url.trim(), canonical, invalid_headers, nodes)).unwrap_or_default();
     format!("{:x}", md5::compute(payload))
 }
 
@@ -198,11 +197,8 @@ pub(crate) async fn fetch_subscription(input: FetchSubscription) -> Result<Value
         let nodes = crate::xray_subscription_generator::parse(content)
             .await
             .map_err(error)?;
-        let identities =
-            crate::xray_subscription_nodes::subscription_identities(&nodes, &Default::default()).map_err(error)?;
-        Ok(
-            json!({ "nodes": nodes, "identities": identities, "usage": usage, "managed": true, "profile_title": profile_title }),
-        )
+        crate::xray_subscription_nodes::validate_provider_tags(&nodes).map_err(error)?;
+        Ok(json!({ "nodes": nodes, "usage": usage, "managed": true, "profile_title": profile_title }))
     }
     #[cfg(not(any(target_arch = "aarch64", target_arch = "mips")))]
     Ok(json!({ "content": content, "usage": usage, "profile_title": profile_title }))
@@ -213,9 +209,8 @@ pub async fn preview(Json(input): Json<PreviewSubscription>) -> Result<Json<Valu
     let nodes = crate::xray_subscription_generator::parse(input.content)
         .await
         .map_err(error)?;
-    let identities =
-        crate::xray_subscription_nodes::subscription_identities(&nodes, &Default::default()).map_err(error)?;
-    Ok(Json(json!({ "nodes": nodes, "identities": identities })))
+    crate::xray_subscription_nodes::validate_provider_tags(&nodes).map_err(error)?;
+    Ok(Json(json!({ "nodes": nodes })))
 }
 
 #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
@@ -232,15 +227,36 @@ fn add_origin_headers(request: RequestBuilder, initial: &Url, url: &Url, headers
     }
 }
 
+fn prepare_subscription_addresses(
+    host: &str, port: u16, resolved: std::io::Result<Vec<SocketAddr>>,
+) -> Result<Vec<SocketAddr>, FetchError> {
+    let addresses = resolved.map_err(|reason| {
+        crate::logger::log(
+            "WARN",
+            format!("Xray subscription DNS lookup failed for {host}: {reason}"),
+        );
+        error(&format!("Не удалось разрешить домен {host}: {reason}"))
+    })?;
+    if addresses.is_empty() {
+        crate::logger::log(
+            "WARN",
+            format!("Xray subscription DNS lookup returned no addresses for {host}"),
+        );
+        return Err(error(&format!("Не удалось разрешить домен {host}: адреса не найдены")));
+    }
+    if addresses.iter().any(|addr| !public_address(addr.ip())) {
+        return Err(error("Адрес подписки должен быть публичным"));
+    }
+    Ok(addresses
+        .into_iter()
+        .map(|addr| SocketAddr::new(addr.ip(), port))
+        .collect())
+}
+
 async fn download(url: Url, headers: HeaderMap) -> Result<Downloaded, FetchError> {
     download_with_client(url, headers, async |host, port, cookies| {
-        let addresses: Vec<_> = tokio::net::lookup_host((host, port))
-            .await
-            .map_err(|_| error(&format!("Не удалось разрешить домен {host}")))?
-            .collect();
-        if addresses.is_empty() || addresses.iter().any(|addr| !public_address(addr.ip())) {
-            return Err(error("Адрес подписки должен быть публичным"));
-        }
+        let resolved = crate::resolver::lookup_addresses(host, false).await;
+        let addresses = prepare_subscription_addresses(host, port, resolved)?;
         subscription_client(cookies)
             .resolve_to_addrs(host, &addresses)
             .build()
@@ -672,7 +688,6 @@ mod tests {
     fn preview_revision_is_bound_to_request_profile_and_nodes_not_usage() {
         let response = json!({
             "nodes":[{"tag":"node","protocol":"vless"}],
-            "identities":{"node":"stable-id"},
             "usage":{"download":10}
         });
         let initial = subscription_revision("https://example.test/sub", "User-Agent: test", &response);
@@ -785,5 +800,57 @@ mod tests {
             HeaderValue::from_static("expire=tomorrow; upload=-1; download=invalid"),
         );
         assert!(subscription_usage(&headers).is_empty());
+    }
+
+    #[test]
+    fn prepare_subscription_addresses_applies_port_and_preserves_ssrf_and_dns_errors() {
+        let ok = prepare_subscription_addresses(
+            "sub.example",
+            8443,
+            Ok(vec![
+                SocketAddr::new("8.8.8.8".parse().unwrap(), 0),
+                SocketAddr::new("2606:4700:4700::1111".parse().unwrap(), 0),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(
+            ok,
+            vec![
+                SocketAddr::new("8.8.8.8".parse().unwrap(), 8443),
+                SocketAddr::new("2606:4700:4700::1111".parse().unwrap(), 8443),
+            ]
+        );
+
+        let (_, Json(private_err)) = prepare_subscription_addresses(
+            "sub.example",
+            443,
+            Ok(vec![
+                SocketAddr::new("8.8.8.8".parse().unwrap(), 0),
+                SocketAddr::new("127.0.0.1".parse().unwrap(), 0),
+            ]),
+        )
+        .unwrap_err();
+        assert_eq!(private_err["error"], "Адрес подписки должен быть публичным");
+
+        let (_, Json(empty_err)) = prepare_subscription_addresses("sub.example", 443, Ok(vec![])).unwrap_err();
+        let empty_msg = empty_err["error"].as_str().unwrap();
+        assert!(
+            empty_msg.contains("Не удалось разрешить домен sub.example"),
+            "{empty_msg}"
+        );
+        assert!(!empty_msg.contains("публичным"), "{empty_msg}");
+
+        let (_, Json(dns_err)) = prepare_subscription_addresses(
+            "sub.example",
+            443,
+            Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "IPv4: timeout; IPv6: nxdomain",
+            )),
+        )
+        .unwrap_err();
+        let dns_msg = dns_err["error"].as_str().unwrap();
+        assert!(dns_msg.contains("Не удалось разрешить домен sub.example"), "{dns_msg}");
+        assert!(dns_msg.contains("IPv4: timeout; IPv6: nxdomain"), "{dns_msg}");
     }
 }

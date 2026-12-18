@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Field, FieldLabel } from '@/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { Spinner } from '@/components/ui/spinner'
 import { useHighlightedCode } from '@/hooks/use-highlighted-code'
 import { cn } from '@/lib/utils'
 import {
@@ -286,7 +287,7 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
         <Button
           key={action.id}
           variant="outline"
-          className="dark:bg-[color-mix(in_oklab,var(--input-background)_80%,var(--muted)_20%)] h-auto w-full justify-between gap-3 rounded-lg px-3 py-2.5 text-left whitespace-normal transition-colors"
+          className="h-auto w-full justify-between gap-3 rounded-lg px-3 py-2.5 text-left whitespace-normal transition-colors dark:bg-[color-mix(in_oklab,var(--input-background)_80%,var(--muted)_20%)]"
           disabled={running}
           onClick={() => {
             if (action.confirmation) {
@@ -331,8 +332,8 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
           </DialogHeader>
 
           {!selected && (
-            <ScrollArea className="min-h-0 flex-1 pr-1">
-              <div className="flex flex-col gap-4 pb-1">
+            <ScrollArea className="-mx-5 min-h-0 flex-1">
+              <div className="flex flex-col gap-4 px-5 pb-1">
                 {actionSection(
                   'Обновление',
                   ACTIONS.filter((action) => action.group === 'update'),
@@ -403,7 +404,8 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
                   <code className="text-muted-foreground block text-xs break-all">{selected.command}</code>
                 </div>
                 {running ? (
-                  <Badge variant="secondary" className="shrink-0">
+                  <Badge variant="secondary" className="shrink-0 gap-1.5">
+                    <Spinner className="size-3" />
                     Выполняется
                   </Badge>
                 ) : result === true ? (

@@ -374,18 +374,34 @@
 }
 
 /*
- * Mobile bottom tab navigation. In a regular browser the viewport already ends
- * above the browser chrome, so the bar sits flush with the bottom edge. An
- * installed iOS PWA draws the app under the home indicator, so lift the bar by
- * a few pixels to keep it visually off the system gesture area.
+ * Mobile bottom tab navigation. Keep a small bottom offset in regular mobile
+ * browsers so the floating pill and its drop shadow are never clipped by the
+ * viewport edge; installed iOS PWAs lift the bar further above the home
+ * indicator.
  */
 .mobile-panel-nav {
-  bottom: 0;
+  bottom: 0.5rem;
 }
 
 @media (max-width: 767px) {
   html.app-standalone .mobile-panel-nav {
-    bottom: 1rem;
+    bottom: 1.25rem;
+  }
+}
+
+/*
+ * Mobile content clearance below panels. The content bottom should sit the
+ * same distance (0.625rem) from the floating tab bar as the content does from
+ * the screen sides. Accounts for the nav height (3.75rem) and its bottom
+ * offset in browser and standalone modes.
+ */
+:root {
+  --mobile-panel-content-clearance: calc(0.5rem + 3.75rem + 0.625rem);
+}
+
+@media (max-width: 767px) {
+  html.app-standalone {
+    --mobile-panel-content-clearance: calc(1.25rem + 3.75rem + 0.625rem);
   }
 }
 

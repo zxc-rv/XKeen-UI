@@ -404,7 +404,7 @@ impl Default for ClashApiSettings {
         Self {
             ping_url: "http://cp.cloudflare.com/generate_204".into(),
             ping_timeout: 5000,
-            show_source_name: false,
+            show_source_name: true,
             hide_unavailable_proxies: false,
             hide_unavailable_proxies_counter: 3,
             proxy_sort_order: "default".into(),

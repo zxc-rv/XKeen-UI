@@ -153,22 +153,38 @@ function getProxyHistory(proxy?: ProxyInfo): ProxyHistory[] {
   return Array.isArray(proxy?.history) ? proxy.history : []
 }
 
-interface PickerBox {
+type PickerBox = {
   left: number
   top: number
   width: number
   height: number
 }
 
-const PICKER_OPEN_CLIP_PATH = 'inset(0px 0px 0px 0px round 12px)'
 const PICKER_EASE = [0.32, 0.72, 0, 1] as const
 
-function getPickerClipPath(from: PickerBox, to: PickerBox): string {
-  const top = Math.max(0, from.top - to.top)
-  const left = Math.max(0, from.left - to.left)
-  const right = Math.max(0, to.left + to.width - from.left - from.width)
-  const bottom = Math.max(0, to.top + to.height - from.top - from.height)
-  return `inset(${top}px ${right}px ${bottom}px ${left}px round 12px)`
+interface PickerNavHole {
+  mask: string
+  anchorClipPath: string
+}
+
+function readPickerNavHole(from: PickerBox): PickerNavHole | null {
+  const rect = document.querySelector<HTMLElement>('.mobile-panel-nav > div')?.getBoundingClientRect()
+  if (!rect || rect.width === 0) return null
+  const fromRight = from.left + from.width
+  const fromBottom = from.top + from.height
+  if (rect.top >= fromBottom || rect.bottom <= from.top || rect.left >= fromRight || rect.right <= from.left) return null
+
+  const radius = Math.min(rect.width, rect.height) / 2
+  const hole = `M${rect.left + radius} ${rect.top}H${rect.right - radius}A${radius} ${radius} 0 0 1 ${rect.right - radius} ${rect.bottom}H${rect.left + radius}A${radius} ${radius} 0 0 1 ${rect.left + radius} ${rect.top}Z`
+  const width = window.innerWidth
+  const height = window.innerHeight
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${height}' preserveAspectRatio='none'><path fill-rule='evenodd' d='M0 0H${width}V${height}H0Z${hole}'/></svg>`
+
+  const top = Math.max(0, rect.top - from.top)
+  const left = Math.max(0, rect.left - from.left)
+  const right = Math.max(0, fromRight - rect.right)
+  const bottom = Math.max(0, fromBottom - rect.bottom)
+  return { mask: `url("data:image/svg+xml,${encodeURIComponent(svg)}")`, anchorClipPath: `inset(${top}px ${right}px ${bottom}px ${left}px)` }
 }
 
 function readInheritedText(element: HTMLElement | null): React.CSSProperties {
@@ -303,32 +319,41 @@ function groupProxiesBySubscription(
     return providerByProxy.get(proxyName) ?? null
   }
 
-  const allGroups = new Map<string, string[]>()
-  const allRest: string[] = []
+  const totals = new Map<string, number>()
+  let restTotal = 0
   for (const proxyName of allProxyNames) {
     const providerName = providerOf(proxyName)
     if (!providerName) {
-      allRest.push(proxyName)
+      restTotal++
       continue
     }
-    const list = allGroups.get(providerName)
-    if (list) list.push(proxyName)
-    else allGroups.set(providerName, [proxyName])
+    totals.set(providerName, (totals.get(providerName) ?? 0) + 1)
   }
 
-  if (allGroups.size === 0) return [{ key: 'all', label: '', proxies: proxyNames, total: allProxyNames.length }]
+  if (totals.size === 0) return [{ key: 'all', label: '', proxies: proxyNames, total: allProxyNames.length }]
 
-  const visible = new Set(proxyNames)
+  const visibleGroups = new Map<string, string[]>()
+  const visibleRest: string[] = []
+  for (const proxyName of proxyNames) {
+    const providerName = providerOf(proxyName)
+    if (!providerName) {
+      visibleRest.push(proxyName)
+      continue
+    }
+    const list = visibleGroups.get(providerName)
+    if (list) list.push(proxyName)
+    else visibleGroups.set(providerName, [proxyName])
+  }
+
   const result: ProxyGroup[] = []
   for (const provider of providers) {
-    const providerProxies = allGroups.get(provider.name)
-    if (!providerProxies?.length) continue
-    const visibleProxies = providerProxies.filter((proxyName) => visible.has(proxyName))
-    if (!visibleProxies.length) continue
-    result.push({ key: provider.name, label: provider.name, proxies: visibleProxies, total: providerProxies.length })
+    const total = totals.get(provider.name)
+    if (!total) continue
+    const visibleProxies = visibleGroups.get(provider.name)
+    if (!visibleProxies?.length) continue
+    result.push({ key: provider.name, label: provider.name, proxies: visibleProxies, total })
   }
-  const restProxies = allRest.filter((proxyName) => visible.has(proxyName))
-  if (restProxies.length > 0) result.push({ key: '__other__', label: 'Остальное', proxies: restProxies, total: allRest.length })
+  if (visibleRest.length > 0) result.push({ key: '__other__', label: 'Остальное', proxies: visibleRest, total: restTotal })
   return result
 }
 
@@ -643,10 +668,10 @@ const ProxyCard = memo(function ProxyCard({
             onError={(e) => ((e.target as HTMLImageElement).style.display = 'none')}
           />
         )}
-        {chain.length > 0 ? (
-          <Tooltip>
-            <TooltipTrigger render={<span className="truncate text-[13px] font-medium">{proxyName}</span>} />
-            <TooltipContent side="top" className="p-2">
+        <Tooltip>
+          <TooltipTrigger render={<span className="truncate text-[13px] font-medium">{proxyName}</span>} />
+          <TooltipContent side="top" className={cn(chain.length > 0 && 'p-2')}>
+            {chain.length > 0 ? (
               <div className="flex flex-wrap items-center gap-1">
                 {chain.map((item, i) => (
                   <div key={item.name} className="flex items-center gap-1">
@@ -663,11 +688,11 @@ const ProxyCard = memo(function ProxyCard({
                   </div>
                 ))}
               </div>
-            </TooltipContent>
-          </Tooltip>
-        ) : (
-          <span className="truncate text-[13px] font-medium">{proxyName}</span>
-        )}
+            ) : (
+              <span className="break-all">{proxyName}</span>
+            )}
+          </TooltipContent>
+        </Tooltip>
       </div>
 
       <div className="flex items-center justify-between gap-1">
@@ -1132,6 +1157,7 @@ const SelectorRow = memo(function SelectorRow({
   const [pickerClosing, setPickerClosing] = useState(false)
   const [pickerTextStyle, setPickerTextStyle] = useState<React.CSSProperties>({})
   const [pickerMotionBoxes, setPickerMotionBoxes] = useState<{ from: PickerBox; to: PickerBox } | null>(null)
+  const [pickerNavHole, setPickerNavHole] = useState<PickerNavHole | null>(null)
   const pickerAnchorRef = useRef<HTMLDivElement>(null)
   const pickerCardRef = useRef<HTMLDivElement>(null)
   const pickerHeaderRef = useRef<HTMLDivElement>(null)
@@ -1212,6 +1238,18 @@ const SelectorRow = memo(function SelectorRow({
       if (hasWeights) {
         const orderOf = (name: string) => smartNodesForGroup[name]?.order ?? Number.MAX_SAFE_INTEGER
         result = [...result].sort((a, b) => orderOf(a) - orderOf(b))
+      }
+    } else if (sortOrder === 'smart' && smartNodesForGroup) {
+      const hasWeights = result.some((name) => smartNodesForGroup[name] !== undefined)
+      if (hasWeights) {
+        result = [...result].sort((a, b) => {
+          const wa = smartNodesForGroup[a]?.weight
+          const wb = smartNodesForGroup[b]?.weight
+          if (wa === undefined && wb === undefined) return 0
+          if (wa === undefined) return 1
+          if (wb === undefined) return -1
+          return wb - wa
+        })
       }
     } else if (sortOrder !== 'default') {
       result = sortProxyNames(result, sortOrder, allProxiesMap)
@@ -1295,7 +1333,7 @@ const SelectorRow = memo(function SelectorRow({
       ? 'grid-cols-3'
       : display === 'triple_column'
         ? 'grid-cols-2'
-        : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
+        : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6'
   )
   const renderProxyCard = (proxyName: string) => (
     <ProxyCard
@@ -1359,7 +1397,10 @@ const SelectorRow = memo(function SelectorRow({
       if (open) {
         setPickerClosing(false)
         const from = readAnchorBox()
-        if (from) setPickerMotionBoxes({ from, to: from })
+        if (from) {
+          setPickerMotionBoxes({ from, to: from })
+          setPickerNavHole(readPickerNavHole(from))
+        }
         setPickerTextStyle(readInheritedText(pickerAnchorRef.current))
         onPickerChange(selectorName)
       } else if (activePickerSelector === selectorName) {
@@ -1371,7 +1412,27 @@ const SelectorRow = memo(function SelectorRow({
     }
     const fallbackPickerBox: PickerBox = { left: 12, top: 12, width: window.innerWidth - 24, height: 120 }
     const pickerBoxes = pickerMotionBoxes ?? { from: fallbackPickerBox, to: fallbackPickerBox }
-    const closedClipPath = getPickerClipPath(pickerBoxes.from, pickerBoxes.to)
+    const pickerExpanded = pickerAnimationReady && !pickerClosing
+    const anchorStyle: React.CSSProperties | undefined = isOpen
+      ? pickerNavHole
+        ? {
+            clipPath: pickerNavHole.anchorClipPath,
+            opacity: pickerExpanded ? 0 : 1,
+            transition: 'opacity 150ms linear',
+            transitionDelay: pickerClosing ? '150ms' : '0ms',
+          }
+        : { opacity: 0 }
+      : undefined
+    const maskStyle: React.CSSProperties | undefined = pickerNavHole
+      ? {
+          maskImage: pickerNavHole.mask,
+          WebkitMaskImage: pickerNavHole.mask,
+          maskSize: '100% 100%',
+          WebkitMaskSize: '100% 100%',
+          maskRepeat: 'no-repeat',
+          WebkitMaskRepeat: 'no-repeat',
+        }
+      : undefined
     const trigger = (
       <button
         type="button"
@@ -1407,6 +1468,43 @@ const SelectorRow = memo(function SelectorRow({
           )}
           <span className="min-w-0 flex-1 truncate">{selectedName}</span>
         </span>
+      </button>
+    )
+    const showTriggerPing = (!!selectedProxy && !NO_DELAY_TYPES.has(selectedProxy.type.toLowerCase())) || isSmart
+    const renderTriggerPingButton = (interactive: boolean) => (
+      <button
+        type="button"
+        aria-label={selectedProxy ? `Замерить сервер ${selector.now}` : `Замерить серверы ${selectorName}`}
+        className={cn(
+          'flex min-w-7 touch-manipulation items-center justify-end bg-transparent text-xs font-medium tabular-nums select-none [-webkit-touch-callout:none]',
+          delayColor(selectedDelay)
+        )}
+        disabled={selectedProxy && !NO_DELAY_TYPES.has(selectedProxy.type.toLowerCase()) ? isTestingSelected : isTestingSmart}
+        tabIndex={interactive ? undefined : -1}
+        {...(interactive ? pickerTriggerPingTooltip.triggerProps : {})}
+        onClick={
+          interactive
+            ? (event) => {
+                event.stopPropagation()
+                if (pickerTriggerPingTooltip.consumeClick()) return
+                if (selectedProxy && !NO_DELAY_TYPES.has(selectedProxy.type.toLowerCase()) && !isTestingSelected && selector.now) {
+                  void onTestSingle(selector.now)
+                } else if (isSmart && !isTestingSmart) {
+                  onTestAll(selectorName)
+                }
+              }
+            : undefined
+        }
+      >
+        {(selectedProxy && !NO_DELAY_TYPES.has(selectedProxy.type.toLowerCase()) ? isTestingSelected : isTestingSmart) ? (
+          <Spinner variant="dots" />
+        ) : hasDelayHistory(selectedProxy) ? (
+          selectedDelay || <GraveIcon size={14} />
+        ) : isSmart && showSelectedDelay ? (
+          selectedDelay
+        ) : (
+          <IconBolt size={13} className="text-foreground" />
+        )}
       </button>
     )
     const pickerHeading = (
@@ -1466,52 +1564,12 @@ const SelectorRow = memo(function SelectorRow({
     if (isMobileViewport) {
       return (
         <Dialog open={isOpen} onOpenChange={onPickerOpenChange}>
-          <div className="relative isolate" ref={pickerAnchorRef}>
+          <div className="relative isolate" style={anchorStyle} ref={pickerAnchorRef}>
             <DialogTrigger render={trigger} />
             <div className="absolute right-2.5 bottom-2.5 z-10 flex items-center">
-              {(selectedProxy && !NO_DELAY_TYPES.has(selectedProxy.type.toLowerCase())) || isSmart ? (
+              {showTriggerPing ? (
                 <Tooltip open={pickerTriggerPingTooltip.open} onOpenChange={pickerTriggerPingTooltip.setOpen}>
-                  <TooltipTrigger
-                    closeOnClick={false}
-                    render={
-                      <button
-                        type="button"
-                        aria-label={selectedProxy ? `Замерить сервер ${selector.now}` : `Замерить серверы ${selectorName}`}
-                        className={cn(
-                          'flex min-w-7 touch-manipulation items-center justify-end bg-transparent text-xs font-medium tabular-nums select-none [-webkit-touch-callout:none]',
-                          delayColor(selectedDelay)
-                        )}
-                        disabled={
-                          selectedProxy && !NO_DELAY_TYPES.has(selectedProxy.type.toLowerCase()) ? isTestingSelected : isTestingSmart
-                        }
-                        {...pickerTriggerPingTooltip.triggerProps}
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          if (pickerTriggerPingTooltip.consumeClick()) return
-                          if (
-                            selectedProxy &&
-                            !NO_DELAY_TYPES.has(selectedProxy.type.toLowerCase()) &&
-                            !isTestingSelected &&
-                            selector.now
-                          ) {
-                            void onTestSingle(selector.now)
-                          } else if (isSmart && !isTestingSmart) {
-                            onTestAll(selectorName)
-                          }
-                        }}
-                      >
-                        {(selectedProxy && !NO_DELAY_TYPES.has(selectedProxy.type.toLowerCase()) ? isTestingSelected : isTestingSmart) ? (
-                          <Spinner variant="dots" />
-                        ) : hasDelayHistory(selectedProxy) ? (
-                          selectedDelay || <GraveIcon size={14} />
-                        ) : isSmart && showSelectedDelay ? (
-                          selectedDelay
-                        ) : (
-                          <IconBolt size={13} className="text-foreground" />
-                        )}
-                      </button>
-                    }
-                  />
+                  <TooltipTrigger closeOnClick={false} render={renderTriggerPingButton(true)} />
                   {groupPingHistory.length > 0 ? (
                     <TooltipContent side="top" className="p-2">
                       <DelayHistoryList history={groupPingHistory} />
@@ -1546,24 +1604,14 @@ const SelectorRow = memo(function SelectorRow({
               transform: 'none',
               display: 'block',
               pointerEvents: 'none',
+              ...maskStyle,
             }}
           >
             <m.div
               ref={pickerCardRef}
-              initial={{ clipPath: closedClipPath, ...pickerBoxes.from }}
-              animate={{
-                clipPath: pickerClosing
-                  ? PICKER_OPEN_CLIP_PATH
-                  : pickerAnimationReady
-                    ? [closedClipPath, PICKER_OPEN_CLIP_PATH]
-                    : closedClipPath,
-                ...(pickerClosing ? pickerBoxes.from : pickerBoxes.to),
-              }}
-              transition={
-                pickerClosing
-                  ? { duration: 0.3, ease: PICKER_EASE }
-                  : { duration: 0, clipPath: { duration: pickerAnimationReady ? 0.3 : 0, ease: PICKER_EASE } }
-              }
+              initial={pickerBoxes.from}
+              animate={pickerExpanded ? pickerBoxes.to : pickerBoxes.from}
+              transition={{ duration: 0.3, ease: PICKER_EASE }}
               onAnimationComplete={() => {
                 if (!pickerClosing) return
                 if (activePickerSelector === selectorName) onPickerChange(null)
@@ -1575,13 +1623,16 @@ const SelectorRow = memo(function SelectorRow({
                 setSearchOpen(false)
                 setSearchQuery('')
               }}
-              className="bg-input-background border-border text-foreground ring-border max-h-[70dvh] min-w-0 overflow-hidden rounded-xl font-sans shadow-xl ring-1 ring-inset pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+              className={cn(
+                'bg-input-background border-border text-foreground ring-border max-h-[70dvh] min-w-0 overflow-hidden rounded-xl font-sans ring-1 transition-shadow duration-300 ring-inset pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]',
+                pickerExpanded ? 'shadow-xl' : 'shadow-none'
+              )}
             >
               <m.div
                 className="flex h-full min-w-0 flex-col gap-2.5 px-2.5 py-3 sm:px-3"
-                style={pickerClosing ? { width: pickerBoxes.to.width, height: pickerBoxes.to.height } : undefined}
+                style={pickerAnimationReady ? { width: pickerBoxes.to.width, height: pickerBoxes.to.height } : undefined}
                 initial={false}
-                animate={{ opacity: pickerClosing ? 0 : 1 }}
+                animate={{ opacity: pickerAnimationReady && !pickerClosing ? 1 : 0 }}
                 transition={{ duration: 0.15, ease: 'linear' }}
               >
                 <DialogHeader ref={pickerHeaderRef} className="gap-2">
@@ -1723,12 +1774,7 @@ const SelectorRow = memo(function SelectorRow({
                     </div>
                   )}
                 </DialogHeader>
-                <m.div
-                  className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: pickerAnimationReady && !pickerClosing ? 1 : 0 }}
-                  transition={{ duration: 0.2, ease: PICKER_EASE }}
-                >
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                   <div ref={pickerGridRef} className="text-foreground grid grid-cols-2 content-start gap-2 font-sans">
                     {pickerProxies.length > 0 ? (
                       proxyCards
@@ -1736,17 +1782,20 @@ const SelectorRow = memo(function SelectorRow({
                       <div className="text-muted-foreground col-span-full py-6 text-center text-sm">Ничего не найдено</div>
                     )}
                   </div>
-                </m.div>
+                </div>
               </m.div>
               <m.div
                 aria-hidden="true"
                 className="pointer-events-none absolute top-0 left-0"
                 style={{ ...pickerTextStyle, width: pickerBoxes.from.width, height: pickerBoxes.from.height }}
-                initial={false}
-                animate={{ opacity: pickerClosing ? 1 : 0 }}
-                transition={{ duration: 0.15, delay: pickerClosing ? 0.15 : 0, ease: 'linear' }}
+                initial={{ opacity: 1 }}
+                animate={{ opacity: pickerAnimationReady && !pickerClosing ? 0 : 1 }}
+                transition={{ duration: 0.15, ease: 'linear' }}
               >
                 {trigger}
+                {showTriggerPing ? (
+                  <div className="absolute right-2.5 bottom-2.5 z-10 flex items-center">{renderTriggerPingButton(false)}</div>
+                ) : null}
               </m.div>
             </m.div>
           </DialogContent>
@@ -2283,7 +2332,7 @@ export function SelectorsPanel({ clashApiPort, mode, clashApiSecret, clashApiUni
       <TooltipProvider delayDuration={500}>
         <div
           data-panel-scroll
-          className="absolute inset-x-2.5 top-2.5 bottom-4 scrollbar-thin overflow-y-auto pb-17 md:inset-4 md:pb-0 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+          className="absolute inset-x-0 top-2.5 bottom-4 scrollbar-thin overflow-y-auto px-2.5 pb-[calc(var(--mobile-panel-content-clearance)-1rem)] md:inset-y-4 md:[scrollbar-gutter:stable] md:pr-2 md:pb-0 md:pl-4 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
         >
           {display === 'double_column' || display === 'triple_column' ? (
             <div className="flex items-start gap-4">
