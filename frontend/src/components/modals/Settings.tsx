@@ -1,5 +1,15 @@
 import { useMobileNavStyle } from '@/lib/mobile-nav-style'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { ClearIcon } from '@/components/ui/clear-icon'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -23,6 +33,7 @@ import {
 } from '@tabler/icons-react'
 import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { apiCall } from '../../lib/api'
+import { amneziaFootprint, MARKER_PREFIX, type AmneziaFootprint } from '../../lib/amneziaPremium'
 import { saveStatusBarStyle, type StatusBarStyle } from '../../lib/status-bar-style'
 import { applyEmojiFont } from '../../lib/theme'
 import { saveProxyLabelStyle, type ProxyLabelStyle } from '../../lib/proxy-label-style'
@@ -142,6 +153,13 @@ const pluginSettings: ToggleSetting[] = [
     path: 'plugins.multi_router',
     title: 'Несколько роутеров',
     description: 'Сохранение, применение и бэкап конфигов на выбранные роутеры',
+  },
+  {
+    id: 'amnezia-premium',
+    key: 'amneziaPremium',
+    path: 'plugins.amnezia_premium',
+    title: 'Amnezia Premium',
+    description: 'Вкладка с подпиской Amnezia Premium: импорт, переключение стран, обновление конфига',
   },
 ]
 
@@ -848,16 +866,17 @@ function AuthSettingsField({
   )
 }
 
-export function SettingsModal() {
+export function SettingsModal({ onStripAmneziaBlocks }: { onStripAmneziaBlocks: () => void }) {
   const liquidGlass = useMobileNavStyle((s) => s.liquidGlass)
   const setLiquidGlass = useMobileNavStyle((s) => s.setLiquidGlass)
   const collapseMobileNav = useMobileNavStyle((s) => s.collapseMobileNav)
   const setCollapseMobileNav = useMobileNavStyle((s) => s.setCollapseMobileNav)
   const selectorsStatusBar = useMobileNavStyle((s) => s.selectorsStatusBar)
   const setSelectorsStatusBar = useMobileNavStyle((s) => s.setSelectorsStatusBar)
-  const { state, dispatch, showToast } = useAppContext({ includeSettings: true })
+  const { state, dispatch, showToast } = useAppContext({ includeConfigs: true, includeSettings: true })
   const { modals } = useModalContext()
   const { settings } = state
+  const [amneziaOffDialog, setAmneziaOffDialog] = useState<AmneziaFootprint | null>(null)
 
   const close = useCallback(() => dispatch({ type: 'SHOW_MODAL', modal: 'showSettingsModal', show: false }), [dispatch])
 
@@ -884,11 +903,52 @@ export function SettingsModal() {
 
   const toggleSetting = useCallback(
     async (item: ToggleSetting, value: boolean) => {
+      // Выключение плагина Amnezia Premium при импортированной подписке:
+      // предупреждение + удаление всех следов (блоки в config.yaml, файл провайдера).
+      if (item.path === 'plugins.amnezia_premium' && value === false) {
+        const cfg = state.configs.find((c) => c.file.endsWith('/config.yaml') || c.file === 'config.yaml')
+        const footprint = cfg ? amneziaFootprint(cfg.content) : null
+        if (footprint?.present) {
+          setAmneziaOffDialog(footprint)
+          return
+        }
+      }
       const ok = await saveSetting(item.path, value)
       if (ok) dispatch({ type: 'SET_SETTINGS', settings: { [item.key]: value } as Partial<AppSettings> })
     },
-    [dispatch, saveSetting]
+    [dispatch, saveSetting, state.configs]
   )
+
+  /** Подтверждение выключения: удаляем следы Amnezia Premium и сохраняем тумблер. */
+  const confirmAmneziaOff = useCallback(async () => {
+    const footprint = amneziaOffDialog
+    setAmneziaOffDialog(null)
+
+    if (footprint) {
+      // Блоки маркеров удаляем в App (там же, где активный редактор), чтобы
+      // синхронизировать и стор, и смонтированный редактор одновременно.
+      onStripAmneziaBlocks()
+      if (footprint.providerPath) {
+        const fileCfg = state.configs.find((c) => c.file === footprint.providerPath)
+        // Удаляем только файл, который сгенерировали мы (содержит строки-маркеры).
+        if (fileCfg?.content.includes(MARKER_PREFIX)) {
+          const res = await fetch('/api/configs', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file: footprint.providerPath }),
+          }).catch(() => null)
+          // Бэкенд всегда отвечает HTTP 200: статус — в success/error тела, не в status-коде.
+          const delData = (await res?.json().catch(() => null)) as { error?: string } | null
+          if (res && !delData?.error) dispatch({ type: 'REMOVE_CONFIG', file: footprint.providerPath })
+          else if (delData?.error) showToast(`Файл провайдера не удалён: ${delData.error}`, 'error')
+        }
+      }
+      showToast('Блоки Amnezia Premium удалены из config.yaml. Сохраните конфиг, чтобы изменения вступили в силу.', 'success')
+    }
+
+    const ok = await saveSetting('plugins.amnezia_premium', false)
+    if (ok) dispatch({ type: 'SET_SETTINGS', settings: { amneziaPremium: false } })
+  }, [amneziaOffDialog, state.configs, dispatch, onStripAmneziaBlocks, saveSetting, showToast])
 
   const setCheckInterval = useCallback(
     async (item: IntervalSetting, value: number) => {
@@ -1059,426 +1119,461 @@ export function SettingsModal() {
   ]
 
   return (
-    <Dialog open={modals.showSettingsModal} onOpenChange={(open) => !open && close()}>
-      <DialogContent className="flex h-[79dvh]! max-w-xl! flex-col overflow-hidden md:h-142!">
-        <DialogHeader className="shrink-0">
-          <DialogTitle className="flex items-center gap-2">
-            <IconSettings size={24} className="text-chart-2" /> Настройки
-          </DialogTitle>
-        </DialogHeader>
+    <>
+      <Dialog open={modals.showSettingsModal} onOpenChange={(open) => !open && close()}>
+        <DialogContent className="flex h-[79dvh]! max-w-xl! flex-col overflow-hidden md:h-142!">
+          <DialogHeader className="shrink-0">
+            <DialogTitle className="flex items-center gap-2">
+              <IconSettings size={24} className="text-chart-2" /> Настройки
+            </DialogTitle>
+          </DialogHeader>
 
-        <Tabs defaultValue="general" className="flex flex-1 flex-col overflow-hidden">
-          <div className="scrollbar-none overflow-x-auto overflow-y-hidden [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-            <TabsList
-              variant="line"
-              className="border-border w-max shrink-0 justify-start gap-2 rounded-none border-b px-0 whitespace-nowrap"
-            >
-              <TabsTrigger value="general">Общие</TabsTrigger>
-              <TabsTrigger value="gui">Xray</TabsTrigger>
-              <TabsTrigger value="clash-api">Mihomo</TabsTrigger>
-              <TabsTrigger value="updates">Обновления</TabsTrigger>
-              <TabsTrigger value="plugins">Плагины</TabsTrigger>
-            </TabsList>
-          </div>
-
-          <ScrollArea className="-mx-5 min-h-0 flex-1">
-            <div className="px-5">
-              <TabsContent value="general">
-                <FieldGroup className="gap-0!">
-                  <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Оформление</p>
-                  <Field orientation="horizontal" className="px-0 py-3">
-                    <FieldContent>
-                      <FieldLabel htmlFor="theme">Тема страницы</FieldLabel>
-                      <FieldDescription className="text-[13px]">Ручной режим или синхронизация с системой</FieldDescription>
-                    </FieldContent>
-                    <Select
-                      value={settings.theme}
-                      items={Object.fromEntries(themeOptions.map((o) => [o.value, o.label]))}
-                      onValueChange={setTheme}
-                    >
-                      <SelectTrigger id="theme" className="w-32">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          {themeOptions.map((item) => (
-                            <SelectItem key={item.value} value={item.value}>
-                              {item.label}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Separator className="my-0" />
-                  <Field orientation="horizontal" className="px-0 py-3">
-                    <FieldContent>
-                      <FieldLabel htmlFor="emoji-font">Шрифт эмоджи</FieldLabel>
-                      <FieldDescription className="text-[13px]">
-                        Используется для отображения флагов и других эмоджи. Шрифты отличные от Twemoji должны быть установлены в системе.
-                      </FieldDescription>
-                    </FieldContent>
-                    <Select
-                      value={settings.emojiFont}
-                      items={Object.fromEntries(emojiFontOptions.map((o) => [o.value, o.label]))}
-                      onValueChange={setEmojiFont}
-                    >
-                      <SelectTrigger id="emoji-font" className="w-42">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          {emojiFontOptions.map((item) => (
-                            <SelectItem key={item.value} value={item.value}>
-                              {item.label}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Separator className="my-0" />
-                  <Field orientation="horizontal" className="px-0 py-3">
-                    <FieldContent>
-                      <FieldLabel htmlFor="status-bar-style">Стиль статус-бара</FieldLabel>
-                      <FieldDescription className="text-[13px]">Оформление рамки состояния сервиса</FieldDescription>
-                    </FieldContent>
-                    <Select
-                      value={settings.statusBarStyle}
-                      items={Object.fromEntries(statusBarStyleOptions.map((o) => [o.value, o.label]))}
-                      onValueChange={setStatusBarStyle}
-                    >
-                      <SelectTrigger id="status-bar-style" className="w-42">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          {statusBarStyleOptions.map((item) => (
-                            <SelectItem key={item.value} value={item.value}>
-                              {item.label}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Separator className="my-0" />
-                  <Field orientation="horizontal" className="px-0 py-3">
-                    <FieldContent>
-                      <FieldLabel htmlFor="mobile-liquid-glass">Эффекты стекла</FieldLabel>
-                      <FieldDescription className="text-[13px]">Использовать эффекты стекла на мобильной панели вкладок</FieldDescription>
-                    </FieldContent>
-                    <Switch id="mobile-liquid-glass" checked={liquidGlass} onCheckedChange={setLiquidGlass} />
-                  </Field>
-                  <Separator className="my-0" />
-                  <Field orientation="horizontal" className="px-0 py-3">
-                    <FieldContent>
-                      <FieldLabel htmlFor="mobile-collapse-nav">Сворачивать панель вкладок</FieldLabel>
-                      <FieldDescription className="text-[13px]">Сворачивать мобильную панель вкладок при прокрутке вниз</FieldDescription>
-                    </FieldContent>
-                    <Switch id="mobile-collapse-nav" checked={collapseMobileNav} onCheckedChange={setCollapseMobileNav} />
-                  </Field>
-                  <Separator className="my-0" />
-                  <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Редактор</p>
-                  <HiddenFilesField hiddenFiles={settings.hiddenConfigFiles} onRemoveFile={removeHiddenFile} />
-                  <Separator className="my-0" />
-                  <ConfigHistorySnapshotsField value={settings.configHistoryMaxSnapshots} onSave={setConfigHistoryMaxSnapshots} />
-                  <Separator className="my-0" />
-                  <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Авторизация</p>
-                  <AuthSettingsField authEnabled={settings.authEnabled} onToggle={toggleAuth} showToast={showToast} />
-                  <Separator className="my-0" />
-                  <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Журнал</p>
-                  <Field orientation="horizontal" className="px-0 py-3">
-                    <FieldContent>
-                      <FieldLabel htmlFor="timezone">Часовой пояс</FieldLabel>
-                      <FieldDescription className="text-[13px]">Сдвиг времени для записей в журнале</FieldDescription>
-                    </FieldContent>
-                    <Select
-                      value={String(settings.timezone)}
-                      items={Object.fromEntries(
-                        Array.from({ length: 27 }, (_, i) => {
-                          const v = String(i - 12)
-                          return [v, `UTC${i - 12 >= 0 ? '+' : ''}${v}`]
-                        })
-                      )}
-                      onValueChange={setTimezone}
-                    >
-                      <SelectTrigger id="timezone" className="w-30">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          {Array.from({ length: 27 }, (_, i) => i - 12).map((offset) => (
-                            <SelectItem key={offset} value={String(offset)}>
-                              UTC{offset >= 0 ? '+' : ''}
-                              {offset}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Separator className="my-0" />
-                  <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Тест подключений</p>
-                  <PingTestSettingsField
-                    key={`${settings.pingTestUrl}\x00${settings.pingTestTimeout}`}
-                    pingUrl={settings.pingTestUrl}
-                    pingTimeout={settings.pingTestTimeout}
-                    onSave={savePingTestSettings}
-                    showToast={showToast}
-                  />
-                </FieldGroup>
-              </TabsContent>
-
-              <TabsContent value="gui">
-                <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Режим GUI</p>
-                <Alert className="my-2 border-amber-500/20 bg-amber-100 p-2.75 text-yellow-600 dark:bg-[#2a1f0d] dark:text-amber-400">
-                  <IconAlertCircle className="size-4.5" />
-                  <AlertDescription className="text-xs leading-4.25 tracking-wide text-yellow-600 dark:text-amber-400">
-                    При включении визуализации JSON-коментарии будут утеряны, рекомендуется создать бэкап конфигураций.
-                  </AlertDescription>
-                </Alert>
-
-                <FieldGroup className="gap-0!">
-                  {guiSettings.map((item, index) => (
-                    <Fragment key={item.id}>
-                      <SwitchSettingField item={item} checked={settings[item.key]} onToggleSetting={toggleSetting} />
-                      {index < guiSettings.length - 1 && <Separator className="my-0" />}
-                    </Fragment>
-                  ))}
-                  <Separator className="my-0" />
-                  <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Тест подключений</p>
-                  <Field orientation="horizontal" className="px-0 py-3">
-                    <FieldContent>
-                      <FieldLabel htmlFor="ping-mode">Режим теста</FieldLabel>
-                      <FieldDescription className="text-[13px] whitespace-pre-line">
-                        Двойной: первый запрос с закрытием соединения для прогрева DNS/MUX, второй
-                        - сам тест.{'\n'} KeepAlive: первое соединение не закрывается, второй запрос идёт по нему же.
-                      </FieldDescription>
-                    </FieldContent>
-                    <Select
-                      value={settings.pingMode}
-                      items={Object.fromEntries(pingModeOptions.map((o) => [o.value, o.label]))}
-                      onValueChange={setPingMode}
-                    >
-                      <SelectTrigger id="ping-mode" className="w-45">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          {pingModeOptions.map((item) => (
-                            <SelectItem key={item.value} value={item.value}>
-                              {item.label}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                </FieldGroup>
-              </TabsContent>
-
-              <TabsContent value="clash-api">
-                <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Селекторы</p>
-                <FieldGroup className="gap-0!">
-                  <Field orientation="horizontal" className="px-0 py-3">
-                    <FieldContent>
-                      <FieldLabel htmlFor="proxy-label-style">Теги подключений</FieldLabel>
-                      <FieldDescription className="text-[13px]">Стиль тегов подключений</FieldDescription>
-                    </FieldContent>
-                    <Select
-                      value={settings.proxyLabelStyle}
-                      items={Object.fromEntries(proxyLabelStyleOptions.map((o) => [o.value, o.label]))}
-                      onValueChange={setProxyLabelStyle}
-                    >
-                      <SelectTrigger id="proxy-label-style" className="w-32">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          {proxyLabelStyleOptions.map((item) => (
-                            <SelectItem key={item.value} value={item.value}>
-                              {item.label}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Separator className="my-0" />
-                  <Field orientation="horizontal" className="px-0 py-3">
-                    <FieldContent>
-                      <FieldLabel htmlFor="hide-unavailable">Скрывать недоступные подключения</FieldLabel>
-                      <FieldDescription className="text-[13px]">
-                        Скрывать подключения из селекторов при наличии нескольких таймаутов подряд в истории проверок
-                      </FieldDescription>
-                    </FieldContent>
-                    <Switch
-                      id="hide-unavailable"
-                      checked={settings.hideUnavailableProxies}
-                      onCheckedChange={toggleHideUnavailable}
-                      aria-label="Скрывать недоступные подключения"
-                    />
-                  </Field>
-                  <Separator className="my-0" />
-                  <Field orientation="horizontal" className="px-0 py-3">
-                    <FieldContent>
-                      <FieldLabel htmlFor="hide-counter">Порог таймаутов</FieldLabel>
-                      <FieldDescription className="text-[13px]">Порог таймаутов подряд для скрытия подключений (1–10)</FieldDescription>
-                    </FieldContent>
-                    <NumberStepperInput
-                      id="hide-counter"
-                      value={settings.hideUnavailableProxiesCounter}
-                      min={1}
-                      max={10}
-                      onCommit={setHideCounter}
-                      className="w-17 shrink-0"
-                      inputClassName="px-2"
-                    />
-                  </Field>
-                  <Separator className="my-0" />
-                  <Field orientation="horizontal" className="px-0 py-3">
-                    <FieldContent>
-                      <FieldLabel htmlFor="proxy-sort">Сортировка</FieldLabel>
-                      <FieldDescription className="text-[13px]">
-                        Порядок отображения подключений в списке. Не влияет на fallback логику
-                      </FieldDescription>
-                    </FieldContent>
-                    <Select
-                      value={settings.proxySortOrder}
-                      items={Object.fromEntries(sortOrderOptions.map((o) => [o.value, o.label]))}
-                      onValueChange={setProxySortOrder}
-                    >
-                      <SelectTrigger id="proxy-sort" className="w-39">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          {sortOrderOptions.map((item) => (
-                            <SelectItem key={item.value} value={item.value}>
-                              {item.label}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Separator className="my-0" />
-                  <Field orientation="horizontal" className="px-0 py-3">
-                    <FieldContent>
-                      <FieldLabel htmlFor="selectors-status-bar">Статус-бар</FieldLabel>
-                      <FieldDescription className="text-[13px]">
-                        Отображать статус-бар в разделе Селекторы на мобильных устройствах
-                      </FieldDescription>
-                    </FieldContent>
-                    <Switch
-                      id="selectors-status-bar"
-                      checked={selectorsStatusBar}
-                      onCheckedChange={setSelectorsStatusBar}
-                      aria-label="Статус-бар"
-                    />
-                  </Field>
-                </FieldGroup>
-                <Separator className="my-2" />
-                <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Соединения</p>
-                <FieldGroup className="gap-0!">
-                  {clashApiSettings.map((item, index) => (
-                    <Fragment key={item.id}>
-                      <SwitchSettingField item={item} checked={settings[item.key]} onToggleSetting={toggleSetting} />
-                      {index < clashApiSettings.length - 1 && <Separator className="my-0" />}
-                    </Fragment>
-                  ))}
-                  <Separator className="my-0" />
-                  <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">DNS</p>
-                  <Field orientation="horizontal" className="px-0 py-3">
-                    <FieldContent>
-                      <FieldLabel htmlFor="auto-dns">Автовключение</FieldLabel>
-                      <FieldDescription className="text-[13px]">
-                        Автоматически включать управление DNS при ручном старте сервиса
-                      </FieldDescription>
-                    </FieldContent>
-                    <Select
-                      value={settings.autoDns}
-                      items={{ disabled: 'Выкл', enabled: 'Вкл', with_filter: 'Вкл+Авто' }}
-                      onValueChange={(v) => {
-                        void saveSetting('clash_api', { auto_dns: v }).then((ok) => {
-                          if (ok) dispatch({ type: 'SET_SETTINGS', settings: { autoDns: v as AutoDnsMode } })
-                        })
-                      }}
-                    >
-                      <SelectTrigger id="auto-dns" className="w-35">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          <SelectItem value="disabled">Выкл</SelectItem>
-                          <SelectItem value="enabled">Вкл</SelectItem>
-                          <SelectItem value="with_filter">Вкл+Авто</SelectItem>
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                </FieldGroup>
-              </TabsContent>
-
-              <TabsContent value="updates">
-                <FieldGroup className="gap-0!">
-                  {checkIntervalSettings.map((item) => (
-                    <Fragment key={item.id}>
-                      <IntervalSettingField item={item} value={settings[item.key]} onChangeInterval={setCheckInterval} />
-                      <Separator className="my-0" />
-                    </Fragment>
-                  ))}
-                  {updateSettings.map((item) => (
-                    <Fragment key={item.id}>
-                      <SwitchSettingField item={item} checked={settings[item.key]} onToggleSetting={toggleSetting} />
-                      <Separator className="my-0" />
-                    </Fragment>
-                  ))}
-                  <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Источники обновлений</p>
-                  <RepoSourceField
-                    repoKey="xrayRepo"
-                    label="Источник Xray"
-                    description="Репозиторий GitHub, с которого загружаются/проверяются обновления Xray"
-                    value={settings.xrayRepo}
-                    onSave={saveRepoSource}
-                    showToast={showToast}
-                  />
-                  <Separator className="my-0" />
-                  <RepoSourceField
-                    repoKey="mihomoRepo"
-                    label="Источник Mihomo"
-                    description="Репозиторий GitHub, с которого загружаются/проверяются обновления Mihomo"
-                    value={settings.mihomoRepo}
-                    onSave={saveRepoSource}
-                    showToast={showToast}
-                  />
-                  <Separator className="my-0" />
-                  <ProxySettingsField githubProxies={settings.githubProxies} onAddProxy={addProxy} onRemoveProxy={removeProxy} />
-                </FieldGroup>
-              </TabsContent>
-
-              <TabsContent value="plugins">
-                <Alert className="my-2 border-amber-500/20 bg-amber-100 p-2.75 text-yellow-600 dark:bg-[#2a1f0d] dark:text-amber-400">
-                  <IconAlertCircle className="size-4.5" />
-                  <AlertDescription className="text-xs leading-4.25 tracking-wide text-yellow-600 dark:text-amber-400">
-                    Функционал данного раздела экспериментален и не проходит тщательное тестирование. Использовать на свой страх и риск.
-                  </AlertDescription>
-                </Alert>
-
-                <FieldGroup className="gap-0!">
-                  {pluginSettings.map((item, index) => (
-                    <Fragment key={item.id}>
-                      <SwitchSettingField item={item} checked={settings[item.key]} onToggleSetting={toggleSetting} />
-                      {index < pluginSettings.length - 1 && <Separator className="my-0" />}
-                    </Fragment>
-                  ))}
-                </FieldGroup>
-              </TabsContent>
+          <Tabs defaultValue="general" className="flex flex-1 flex-col overflow-hidden">
+            <div className="scrollbar-none overflow-x-auto overflow-y-hidden [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+              <TabsList
+                variant="line"
+                className="border-border w-max shrink-0 justify-start gap-2 rounded-none border-b px-0 whitespace-nowrap"
+              >
+                <TabsTrigger value="general">Общие</TabsTrigger>
+                <TabsTrigger value="gui">Xray</TabsTrigger>
+                <TabsTrigger value="clash-api">Mihomo</TabsTrigger>
+                <TabsTrigger value="updates">Обновления</TabsTrigger>
+                <TabsTrigger value="plugins">Плагины</TabsTrigger>
+              </TabsList>
             </div>
-          </ScrollArea>
-        </Tabs>
-      </DialogContent>
-    </Dialog>
+
+            <ScrollArea className="-mx-5 min-h-0 flex-1">
+              <div className="px-5">
+                <TabsContent value="general">
+                  <FieldGroup className="gap-0!">
+                    <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Оформление</p>
+                    <Field orientation="horizontal" className="px-0 py-3">
+                      <FieldContent>
+                        <FieldLabel htmlFor="theme">Тема страницы</FieldLabel>
+                        <FieldDescription className="text-[13px]">Ручной режим или синхронизация с системой</FieldDescription>
+                      </FieldContent>
+                      <Select
+                        value={settings.theme}
+                        items={Object.fromEntries(themeOptions.map((o) => [o.value, o.label]))}
+                        onValueChange={setTheme}
+                      >
+                        <SelectTrigger id="theme" className="w-32">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {themeOptions.map((item) => (
+                              <SelectItem key={item.value} value={item.value}>
+                                {item.label}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <Separator className="my-0" />
+                    <Field orientation="horizontal" className="px-0 py-3">
+                      <FieldContent>
+                        <FieldLabel htmlFor="emoji-font">Шрифт эмоджи</FieldLabel>
+                        <FieldDescription className="text-[13px]">
+                          Используется для отображения флагов и других эмоджи. Шрифты отличные от Twemoji должны быть установлены в системе.
+                        </FieldDescription>
+                      </FieldContent>
+                      <Select
+                        value={settings.emojiFont}
+                        items={Object.fromEntries(emojiFontOptions.map((o) => [o.value, o.label]))}
+                        onValueChange={setEmojiFont}
+                      >
+                        <SelectTrigger id="emoji-font" className="w-42">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {emojiFontOptions.map((item) => (
+                              <SelectItem key={item.value} value={item.value}>
+                                {item.label}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <Separator className="my-0" />
+                    <Field orientation="horizontal" className="px-0 py-3">
+                      <FieldContent>
+                        <FieldLabel htmlFor="status-bar-style">Стиль статус-бара</FieldLabel>
+                        <FieldDescription className="text-[13px]">Оформление рамки состояния сервиса</FieldDescription>
+                      </FieldContent>
+                      <Select
+                        value={settings.statusBarStyle}
+                        items={Object.fromEntries(statusBarStyleOptions.map((o) => [o.value, o.label]))}
+                        onValueChange={setStatusBarStyle}
+                      >
+                        <SelectTrigger id="status-bar-style" className="w-42">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {statusBarStyleOptions.map((item) => (
+                              <SelectItem key={item.value} value={item.value}>
+                                {item.label}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <Separator className="my-0" />
+                    <Field orientation="horizontal" className="px-0 py-3">
+                      <FieldContent>
+                        <FieldLabel htmlFor="mobile-liquid-glass">Эффекты стекла</FieldLabel>
+                        <FieldDescription className="text-[13px]">Использовать эффекты стекла на мобильной панели вкладок</FieldDescription>
+                      </FieldContent>
+                      <Switch id="mobile-liquid-glass" checked={liquidGlass} onCheckedChange={setLiquidGlass} />
+                    </Field>
+                    <Separator className="my-0" />
+                    <Field orientation="horizontal" className="px-0 py-3">
+                      <FieldContent>
+                        <FieldLabel htmlFor="mobile-collapse-nav">Сворачивать панель вкладок</FieldLabel>
+                        <FieldDescription className="text-[13px]">Сворачивать мобильную панель вкладок при прокрутке вниз</FieldDescription>
+                      </FieldContent>
+                      <Switch id="mobile-collapse-nav" checked={collapseMobileNav} onCheckedChange={setCollapseMobileNav} />
+                    </Field>
+                    <Separator className="my-0" />
+                    <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Редактор</p>
+                    <HiddenFilesField hiddenFiles={settings.hiddenConfigFiles} onRemoveFile={removeHiddenFile} />
+                    <Separator className="my-0" />
+                    <ConfigHistorySnapshotsField value={settings.configHistoryMaxSnapshots} onSave={setConfigHistoryMaxSnapshots} />
+                    <Separator className="my-0" />
+                    <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Авторизация</p>
+                    <AuthSettingsField authEnabled={settings.authEnabled} onToggle={toggleAuth} showToast={showToast} />
+                    <Separator className="my-0" />
+                    <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Журнал</p>
+                    <Field orientation="horizontal" className="px-0 py-3">
+                      <FieldContent>
+                        <FieldLabel htmlFor="timezone">Часовой пояс</FieldLabel>
+                        <FieldDescription className="text-[13px]">Сдвиг времени для записей в журнале</FieldDescription>
+                      </FieldContent>
+                      <Select
+                        value={String(settings.timezone)}
+                        items={Object.fromEntries(
+                          Array.from({ length: 27 }, (_, i) => {
+                            const v = String(i - 12)
+                            return [v, `UTC${i - 12 >= 0 ? '+' : ''}${v}`]
+                          })
+                        )}
+                        onValueChange={setTimezone}
+                      >
+                        <SelectTrigger id="timezone" className="w-30">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {Array.from({ length: 27 }, (_, i) => i - 12).map((offset) => (
+                              <SelectItem key={offset} value={String(offset)}>
+                                UTC{offset >= 0 ? '+' : ''}
+                                {offset}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <Separator className="my-0" />
+                    <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Тест подключений</p>
+                    <PingTestSettingsField
+                      key={`${settings.pingTestUrl}\x00${settings.pingTestTimeout}`}
+                      pingUrl={settings.pingTestUrl}
+                      pingTimeout={settings.pingTestTimeout}
+                      onSave={savePingTestSettings}
+                      showToast={showToast}
+                    />
+                  </FieldGroup>
+                </TabsContent>
+
+                <TabsContent value="gui">
+                  <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Режим GUI</p>
+                  <Alert className="my-2 border-amber-500/20 bg-amber-100 p-2.75 text-yellow-600 dark:bg-[#2a1f0d] dark:text-amber-400">
+                    <IconAlertCircle className="size-4.5" />
+                    <AlertDescription className="text-xs leading-4.25 tracking-wide text-yellow-600 dark:text-amber-400">
+                      При включении визуализации JSON-коментарии будут утеряны, рекомендуется создать бэкап конфигураций.
+                    </AlertDescription>
+                  </Alert>
+
+                  <FieldGroup className="gap-0!">
+                    {guiSettings.map((item, index) => (
+                      <Fragment key={item.id}>
+                        <SwitchSettingField item={item} checked={settings[item.key]} onToggleSetting={toggleSetting} />
+                        {index < guiSettings.length - 1 && <Separator className="my-0" />}
+                      </Fragment>
+                    ))}
+                    <Separator className="my-0" />
+                    <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Тест подключений</p>
+                    <Field orientation="horizontal" className="px-0 py-3">
+                      <FieldContent>
+                        <FieldLabel htmlFor="ping-mode">Режим теста</FieldLabel>
+                        <FieldDescription className="text-[13px] whitespace-pre-line">
+                          Двойной: первый запрос с закрытием соединения для прогрева DNS/MUX, второй - сам тест.{'\n'} KeepAlive: первое
+                          соединение не закрывается, второй запрос идёт по нему же.
+                        </FieldDescription>
+                      </FieldContent>
+                      <Select
+                        value={settings.pingMode}
+                        items={Object.fromEntries(pingModeOptions.map((o) => [o.value, o.label]))}
+                        onValueChange={setPingMode}
+                      >
+                        <SelectTrigger id="ping-mode" className="w-45">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {pingModeOptions.map((item) => (
+                              <SelectItem key={item.value} value={item.value}>
+                                {item.label}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  </FieldGroup>
+                </TabsContent>
+
+                <TabsContent value="clash-api">
+                  <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Селекторы</p>
+                  <FieldGroup className="gap-0!">
+                    <Field orientation="horizontal" className="px-0 py-3">
+                      <FieldContent>
+                        <FieldLabel htmlFor="proxy-label-style">Теги подключений</FieldLabel>
+                        <FieldDescription className="text-[13px]">Стиль тегов подключений</FieldDescription>
+                      </FieldContent>
+                      <Select
+                        value={settings.proxyLabelStyle}
+                        items={Object.fromEntries(proxyLabelStyleOptions.map((o) => [o.value, o.label]))}
+                        onValueChange={setProxyLabelStyle}
+                      >
+                        <SelectTrigger id="proxy-label-style" className="w-32">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {proxyLabelStyleOptions.map((item) => (
+                              <SelectItem key={item.value} value={item.value}>
+                                {item.label}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <Separator className="my-0" />
+                    <Field orientation="horizontal" className="px-0 py-3">
+                      <FieldContent>
+                        <FieldLabel htmlFor="hide-unavailable">Скрывать недоступные подключения</FieldLabel>
+                        <FieldDescription className="text-[13px]">
+                          Скрывать подключения из селекторов при наличии нескольких таймаутов подряд в истории проверок
+                        </FieldDescription>
+                      </FieldContent>
+                      <Switch
+                        id="hide-unavailable"
+                        checked={settings.hideUnavailableProxies}
+                        onCheckedChange={toggleHideUnavailable}
+                        aria-label="Скрывать недоступные подключения"
+                      />
+                    </Field>
+                    <Separator className="my-0" />
+                    <Field orientation="horizontal" className="px-0 py-3">
+                      <FieldContent>
+                        <FieldLabel htmlFor="hide-counter">Порог таймаутов</FieldLabel>
+                        <FieldDescription className="text-[13px]">Порог таймаутов подряд для скрытия подключений (1–10)</FieldDescription>
+                      </FieldContent>
+                      <NumberStepperInput
+                        id="hide-counter"
+                        value={settings.hideUnavailableProxiesCounter}
+                        min={1}
+                        max={10}
+                        onCommit={setHideCounter}
+                        className="w-17 shrink-0"
+                        inputClassName="px-2"
+                      />
+                    </Field>
+                    <Separator className="my-0" />
+                    <Field orientation="horizontal" className="px-0 py-3">
+                      <FieldContent>
+                        <FieldLabel htmlFor="proxy-sort">Сортировка</FieldLabel>
+                        <FieldDescription className="text-[13px]">
+                          Порядок отображения подключений в списке. Не влияет на fallback логику
+                        </FieldDescription>
+                      </FieldContent>
+                      <Select
+                        value={settings.proxySortOrder}
+                        items={Object.fromEntries(sortOrderOptions.map((o) => [o.value, o.label]))}
+                        onValueChange={setProxySortOrder}
+                      >
+                        <SelectTrigger id="proxy-sort" className="w-39">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {sortOrderOptions.map((item) => (
+                              <SelectItem key={item.value} value={item.value}>
+                                {item.label}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <Separator className="my-0" />
+                    <Field orientation="horizontal" className="px-0 py-3">
+                      <FieldContent>
+                        <FieldLabel htmlFor="selectors-status-bar">Статус-бар</FieldLabel>
+                        <FieldDescription className="text-[13px]">
+                          Отображать статус-бар в разделе Селекторы на мобильных устройствах
+                        </FieldDescription>
+                      </FieldContent>
+                      <Switch
+                        id="selectors-status-bar"
+                        checked={selectorsStatusBar}
+                        onCheckedChange={setSelectorsStatusBar}
+                        aria-label="Статус-бар"
+                      />
+                    </Field>
+                  </FieldGroup>
+                  <Separator className="my-2" />
+                  <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Соединения</p>
+                  <FieldGroup className="gap-0!">
+                    {clashApiSettings.map((item, index) => (
+                      <Fragment key={item.id}>
+                        <SwitchSettingField item={item} checked={settings[item.key]} onToggleSetting={toggleSetting} />
+                        {index < clashApiSettings.length - 1 && <Separator className="my-0" />}
+                      </Fragment>
+                    ))}
+                    <Separator className="my-0" />
+                    <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">DNS</p>
+                    <Field orientation="horizontal" className="px-0 py-3">
+                      <FieldContent>
+                        <FieldLabel htmlFor="auto-dns">Автовключение</FieldLabel>
+                        <FieldDescription className="text-[13px]">
+                          Автоматически включать управление DNS при ручном старте сервиса
+                        </FieldDescription>
+                      </FieldContent>
+                      <Select
+                        value={settings.autoDns}
+                        items={{ disabled: 'Выкл', enabled: 'Вкл', with_filter: 'Вкл+Авто' }}
+                        onValueChange={(v) => {
+                          void saveSetting('clash_api', { auto_dns: v }).then((ok) => {
+                            if (ok) dispatch({ type: 'SET_SETTINGS', settings: { autoDns: v as AutoDnsMode } })
+                          })
+                        }}
+                      >
+                        <SelectTrigger id="auto-dns" className="w-35">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            <SelectItem value="disabled">Выкл</SelectItem>
+                            <SelectItem value="enabled">Вкл</SelectItem>
+                            <SelectItem value="with_filter">Вкл+Авто</SelectItem>
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  </FieldGroup>
+                </TabsContent>
+
+                <TabsContent value="updates">
+                  <FieldGroup className="gap-0!">
+                    {checkIntervalSettings.map((item) => (
+                      <Fragment key={item.id}>
+                        <IntervalSettingField item={item} value={settings[item.key]} onChangeInterval={setCheckInterval} />
+                        <Separator className="my-0" />
+                      </Fragment>
+                    ))}
+                    {updateSettings.map((item) => (
+                      <Fragment key={item.id}>
+                        <SwitchSettingField item={item} checked={settings[item.key]} onToggleSetting={toggleSetting} />
+                        <Separator className="my-0" />
+                      </Fragment>
+                    ))}
+                    <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Источники обновлений</p>
+                    <RepoSourceField
+                      repoKey="xrayRepo"
+                      label="Источник Xray"
+                      description="Репозиторий GitHub, с которого загружаются/проверяются обновления Xray"
+                      value={settings.xrayRepo}
+                      onSave={saveRepoSource}
+                      showToast={showToast}
+                    />
+                    <Separator className="my-0" />
+                    <RepoSourceField
+                      repoKey="mihomoRepo"
+                      label="Источник Mihomo"
+                      description="Репозиторий GitHub, с которого загружаются/проверяются обновления Mihomo"
+                      value={settings.mihomoRepo}
+                      onSave={saveRepoSource}
+                      showToast={showToast}
+                    />
+                    <Separator className="my-0" />
+                    <ProxySettingsField githubProxies={settings.githubProxies} onAddProxy={addProxy} onRemoveProxy={removeProxy} />
+                  </FieldGroup>
+                </TabsContent>
+
+                <TabsContent value="plugins">
+                  <Alert className="my-2 border-amber-500/20 bg-amber-100 p-2.75 text-yellow-600 dark:bg-[#2a1f0d] dark:text-amber-400">
+                    <IconAlertCircle className="size-4.5" />
+                    <AlertDescription className="text-xs leading-4.25 tracking-wide text-yellow-600 dark:text-amber-400">
+                      Функционал данного раздела экспериментален и не проходит тщательное тестирование. Использовать на свой страх и риск.
+                    </AlertDescription>
+                  </Alert>
+
+                  <FieldGroup className="gap-0!">
+                    {pluginSettings.map((item, index) => (
+                      <Fragment key={item.id}>
+                        <SwitchSettingField item={item} checked={settings[item.key]} onToggleSetting={toggleSetting} />
+                        {index < pluginSettings.length - 1 && <Separator className="my-0" />}
+                      </Fragment>
+                    ))}
+                  </FieldGroup>
+                </TabsContent>
+              </div>
+            </ScrollArea>
+          </Tabs>
+        </DialogContent>
+      </Dialog>
+      <AlertDialog open={!!amneziaOffDialog} onOpenChange={(o) => !o && setAmneziaOffDialog(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Отключить плагин Amnezia Premium?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {(() => {
+                const items: string[] = []
+                if (amneziaOffDialog?.nodeCount) items.push(`ноды (${amneziaOffDialog.nodeCount} шт.)`)
+                if (amneziaOffDialog?.groupCount) items.push('селектор-группу')
+                return (
+                  <>
+                    В config.yaml найден импорт Amnezia Premium. При отключении плагина будут удалены блоки с маркерами:{' '}
+                    {items.join(', ') || 'ноды и селектор'}
+                    {amneziaOffDialog?.providerPath ? (
+                      <>
+                        , а файл провайдера <span className="font-mono">{amneziaOffDialog.providerPath}</span> — с диска
+                      </>
+                    ) : null}
+                    .
+                    <br />
+                    <br />
+                    Изменения попадут в редактор конфигурации — сохраните конфиг, чтобы они вступили в силу.
+                  </>
+                )
+              })()}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Отмена</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void confirmAmneziaOff()}>Отключить и удалить</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   )
 }

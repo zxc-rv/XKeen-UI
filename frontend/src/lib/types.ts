@@ -47,6 +47,7 @@ export interface AppSettings {
   timezone: number
   authEnabled: boolean
   multiRouter: boolean
+  amneziaPremium: boolean
   hiddenConfigFiles: string[]
   configHistoryMaxSnapshots: number
   emojiFont: EmojiFont
@@ -165,6 +166,10 @@ export type AppAction =
   | { type: 'SET_CONFIGS'; configs: Config[] }
   | { type: 'UPDATE_CONFIG_DIRTY'; index: number; isDirty: boolean; content?: string }
   | { type: 'SAVE_CONFIG'; index: number; content: string }
+  /** Заменить/добавить запись о файле (точечно, без сброса чужих dirty-буферов). */
+  | { type: 'UPSERT_CONFIG'; file: string; content: string }
+  /** Убрать запись о файле (удалён с диска). */
+  | { type: 'REMOVE_CONFIG'; file: string }
   | { type: 'SET_SETTINGS'; settings: Partial<AppSettings> }
   | { type: 'SET_VERSION'; version: string; isOutdatedUI: boolean; isOutdatedCore: boolean }
   | { type: 'SET_DASHBOARD_PORT'; port: string | null; secret?: string | null; unix?: string | null }
