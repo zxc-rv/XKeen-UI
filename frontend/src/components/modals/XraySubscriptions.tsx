@@ -245,7 +245,7 @@ export function XraySubscriptions({
       const excludeRegex = parseSubscriptionFilter(record.settings.exclude_regex ?? '').regex
       const nodes = Object.entries(record.tags)
         .filter(([, tag]) => !excludeTags.includes(tag) && !excludeRegex?.test(tag))
-        .map(([, tag]) => tag)
+        .map(([, tag]) => (record.settings.tag_prefix ?? '') + tag + (record.settings.tag_suffix ?? ''))
         .filter((tag) => installedTags.has(tag))
       return {
         key: record.id,

@@ -1,3 +1,4 @@
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { GraveIcon } from '@/components/ui/ping-failed-icon'
 import { useLayoutEffect } from 'react'
 import { ProviderEditor } from '@/components/configuration/editor/ProviderEditor'
@@ -15,6 +16,7 @@ import {
 import {
   parseXraySubscriptionResponse,
   applyXraySubscriptionFingerprint,
+  applySubscriptionTags,
   isSubscriptionProxy,
   parseSubscriptionFilter,
   selectSubscriptionOutbounds,
@@ -118,6 +120,8 @@ export function XraySubscriptionDialog({
   const [subscriptionError, setSubscriptionError] = useState('')
   const [copied, setCopied] = useState(false)
   const [excludedTags, setExcludedTags] = useState<Set<string>>(() => new Set())
+  const [tagPrefix, setTagPrefix] = useState(managedRecord?.settings.tag_prefix ?? '')
+  const [tagSuffix, setTagSuffix] = useState(managedRecord?.settings.tag_suffix ?? '')
   const [customTags, setCustomTags] = useState<Record<string, string>>(() =>
     Object.fromEntries(Object.entries(managedRecord?.tags ?? {}).filter(([provider, installed]) => installed !== provider))
   )
@@ -133,10 +137,12 @@ export function XraySubscriptionDialog({
   const proxyNodes = previewNodes.filter(isSubscriptionProxy)
   const matchedTags = new Set(proxyNodes.filter((node) => parsedExcludeRegex.regex?.test(String(node.tag))).map((node) => String(node.tag)))
   const visibleNodes = proxyNodes.filter((node) => !matchedTags.has(String(node.tag)))
-  const selectedNodes = selectSubscriptionOutbounds(previewNodes, new Set([...excludedTags, ...matchedTags])).map((node) => {
-    const custom = customTags[String(node.tag)]?.trim()
-    return custom ? { ...node, tag: custom } : node
-  })
+  const selectedNodes = applySubscriptionTags(
+    selectSubscriptionOutbounds(previewNodes, new Set([...excludedTags, ...matchedTags])),
+    customTags,
+    tagPrefix,
+    tagSuffix
+  )
   const subscriptionJson = JSON.stringify({ outbounds: selectedNodes }, null, 2)
   const visibleSelectedCount = visibleNodes.filter((node) => !excludedTags.has(String(node.tag))).length
   const showAddForm = addMode && !subscriptionPreview
@@ -338,6 +344,8 @@ export function XraySubscriptionDialog({
     regexChanged ||
     normalizeHeaders(requestHeaders()) !== normalizeHeaders(savedHeaders) ||
     exclusionsChanged ||
+    tagPrefix !== (savedSettings.tag_prefix ?? '') ||
+    tagSuffix !== (savedSettings.tag_suffix ?? '') ||
     customTagsChanged
 
   async function saveMetadata() {
@@ -397,6 +405,8 @@ export function XraySubscriptionDialog({
             preview_revision: subscriptionPreview.source.previewRevision,
             exclude_tags: currentExcludeTags,
             exclude_regex: excludeRegex.trim(),
+            tag_prefix: tagPrefix,
+            tag_suffix: tagSuffix,
             tags: currentCustomTags,
           },
           { timeoutMs: 75000 }
@@ -660,6 +670,38 @@ export function XraySubscriptionDialog({
                           <SubscriptionInterval seconds={intervalSeconds} onChange={setIntervalSeconds} disabled={subscriptionLoading} />
                         </div>
                       </div>
+                      {serverManaged && subscriptionPreview && (
+                        <FieldGroup className="mt-2 grid gap-3 sm:grid-cols-2">
+                          <Field className="gap-1.5">
+                            <FieldLabel htmlFor="subscription-prefix" className="text-xs">
+                              Префикс тега
+                            </FieldLabel>
+                            <Input
+                              id="subscription-prefix"
+                              className="h-8 text-xs"
+                              placeholder="sub-"
+                              maxLength={256}
+                              value={tagPrefix}
+                              onChange={(event) => setTagPrefix(event.target.value)}
+                              disabled={subscriptionLoading}
+                            />
+                          </Field>
+                          <Field className="gap-1.5">
+                            <FieldLabel htmlFor="subscription-suffix" className="text-xs">
+                              Суффикс тега
+                            </FieldLabel>
+                            <Input
+                              id="subscription-suffix"
+                              className="h-8 text-xs"
+                              placeholder="-prefix"
+                              maxLength={256}
+                              value={tagSuffix}
+                              onChange={(event) => setTagSuffix(event.target.value)}
+                              disabled={subscriptionLoading}
+                            />
+                          </Field>
+                        </FieldGroup>
+                      )}
                       {serverManaged && (
                         <div className="mt-2 grid gap-1.5">
                           <Label className="text-xs">Fingerprint</Label>

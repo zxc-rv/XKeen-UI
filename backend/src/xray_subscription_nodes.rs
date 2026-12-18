@@ -135,10 +135,11 @@ pub(crate) fn is_service_outbound(node: &Value) -> bool {
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn reconcile(
     mut downloaded: Vec<Value>, exclude_tags: &BTreeSet<String>, exclude_regex: Option<&str>,
     known_tags: &BTreeMap<String, String>, reserved: &BTreeSet<String>, fingerprint: &str,
-    required_services: &BTreeSet<String>,
+    required_services: &BTreeSet<String>, (prefix, postfix): (&str, &str),
 ) -> Result<(Vec<Value>, BTreeMap<String, String>), &'static str> {
     if fingerprint != "inherit" && !FINGERPRINTS.contains(&fingerprint) {
         return Err("Неизвестный Fingerprint");
@@ -205,45 +206,55 @@ pub fn reconcile(
     let keep_tag =
         |tag: &str| !by_tag.get(tag).is_some_and(|node| is_service_outbound(node)) || available.contains(tag);
     let skip_excluded = |tag: &str| !by_tag.get(tag).is_some_and(|node| is_service_outbound(node)) && is_excluded(tag);
+    let decorate = |provider: &str, tag: &str| {
+        if by_tag.get(provider).is_some_and(|node| is_service_outbound(node)) {
+            tag.to_owned()
+        } else {
+            format!("{prefix}{tag}{postfix}")
+        }
+    };
     let mut planned = BTreeMap::new();
     let mut occupied = reserved.clone();
-    for provider_tag in provider_tags
-        .iter()
-        .filter(|tag| keep_tag(tag) && !skip_excluded(tag))
-    {
+    for provider_tag in provider_tags.iter().filter(|tag| keep_tag(tag) && !skip_excluded(tag)) {
         if let Some(tag) = known_tags.get(provider_tag) {
-            if !occupied.insert(tag.clone()) {
+            if !occupied.insert(decorate(provider_tag, tag)) {
                 return Err("Тег подписки конфликтует с существующим Outbound");
             }
             planned.insert(provider_tag.clone(), tag.clone());
         }
     }
-    for provider_tag in provider_tags
-        .iter()
-        .filter(|tag| keep_tag(tag) && !skip_excluded(tag))
-    {
+    for provider_tag in provider_tags.iter().filter(|tag| keep_tag(tag) && !skip_excluded(tag)) {
         if planned.contains_key(provider_tag) {
             continue;
         }
         let mut tag = provider_tag.clone();
         let mut suffix = 2;
-        while !occupied.insert(tag.clone()) {
+        while !occupied.insert(decorate(provider_tag, &tag)) {
             tag = format!("{provider_tag} {suffix}");
             suffix += 1;
         }
         planned.insert(provider_tag.clone(), tag);
     }
+    // Persist base names so subsequent refreshes never apply the affixes twice.
+    let mut installed = BTreeMap::new();
+    for (provider, tag) in &planned {
+        let name = decorate(provider, tag);
+        if name.len() > 256 {
+            return Err("Слишком длинный тег подключения");
+        }
+        installed.insert(provider.as_str(), name);
+    }
     let downloaded_tags: BTreeSet<String> = by_tag.keys().map(|&tag| tag.to_owned()).collect();
     downloaded.retain(|node| node["tag"].as_str().is_some_and(|tag| available.contains(tag)));
     for node in &mut downloaded {
         let old = node["tag"].as_str().ok_or("Некорректный тег")?;
-        let new_tag = planned.get(old).ok_or("Не удалось определить узел подписки")?;
+        let new_tag = installed.get(old).ok_or("Не удалось определить узел подписки")?;
         node["tag"] = new_tag.clone().into();
         for pointer in OUTBOUND_REFERENCE_PATHS {
             if let Some(reference) = node.pointer_mut(pointer) {
                 let name = reference.as_str().ok_or("Некорректная ссылка на Outbound")?;
                 if available.contains(name) {
-                    *reference = planned
+                    *reference = installed
                         .get(name)
                         .ok_or("Не удалось сопоставить зависимый Outbound")?
                         .clone()
@@ -305,6 +316,7 @@ mod tests {
             &reserved,
             "firefox",
             &BTreeSet::new(),
+            ("", ""),
         )
         .unwrap();
         assert_eq!(updated[0]["tag"], "proxy-original");
@@ -333,6 +345,7 @@ mod tests {
             &BTreeSet::new(),
             "inherit",
             &BTreeSet::new(),
+            ("", ""),
         )
         .unwrap();
         assert_eq!(updated.len(), 50);
@@ -356,7 +369,17 @@ mod tests {
         let known = BTreeMap::from([("external-service".to_owned(), "installed-service".to_owned())]);
         let required = BTreeSet::from(["installed-service".to_owned()]);
         let reserved = BTreeSet::from(["relay".to_owned()]);
-        let (updated, tags) = reconcile(nodes, &excluded, None, &known, &reserved, "inherit", &required).unwrap();
+        let (updated, tags) = reconcile(
+            nodes,
+            &excluded,
+            None,
+            &known,
+            &reserved,
+            "inherit",
+            &required,
+            ("", ""),
+        )
+        .unwrap();
         assert_eq!(updated.len(), 4);
         assert_eq!(
             updated[0]["streamSettings"]["xhttpSettings"]["downloadSettings"]["sockopt"]["dialerProxy"],
@@ -379,6 +402,7 @@ mod tests {
                 &BTreeSet::new(),
                 "inherit",
                 &BTreeSet::new(),
+                ("", ""),
             )
             .is_err()
         );
@@ -397,6 +421,7 @@ mod tests {
             &BTreeSet::new(),
             "inherit",
             &BTreeSet::new(),
+            ("", ""),
         )
         .unwrap_err();
 
@@ -425,6 +450,7 @@ mod tests {
             &BTreeSet::new(),
             "inherit",
             &BTreeSet::new(),
+            ("", ""),
         )
         .unwrap();
         let (all, _) = reconcile(
@@ -435,6 +461,7 @@ mod tests {
             &BTreeSet::new(),
             "inherit",
             &BTreeSet::new(),
+            ("", ""),
         )
         .unwrap();
 
@@ -465,6 +492,7 @@ mod tests {
             &BTreeSet::new(),
             "inherit",
             &BTreeSet::new(),
+            ("", ""),
         )
         .unwrap();
         assert_eq!(initial.len(), 1);
@@ -478,6 +506,7 @@ mod tests {
             &BTreeSet::new(),
             "inherit",
             &BTreeSet::new(),
+            ("", ""),
         )
         .unwrap();
         let tags: Vec<_> = refreshed.iter().map(|node| node["tag"].as_str().unwrap()).collect();
@@ -503,6 +532,7 @@ mod tests {
             &BTreeSet::new(),
             "inherit",
             &BTreeSet::new(),
+            ("", ""),
         )
         .unwrap();
         assert_eq!(reconciled.len(), 2);
@@ -520,8 +550,37 @@ mod tests {
                 &BTreeSet::new(),
                 "inherit",
                 &BTreeSet::new(),
+                ("", ""),
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn affixes_preserve_base_names_and_service_tags_on_refresh() {
+        let nodes = vec![
+            json!({"tag":"a","protocol":"vless","proxySettings":{"tag":"b"}}),
+            json!({"tag":"b","protocol":"trojan","proxySettings":{"tag":"direct"}}),
+            json!({"tag":"direct","protocol":"freedom"}),
+        ];
+        let mut known = BTreeMap::from([("a".to_string(), "custom".to_string())]);
+        for _ in 0..2 {
+            let (out, tags) = reconcile(
+                nodes.clone(),
+                &BTreeSet::new(),
+                None,
+                &known,
+                &BTreeSet::new(),
+                "inherit",
+                &BTreeSet::new(),
+                ("sub-", "-vpn"),
+            )
+            .unwrap();
+            assert_eq!(out[0]["tag"], "sub-custom-vpn");
+            assert_eq!(out[0]["proxySettings"]["tag"], "sub-b-vpn");
+            assert_eq!(out[1]["tag"], "sub-b-vpn");
+            assert_eq!(out[2]["tag"], "direct");
+            known = tags;
+        }
     }
 }

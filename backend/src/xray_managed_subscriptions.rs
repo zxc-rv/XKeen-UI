@@ -34,6 +34,10 @@ struct Settings {
     #[serde(default)]
     interval_seconds: u32,
     fingerprint: String,
+    #[serde(default)]
+    tag_prefix: String,
+    #[serde(default)]
+    tag_suffix: String,
     /// Outbound tags excluded from the subscription. New provider nodes are
     /// included by default on refresh.
     #[serde(default)]
@@ -611,6 +615,8 @@ fn same_download_settings(previous: &Settings, next: &Settings) -> bool {
     previous.url == next.url
         && previous.headers == next.headers
         && previous.fingerprint == next.fingerprint
+        && previous.tag_prefix == next.tag_prefix
+        && previous.tag_suffix == next.tag_suffix
         && previous.exclude_tags == next.exclude_tags
         && previous.exclude_regex.trim() == next.exclude_regex.trim()
 }
@@ -807,6 +813,9 @@ fn validate_settings(settings: &Settings) -> Result<(), String> {
         || (settings.fingerprint != "inherit" && !FINGERPRINTS.contains(&settings.fingerprint.as_str()))
         || settings.exclude_regex.len() > 1024
         || (!settings.exclude_regex.trim().is_empty() && regex_lite::Regex::new(&settings.exclude_regex).is_err())
+        || [&settings.tag_prefix, &settings.tag_suffix]
+            .iter()
+            .any(|part| part.len() > 256 || part.chars().any(char::is_control))
         || settings.exclude_tags.len() > 1000
         || settings
             .exclude_tags
@@ -1247,6 +1256,7 @@ where
         &reserved,
         &saved.settings.fingerprint,
         &required_services,
+        (&saved.settings.tag_prefix, &saved.settings.tag_suffix),
     )?;
     let document = json!({"outbounds": planned});
     let content = serde_json::to_string_pretty(&document).map_err(|_| "Ошибка формирования конфигурации")?;
@@ -1891,6 +1901,8 @@ mod tests {
             headers: test_headers(),
             interval_seconds: 86_400,
             fingerprint: "inherit".into(),
+            tag_prefix: String::new(),
+            tag_suffix: String::new(),
             exclude_tags: BTreeSet::new(),
             exclude_regex: String::new(),
                 tags: None,
@@ -1923,6 +1935,8 @@ mod tests {
             headers: test_headers(),
             interval_seconds: 86_400,
             fingerprint: "inherit".into(),
+            tag_prefix: String::new(),
+            tag_suffix: String::new(),
             exclude_tags: BTreeSet::new(),
             exclude_regex: String::new(),
                 tags: None,
@@ -2009,6 +2023,8 @@ mod tests {
             headers: test_headers(),
             interval_seconds: 86_400,
             fingerprint: "inherit".into(),
+            tag_prefix: String::new(),
+            tag_suffix: String::new(),
             exclude_tags: BTreeSet::new(),
             exclude_regex: String::new(),
                 tags: None,
@@ -2032,6 +2048,8 @@ mod tests {
             headers: BTreeMap::new(),
             interval_seconds: 3_600,
             fingerprint: "inherit".into(),
+            tag_prefix: String::new(),
+            tag_suffix: String::new(),
             exclude_tags: BTreeSet::new(),
             exclude_regex: String::new(),
                 tags: None,
@@ -2052,6 +2070,8 @@ mod tests {
                 headers: test_headers(),
                 interval_seconds: 86_400,
                 fingerprint: "inherit".into(),
+                tag_prefix: String::new(),
+                tag_suffix: String::new(),
                 exclude_tags: BTreeSet::new(),
                 exclude_regex: String::new(),
                 tags: None,
@@ -2142,6 +2162,8 @@ mod tests {
                 headers: BTreeMap::new(),
                 interval_seconds: 3_600,
                 fingerprint: "firefox".into(),
+                tag_prefix: String::new(),
+                tag_suffix: String::new(),
                 exclude_tags: BTreeSet::new(),
                 exclude_regex: String::new(),
                 tags: None,
@@ -2203,6 +2225,8 @@ mod tests {
                 headers: BTreeMap::new(),
                 interval_seconds,
                 fingerprint: "inherit".into(),
+                tag_prefix: String::new(),
+                tag_suffix: String::new(),
                 exclude_tags: BTreeSet::new(),
                 exclude_regex: String::new(),
                 tags: None,
@@ -2263,6 +2287,8 @@ mod tests {
                 headers: BTreeMap::from([("x-hwid".into(), "fixed".into())]),
                 interval_seconds: 3_600,
                 fingerprint: "inherit".into(),
+                tag_prefix: String::new(),
+                tag_suffix: String::new(),
                 exclude_tags: BTreeSet::new(),
                 exclude_regex: String::new(),
                 tags: None,
