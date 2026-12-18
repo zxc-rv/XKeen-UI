@@ -1239,6 +1239,18 @@ const SelectorRow = memo(function SelectorRow({
         const orderOf = (name: string) => smartNodesForGroup[name]?.order ?? Number.MAX_SAFE_INTEGER
         result = [...result].sort((a, b) => orderOf(a) - orderOf(b))
       }
+    } else if (sortOrder === 'smart' && smartNodesForGroup) {
+      const hasWeights = result.some((name) => smartNodesForGroup[name] !== undefined)
+      if (hasWeights) {
+        result = [...result].sort((a, b) => {
+          const wa = smartNodesForGroup[a]?.weight
+          const wb = smartNodesForGroup[b]?.weight
+          if (wa === undefined && wb === undefined) return 0
+          if (wa === undefined) return 1
+          if (wb === undefined) return -1
+          return wb - wa
+        })
+      }
     } else if (sortOrder !== 'default') {
       result = sortProxyNames(result, sortOrder, allProxiesMap)
     }

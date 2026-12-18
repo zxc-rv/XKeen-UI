@@ -1066,6 +1066,7 @@ export function SettingsModal() {
     { value: 'default', label: 'По-умолчанию' },
     { value: 'name', label: 'По названию' },
     { value: 'ping', label: 'По пингу' },
+    { value: 'smart', label: 'По smart-весам' },
   ]
 
   return (

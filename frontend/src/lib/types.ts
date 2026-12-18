@@ -12,7 +12,7 @@ export interface Config {
   isDirty: boolean
 }
 
-export type ProxySortOrder = 'default' | 'name' | 'ping'
+export type ProxySortOrder = 'default' | 'name' | 'ping' | 'smart'
 
 export type PingMode = 'single' | 'double' | 'double_keep_alive'
 
