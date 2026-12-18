@@ -178,7 +178,7 @@ pub(crate) fn check_access(file: &str, state: &AppState) -> Result<bool, &'stati
     let is_xkeen = file.ends_with(".lst") || (file.ends_with(".json") && file.starts_with(XKEEN_CONF_DIR));
     let prefixes = get_allowed_prefixes(state, is_xkeen);
     if !is_path_allowed(file, &prefixes) {
-        return Err("Path not allowed");
+        return Err("Path not allowed: путь должен находиться в каталоге mihomo (или в доп. каталоге из настроек)");
     }
     Ok(file.ends_with(".lst"))
 }
@@ -278,6 +278,12 @@ pub async fn post_config(State(state): State<AppState>, Json(req): Json<ConfigRe
     } else {
         req.content
     };
+    if let Some(parent) = Path::new(&req.file).parent()
+        && !parent.as_os_str().is_empty()
+        && fs::create_dir_all(parent).is_err()
+    {
+        return api_error("Write error");
+    }
     if fs::write(&req.file, content).is_err() {
         return api_error("Write error");
     }
