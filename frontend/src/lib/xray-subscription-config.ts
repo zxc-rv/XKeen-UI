@@ -237,6 +237,8 @@ export type ManagedSubscriptionSettings = {
   interval_seconds: number
   fingerprint: string
   exclude_tags?: string[]
+  tag_prefix?: string
+  tag_suffix?: string
   exclude_regex?: string
 }
 
@@ -287,4 +289,25 @@ export function selectSubscriptionOutbounds<T extends Outbound>(nodes: T[], excl
     }
   }
   return nodes.filter((node) => selected.has(String(node.tag)))
+}
+
+export function applySubscriptionTags<T extends Outbound>(nodes: T[], custom: Record<string, string>, prefix: string, suffix: string): T[] {
+  const names = new Map<string, string>()
+  for (const node of nodes) {
+    if (!isSubscriptionProxy(node)) continue
+    const tag = String(node.tag)
+    const base = Object.hasOwn(custom, tag) ? custom[tag].trim() || tag : tag
+    const name = prefix + base + suffix
+    if (name !== tag) names.set(tag, name)
+  }
+  if (!names.size) return nodes
+  return nodes.map((node) => {
+    const name = names.get(node.tag)
+    if (!subscriptionReferenceFields(node).some(([parent, key]) => names.has(parent[key]))) {
+      return name ? { ...node, tag: name } : node
+    }
+    const copy = structuredClone(node)
+    for (const [parent, key] of subscriptionReferenceFields(copy)) parent[key] = names.get(parent[key]) ?? parent[key]
+    return name ? { ...copy, tag: name } : copy
+  })
 }
