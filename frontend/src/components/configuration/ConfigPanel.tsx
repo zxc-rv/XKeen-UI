@@ -1842,17 +1842,15 @@ export function ConfigPanel({
             )}
           </div>
 
-          {isMobile && mountedPanels.has('log') && (
-            <Activity mode={isLogPanel ? 'visible' : 'hidden'}>
-              <div className="relative min-h-0 flex-1">
-                <fieldset className="border-border absolute inset-x-2.5 top-1.5 bottom-21 rounded-xl border px-4">
-                  {!multiRouter && <legend className="px-1 text-sm font-medium">Журнал</legend>}
-                  <div className="absolute inset-0">
-                    <LogPanel embedded />
-                  </div>
-                </fieldset>
-              </div>
-            </Activity>
+          {isMobile && isLogPanel && (
+            <div className="relative min-h-0 flex-1">
+              <fieldset className="border-border absolute inset-x-2.5 top-1.5 bottom-21 rounded-xl border px-4">
+                {!multiRouter && <legend className="px-1 text-sm font-medium">Журнал</legend>}
+                <div className="absolute inset-0">
+                  <LogPanel embedded />
+                </div>
+              </fieldset>
+            </div>
           )}
 
           {mountConfig && (
