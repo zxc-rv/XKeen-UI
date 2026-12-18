@@ -126,8 +126,8 @@ function parseRouting(content: string) {
     /* */
   }
   return {
-    rules: (Array.isArray(routing.rules) ? structuredClone(routing.rules) : []) as Rule[],
-    balancers: (Array.isArray(routing.balancers) ? structuredClone(routing.balancers) : []) as Balancer[],
+    rules: (Array.isArray(routing.rules) ? routing.rules : []) as Rule[],
+    balancers: (Array.isArray(routing.balancers) ? routing.balancers : []) as Balancer[],
     domainStrategy: DOMAIN_STRATEGIES.includes(routing.domainStrategy) ? (routing.domainStrategy as string) : 'AsIs',
   }
 }
@@ -176,53 +176,35 @@ interface AvailableTags {
   outboundObjects: Record<string, any>
 }
 
-function collectTags(content: string | undefined, read: (json: any) => any[] | undefined): string[] {
-  try {
-    const items = content ? (read(parseJsonc(content)) ?? []) : []
-    return [...new Set<string>(items.filter((item) => item.tag).map((item) => item.tag))]
-  } catch {
-    return []
-  }
-}
-
 function readAvailable(configs: Config[]): AvailableTags {
-  const merged = (get: (json: any) => any[] | undefined): string[] => {
-    const seen = new Set<string>()
-    const result: string[] = []
-    for (const config of configs) {
-      for (const tag of collectTags(config.content, get)) {
-        if (seen.has(tag)) continue
-        seen.add(tag)
-        result.push(tag)
-      }
-    }
-    return result
-  }
-  const outboundObjects: Record<string, any> = {}
+  const outbounds = new Set<string>()
+  const inbounds = new Set<string>()
+  const balancers = new Set<string>()
+  const outboundObjects: Record<string, any> = Object.create(null)
   for (const config of configs) {
     try {
-      const items = parseJsonc(config.content)?.outbounds
-      if (!Array.isArray(items)) continue
-      for (const outbound of items) {
-        if (outbound && typeof outbound.tag === 'string' && outbound.tag && !(outbound.tag in outboundObjects)) {
-          outboundObjects[outbound.tag] = outbound
+      const json = parseJsonc(config.content)
+      if (Array.isArray(json?.inbounds)) {
+        for (const item of json.inbounds) if (item?.tag) inbounds.add(item.tag)
+      }
+      if (Array.isArray(json?.outbounds)) {
+        for (const outbound of json.outbounds) {
+          const tag = outbound?.tag
+          if (typeof tag === 'string' && tag && !outbounds.has(tag)) {
+            outbounds.add(tag)
+            outboundObjects[tag] = outbound
+          }
+          if (outbound?.protocol === 'loopback' && outbound.settings?.inboundTag) inbounds.add(outbound.settings.inboundTag)
         }
       }
+      if (Array.isArray(json?.routing?.balancers)) {
+        for (const item of json.routing.balancers) if (item?.tag) balancers.add(item.tag)
+      }
     } catch {
-      /* */
+      continue
     }
   }
-  return {
-    outbounds: merged((json) => json.outbounds),
-    inbounds: merged((json) => [
-      ...(json.inbounds ?? []),
-      ...(json.outbounds ?? [])
-        .filter((outbound: any) => outbound.protocol === 'loopback')
-        .map((outbound: any) => ({ tag: outbound.settings?.inboundTag })),
-    ]),
-    balancers: merged((json) => json.routing?.balancers),
-    outboundObjects,
-  }
+  return { outbounds: [...outbounds], inbounds: [...inbounds], balancers: [...balancers], outboundObjects }
 }
 
 interface Props {
@@ -241,7 +223,7 @@ export function GuiRouting({ editorRef, configs, activeConfigIndex }: Props) {
   const [balancers, setBalancers] = useState<Balancer[]>(routing.balancers)
   const [domainStrategy, setDomainStrategy] = useState(routing.domainStrategy)
   const [tab, setTab] = useState('rules')
-  const [available, setAvailable] = useState<AvailableTags>(() => readAvailable(configs))
+  const available = useMemo(() => readAvailable(configs), [configs])
   const configsRef = useRef(configs)
   const activeConfigIndexRef = useRef(activeConfigIndex)
   const autoApplyRef = useRef(autoApply)
@@ -287,20 +269,19 @@ export function GuiRouting({ editorRef, configs, activeConfigIndex }: Props) {
   }, [])
 
   useEffect(() => {
+    if (activeConfigIndexRef.current === activeConfigIndex) return
     const parsed = parseRouting(getActiveContent())
     rulesRef.current = parsed.rules
     setRules(parsed.rules)
     balancersRef.current = parsed.balancers
     setBalancers(parsed.balancers)
     setDomainStrategy(parsed.domainStrategy)
-    setAvailable(readAvailable(configsRef.current))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeConfigIndex])
 
   useEffect(() => {
     configsRef.current = configs
     activeConfigIndexRef.current = activeConfigIndex
-    setAvailable(readAvailable(configs))
   }, [configs, activeConfigIndex])
 
   useEffect(() => {

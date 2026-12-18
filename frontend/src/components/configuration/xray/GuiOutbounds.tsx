@@ -56,7 +56,7 @@ interface OutboundMeta {
 function parseOutbounds(content: string): Outbound[] {
   try {
     const json = parseJsonc(content)
-    if (Array.isArray(json?.outbounds)) return JSON.parse(JSON.stringify(json.outbounds))
+    if (Array.isArray(json?.outbounds)) return json.outbounds
   } catch {
     /* */
   }
@@ -147,8 +147,9 @@ interface Props {
 
 export function GuiOutbounds({ editorRef, configs, activeConfigIndex }: Props) {
   const { showToast } = useAppActions()
-  const [outbounds, setOutbounds] = useState<Outbound[]>(() => parseOutbounds(configs[activeConfigIndex]?.content ?? ''))
-  const history = usePingHistoryStore((state) => state.history)
+  const content = configs[activeConfigIndex]?.content ?? ''
+  const parsed = useMemo(() => parseOutbounds(content), [content])
+  const [outbounds, setOutbounds] = useState<Outbound[]>(parsed)
   const [testing, setTesting] = useState<Record<string, boolean>>({})
   const [link, setLink] = useState('')
   const [isPingingAll, setIsPingingAll] = useState(false)
@@ -175,13 +176,13 @@ export function GuiOutbounds({ editorRef, configs, activeConfigIndex }: Props) {
   }, [])
 
   useEffect(() => {
-    const list = parseOutbounds(configs[activeConfigIndex]?.content ?? '')
+    const list = parsed
+    if (list === outboundsRef.current) return
     if (JSON.stringify(list) === JSON.stringify(outboundsRef.current)) return
     outboundsRef.current = list
     cleanListRef.current = list
     setOutbounds(list)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeConfigIndex, configs])
+  }, [parsed])
 
   const syncToEditor = useCallback(
     (list: Outbound[]) => {
@@ -410,7 +411,6 @@ export function GuiOutbounds({ editorRef, configs, activeConfigIndex }: Props) {
                       index={index}
                       outbound={ob}
                       isDragging={draggingIndex === index}
-                      entries={history[tag] ?? []}
                       isTesting={!!testing[tag]}
                       onPing={handlePing}
                       onEdit={openEdit}
@@ -568,7 +568,6 @@ interface OutboundCardProps {
   index: number
   outbound: Outbound
   isDragging: boolean
-  entries: PingEntry[]
   isTesting: boolean
   onPing: (tag: string, outbound: Outbound) => void
   onEdit: (index: number) => void
@@ -576,11 +575,12 @@ interface OutboundCardProps {
   onDragStart: (e: React.MouseEvent | React.TouchEvent, index: number) => void
 }
 
+const emptyHistory: PingEntry[] = []
+
 const OutboundCard = memo(function OutboundCard({
   index,
   outbound,
   isDragging,
-  entries,
   isTesting,
   onPing,
   onEdit,
@@ -588,6 +588,7 @@ const OutboundCard = memo(function OutboundCard({
   onDragStart,
 }: OutboundCardProps) {
   const tag: string = typeof outbound?.tag === 'string' ? outbound.tag : ''
+  const entries = usePingHistoryStore((state) => state.history[tag] ?? emptyHistory)
   const meta = useMemo(() => extractMeta(outbound), [outbound])
   const last = entries.length > 0 ? entries[entries.length - 1] : null
   const digits = last?.delay ? String(last.delay).length : 0
