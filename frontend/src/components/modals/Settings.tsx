@@ -33,7 +33,7 @@ import {
 } from '@tabler/icons-react'
 import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { apiCall } from '../../lib/api'
-import { amneziaFootprint, MARKER_PREFIX, type AmneziaFootprint } from '../../lib/amneziaPremium'
+import { amneziaFootprint, providerNameFromPath, type AmneziaFootprint } from '../../lib/amneziaPremium'
 import { saveStatusBarStyle, type StatusBarStyle } from '../../lib/status-bar-style'
 import { applyEmojiFont } from '../../lib/theme'
 import { saveProxyLabelStyle, type ProxyLabelStyle } from '../../lib/proxy-label-style'
@@ -866,7 +866,7 @@ function AuthSettingsField({
   )
 }
 
-export function SettingsModal({ onStripAmneziaBlocks }: { onStripAmneziaBlocks: () => void }) {
+export function SettingsModal({ onStripAmneziaBlocks }: { onStripAmneziaBlocks: (providerName?: string) => Promise<boolean> }) {
   const liquidGlass = useMobileNavStyle((s) => s.liquidGlass)
   const setLiquidGlass = useMobileNavStyle((s) => s.setLiquidGlass)
   const collapseMobileNav = useMobileNavStyle((s) => s.collapseMobileNav)
@@ -919,7 +919,9 @@ export function SettingsModal({ onStripAmneziaBlocks }: { onStripAmneziaBlocks: 
     [dispatch, saveSetting, state.configs]
   )
 
-  /** Подтверждение выключения: удаляем следы Amnezia Premium и сохраняем тумблер. */
+  /** Подтверждение выключения: следы из config.yaml (с сохранением на устройство),
+   *  затем файл ноды — и только после этого тумблер. Если конфиг не сохранился,
+   *  плагин остаётся включённым: повтор выключения повторит очистку. */
   const confirmAmneziaOff = useCallback(async () => {
     const footprint = amneziaOffDialog
     setAmneziaOffDialog(null)
@@ -927,28 +929,33 @@ export function SettingsModal({ onStripAmneziaBlocks }: { onStripAmneziaBlocks: 
     if (footprint) {
       // Блоки маркеров удаляем в App (там же, где активный редактор), чтобы
       // синхронизировать и стор, и смонтированный редактор одновременно.
-      onStripAmneziaBlocks()
-      if (footprint.providerPath) {
-        const fileCfg = state.configs.find((c) => c.file === footprint.providerPath)
-        // Удаляем только файл, который сгенерировали мы (содержит строки-маркеры).
-        if (fileCfg?.content.includes(MARKER_PREFIX)) {
-          const res = await fetch('/api/configs', {
-            method: 'DELETE',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ file: footprint.providerPath }),
-          }).catch(() => null)
-          // Бэкенд всегда отвечает HTTP 200: статус — в success/error тела, не в status-коде.
-          const delData = (await res?.json().catch(() => null)) as { error?: string } | null
-          if (res && !delData?.error) dispatch({ type: 'REMOVE_CONFIG', file: footprint.providerPath })
-          else if (delData?.error) showToast(`Файл провайдера не удалён: ${delData.error}`, 'error')
-        }
+      // Имя провайдера — чтобы вместе с блоками ушла и ручная строка в `use:`.
+      // onStripAmneziaBlocks сохраняет config.yaml на устройство (mihomo
+      // перезагружается без провайдера) — только после этого файл ноды безопасен.
+      const stripped = await onStripAmneziaBlocks(footprint.providerPath ? providerNameFromPath(footprint.providerPath) : undefined)
+      if (!stripped) {
+        showToast('Плагин не отключён: config.yaml не сохранён. Проверьте конфиг во вкладке «Конфигурация» и повторите.', 'error')
+        return
       }
-      showToast('Блоки Amnezia Premium удалены из config.yaml. Сохраните конфиг, чтобы изменения вступили в силу.', 'success')
+      // Файл ноды без маркерных строк — опознаём по пути из провайдер-блока (его
+      // сгенерировали мы), поэтому маркер внутри файла проверять не нужно.
+      if (footprint.providerPath) {
+        const res = await fetch('/api/configs', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ file: footprint.providerPath }),
+        }).catch(() => null)
+        // Бэкенд всегда отвечает HTTP 200: статус — в success/error тела, не в status-коде.
+        const delData = (await res?.json().catch(() => null)) as { error?: string } | null
+        if (res && !delData?.error) dispatch({ type: 'REMOVE_CONFIG', file: footprint.providerPath })
+        else showToast(`Файл провайдера не удалён: ${delData?.error ?? 'неизвестная ошибка'} — уберите вручную`, 'error')
+      }
+      showToast('Плагин Amnezia Premium отключён: следы импорта удалены из config.yaml и файла ноды.', 'success')
     }
 
     const ok = await saveSetting('plugins.amnezia_premium', false)
     if (ok) dispatch({ type: 'SET_SETTINGS', settings: { amneziaPremium: false } })
-  }, [amneziaOffDialog, state.configs, dispatch, onStripAmneziaBlocks, saveSetting, showToast])
+  }, [amneziaOffDialog, dispatch, onStripAmneziaBlocks, saveSetting, showToast])
 
   const setCheckInterval = useCallback(
     async (item: IntervalSetting, value: number) => {
@@ -1562,7 +1569,7 @@ export function SettingsModal({ onStripAmneziaBlocks }: { onStripAmneziaBlocks: 
                     .
                     <br />
                     <br />
-                    Изменения попадут в редактор конфигурации — сохраните конфиг, чтобы они вступили в силу.
+                    Изменения сохранятся на устройство автоматически — mihomo перезагрузится без провайдера.
                   </>
                 )
               })()}

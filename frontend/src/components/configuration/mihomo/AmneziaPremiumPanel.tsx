@@ -19,9 +19,9 @@ import {
   IconCheck,
   IconKey,
   IconLoader,
-  IconPencil,
   IconPlus,
   IconRefresh,
+  IconRestore,
   IconSearch,
   IconShieldQuestion,
   IconX,
@@ -33,18 +33,26 @@ import { lazyLoad } from '@/lib/loader'
 import type { CodeMirrorRef } from '@/components/configuration/CodeMirror'
 import {
   acquireFetchSlot,
+  addProviderToUseList,
   buildBlocks,
   CaptchaRequiredError,
+  Conflict409Error,
   cooldownLeftMs,
   countryFlag,
+  fetchListCache,
   fetchPremiumConfig,
   fetchPremiumList,
   findConfigText,
+  insertTopLevelBlock,
+  MARKER_BLOCK_REGEX,
   MARKER_PREFIX,
   markerBlocks,
   parseMarkerInfo,
+  providerNameFromPath,
   replaceMarkerBlocks,
+  saveListCache,
   STUB_MODE,
+  stripMarkerBlocks,
   updateMarkerLine,
   type BuiltBlocks,
   type CaptchaChallenge,
@@ -59,12 +67,15 @@ const CodeMirrorEditorLazy = lazyLoad(() => import('@/components/configuration/C
 interface Props {
   configs: Config[]
   isRunning: boolean
-  /** Полностью заменить текст config.yaml (in-place замена/удаление блоков по маркерам). */
+  /** Полностью заменить текст config.yaml (in-place замена/добавление блоков). */
   onReplaceConfigText: (content: string) => void
-  /** Вставить новый блок (первичный импорт, маркеров ещё нет). */
-  onAddToConfig: (content: string, type: string, position: 'start' | 'end') => void
   /** Провайдер-файл сохранён на диск — синхронизируем стор (content = savedContent, isDirty = false). */
   onConfigSaved: (file: string, content: string) => void
+  /** После успешного действия записать обновлённый config.yaml на устройство (автосохранение).
+   *  Возвращает Promise — смена ключа ждёт записи, прежде чем удалять файл провайдера. */
+  onPersistConfig?: () => void | Promise<void>
+  /** Файл провайдера удалён на устройстве — убираем его из стора (список конфигов). */
+  onRemoveConfigFile?: (file: string) => void
   showToast: (msg: string, type?: 'success' | 'error' | 'warning') => void
 }
 
@@ -72,20 +83,20 @@ const DEFAULT_FILE_PATH = '/opt/etc/mihomo/profiles/amnezia-premium.yaml'
 
 const EGRESS_NOTE = 'Адрес сервера в конфиге может меняться без уведомления — если нода перестала работать, нажми «Обновить».'
 
-/** Список стран: поиск + собственный скролл + закреплённая зона действий под списком. */
+/** Список стран: поиск + собственный скролл. Строка действий (topAction) закреплена вверху: CTA всегда виден, не прячется под списком. */
 function CountryPicker({
   countries,
   value,
   onChange,
   currentCode,
-  footer,
+  topAction,
 }: {
   countries: PremiumCountryMeta[]
   value: string
   onChange: (code: string) => void
   /** Код активной страны (выключается, помечается «текущая»). */
   currentCode?: string | null
-  footer?: ReactNode
+  topAction?: ReactNode
 }) {
   const [query, setQuery] = useState('')
   const searchRef = useRef<HTMLInputElement>(null)
@@ -104,6 +115,9 @@ function CountryPicker({
 
   return (
     <>
+      {/* h-9 (без py): высота строки жёстко постоянна — замена подсказки на кнопку не сдвигает список. */}
+      {topAction && <div className="border-border flex h-9 items-center border-b px-3">{topAction}</div>}
+
       <div className="px-3 pt-2">
         <div className="relative">
           <IconSearch className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
@@ -138,21 +152,40 @@ function CountryPicker({
         <RadioGroup value={value} onValueChange={onChange} className="gap-0">
           {filtered.map((c) => {
             const isCurrent = c.code === currentCode
+            const isSelected = c.code === value
             const flag = countryFlag(c.l10n || c.code)
+            // Есть незавершённый выбор другой страны: и повторный клик по выбранной,
+            // и клик по текущей стране снимают выбор (радио возвращается на текущую).
+            const hasPending = value !== '' && value !== currentCode
+            const clearsSelection = hasPending && (isCurrent || isSelected)
 
             return (
               <label
                 key={c.code}
-                className={cn(
-                  'border-border hover:bg-muted/30 flex cursor-pointer items-center gap-3 border-b px-3 py-1.5 last:border-b-0',
-                  isCurrent && 'opacity-50'
-                )}
+                className="border-border hover:bg-muted/30 flex cursor-pointer items-center gap-3 border-b px-3 py-1.5 last:border-b-0"
+                // preventDefault — чтобы label не передал клик в радио (иначе onValueChange
+                // сработал бы после сброса и выбор «вернулся»).
+                onClick={
+                  clearsSelection
+                    ? (event) => {
+                        event.preventDefault()
+                        onChange('')
+                      }
+                    : undefined
+                }
+                title={
+                  clearsSelection
+                    ? isCurrent
+                      ? 'Кликни, чтобы вернуться к текущей стране'
+                      : 'Кликни ещё раз, чтобы отменить выбор'
+                    : undefined
+                }
               >
-                <RadioGroupItem value={c.code} disabled={isCurrent} />
+                <RadioGroupItem value={c.code} disabled={isCurrent && !hasPending} />
 
                 <span className="text-lg leading-none">{flag || '🌐'}</span>
 
-                <span className="flex-1 truncate text-sm">{c.name}</span>
+                <span className={cn('flex-1 truncate text-sm', isCurrent && 'font-semibold')}>{c.name}</span>
 
                 {c.is_default && !isCurrent && (
                   <Badge variant="secondary" className="px-2 text-[10px]">
@@ -160,7 +193,9 @@ function CountryPicker({
                   </Badge>
                 )}
 
-                {isCurrent && <Badge className="bg-emerald-500/10 px-2 text-[10px] text-emerald-500">текущая</Badge>}
+                {isCurrent && (
+                  <Badge className="border-emerald-500/30 bg-emerald-500/15 px-2 text-[10px] font-medium text-emerald-300">текущая</Badge>
+                )}
               </label>
             )
           })}
@@ -168,8 +203,6 @@ function CountryPicker({
 
         {filtered.length === 0 && <p className="text-muted-foreground px-3 py-6 text-center text-xs">Ничего не найдено</p>}
       </div>
-
-      {footer && <div className="border-border border-t px-3 py-2">{footer}</div>}
     </>
   )
 }
@@ -177,14 +210,22 @@ function CountryPicker({
 /** Ключ подписки не содержит пробелов: вычищаем их все (страховка от случайных пробелов при вводе). */
 const cleanKey = (raw: string) => raw.replace(/\s+/g, '')
 
-export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, onAddToConfig, onConfigSaved, showToast }: Props) {
+export function AmneziaPremiumPanel({
+  configs,
+  isRunning,
+  onReplaceConfigText,
+  onConfigSaved,
+  onPersistConfig,
+  onRemoveConfigFile,
+  showToast,
+}: Props) {
   const [vpnKey, setVpnKey] = useState('')
-  const [keyEditing, setKeyEditing] = useState(false)
   const [loading, setLoading] = useState(false)
   const [applying, setApplying] = useState(false)
   const [list, setList] = useState<PremiumListResult | null>(null)
   const [selectedCode, setSelectedCode] = useState('') // выбор страны при импорте
   const [switchCode, setSwitchCode] = useState<string | null>(null) // выбор страны при переключении
+  const [pendingPick, setPendingPick] = useState(false) // ключ сменён: страну из нового списка выбирает пользователь
   const [filePath, setFilePath] = useState(DEFAULT_FILE_PATH)
   const [pendingWrite, setPendingWrite] = useState<{ fileName: string; built: BuiltBlocks } | null>(null)
   const [busy, setBusy] = useState<null | 'refresh' | 'switch'>(null)
@@ -210,6 +251,28 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
   const marker = useMemo(() => parseMarkerInfo(configText), [configText])
   const blocks = useMemo(() => (marker ? markerBlocks(configText) : []), [configText, marker])
 
+  /** Ключ в поле отличается от строки-маркера — показываем «Сохранить ключ» и «вернуть». */
+  const keyDirty = useMemo(() => {
+    if (!marker) return false
+
+    return vpnKey.trim() !== '' && cleanKey(vpnKey) !== cleanKey(marker.key)
+  }, [marker, vpnKey])
+
+  /** Для отображения: изменённый ключ = подписка «ещё не импортирована» —
+   *  показываем форму импорта и прячем блок текущей страны/конфига
+   *  (маркер в config.yaml при этом не трогаем — ↺ или «Сохранить ключ» вернёт прежний вид). */
+  const effectiveMarker = keyDirty ? null : marker
+
+  // Ключ редактируется — страна старой подписки не заслуживает доверия (у нового
+  // ключа её может не быть): сбрасываем выбор, страну пользователь выберет из
+  // нового списка после «Сохранить ключ».
+  useEffect(() => {
+    if (keyDirty) {
+      setSelectedCode('')
+      setSwitchCode(null)
+    }
+  }, [keyDirty])
+
   /** Путь файла провайдера — из блока proxy-providers в config.yaml. */
   const providerPath = useMemo(() => {
     const providerBlock = blocks.find((b) => b.includes('type: file'))
@@ -226,8 +289,18 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
     if (key) setVpnKey(key)
   }, [])
 
+  // Переимпорт с новым ключом: путь файла подставляется из старого маркера,
+  // чтобы ноду перезаписать в том же файле (только если поле ещё не правили).
+  useEffect(() => {
+    if (keyDirty && providerPath && filePath === DEFAULT_FILE_PATH) setFilePath(providerPath)
+  }, [keyDirty, providerPath, filePath])
+
   const activeMeta = list?.countries.find((c) => c.code === marker?.country) ?? null
   const activeFlag = countryFlag(activeMeta?.l10n || marker?.country || '')
+
+  /** Страна из маркера отсутствует в текущем списке (ключ сменён): «Обновить» бессмысленна,
+   *  а файл ноды устарел — обновляется только «Переключить» на страну из нового списка. */
+  const currentCountryMissing = !!marker && !!list && !list.countries.some((c) => c.code === marker.country)
 
   const guardCooldown = useCallback(
     (action: string): boolean => {
@@ -269,13 +342,14 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
   }, [captcha, captchaBusy])
 
   /** Список стран + дата окончания подписки. Ровно 1 POST gateway.
-   *  Ключ: из маркера config.yaml (если есть), иначе из поля. */
+   *  Ключ: из маркера config.yaml (если есть), иначе из поля.
+   *  silent — тихий автовывод при открытии панели (без тостов и captcha-диалога). */
   const loadList = useCallback(
-    async (keyOverride?: string, captchaParam?: CaptchaSolution) => {
+    async (keyOverride?: string, captchaParam?: CaptchaSolution, silent = false) => {
       const key = cleanKey(keyOverride ?? marker?.key ?? vpnKey)
 
       if (!key.startsWith('vpn://')) {
-        showToast('Вставьте ссылку подписки, начинающуюся с vpn://', 'error')
+        if (!silent) showToast('Вставьте ссылку подписки, начинающуюся с vpn://', 'error')
         return
       }
       // Повтор после captcha-вызова кулдауном не блокируется: gateway уже «разговаривает».
@@ -285,11 +359,15 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
 
       try {
         const result = await fetchPremiumList(key, captchaParam)
+        void saveListCache(key, result)
         setList(result)
-        setSelectedCode(result.countries.find((c) => c.is_default)?.code ?? result.countries[0]?.code ?? '')
+        // pendingPick: ключ только что сменён — страну выбирает пользователь сам
+        // (прежняя может отсутствовать в новой подписке), автоподстановку отключаем.
+        setSelectedCode(pendingPick ? '' : (result.countries.find((c) => c.is_default)?.code ?? result.countries[0]?.code ?? ''))
         if (marker) {
           if (result.end_date && result.end_date !== marker.end) {
             onReplaceConfigText(updateMarkerLine(configText, { key: marker.key, country: marker.country, end: result.end_date }))
+            onPersistConfig?.()
           }
           if (marker.country && !result.countries.some((c) => c.code === marker.country)) {
             showToast(`Активная страна «${marker.country}» больше не в списке подписки`, 'error')
@@ -298,8 +376,15 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
         if (result.device_warning) showToast(result.device_warning, 'warning')
         finishCaptchaRun()
       } catch (e) {
-        if (e instanceof CaptchaRequiredError) {
+        if (silent) {
+          // Тихий автовывод при открытии панели не должен пугать тостами и captcha-диалогом:
+          // список покажет явный клик по кнопке.
+          finishCaptchaRun()
+        } else if (e instanceof CaptchaRequiredError) {
           openCaptcha(e.captcha, (s) => void loadList(keyOverride, s ? { id: e.captcha.id, solution: s } : undefined))
+        } else if (e instanceof Conflict409Error) {
+          showToast(e.message, 'warning')
+          finishCaptchaRun()
         } else {
           showToast(e instanceof Error ? e.message : 'Не удалось связаться с gateway Amnezia', 'error')
           finishCaptchaRun()
@@ -308,11 +393,53 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
         setLoading(false)
       }
     },
-    [marker, vpnKey, guardCooldown, configText, onReplaceConfigText, showToast, openCaptcha, finishCaptchaRun]
+    [marker, vpnKey, pendingPick, guardCooldown, configText, onReplaceConfigText, onPersistConfig, showToast, openCaptcha, finishCaptchaRun]
   )
 
-  /** «Сохранить ключ»: новый ключ + свежий список (1 POST), маркер обновляется на месте.
-   *  Текущая страна не пересобирается — она начнёт работать с новым ключом после «Обновить». */
+  // Автопоказ списка стран при наличии импорта: сначала из кэша на устройстве
+  // (без обращения к gateway — именно это видит F5), при пустом кэше (первый
+  // раз) — один тихий запрос при открытии панели, без тостов и captcha-диалогов.
+  const autoListKeyRef = useRef<string | null>(null)
+
+  // loadList — через «последний» ref, а не в deps эффекта: сама функция
+  // пересоздаётся при каждом изменении состояния (префилл ключа, конфиг), и
+  // зависимость от неё отменяла запрос в полёте (cleanup при пере-рендере) —
+  // именно поэтому после F5 список не появлялся.
+  const loadListRef = useRef(loadList)
+
+  useEffect(() => {
+    loadListRef.current = loadList
+  }, [loadList])
+
+  useEffect(() => {
+    const key = marker?.key
+    if (!key || keyDirty || autoListKeyRef.current === key) return
+    autoListKeyRef.current = key
+
+    let cancelled = false
+
+    void (async () => {
+      const cached = await fetchListCache(key)
+      if (cancelled) return
+      if (cached) {
+        setList(cached.list)
+        setSelectedCode(cached.list.countries.find((c) => c.is_default)?.code ?? cached.list.countries[0]?.code ?? '')
+        return
+      }
+      if (cooldownLeftMs() > 0) return
+      await loadListRef.current(key, undefined, true)
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [marker, keyDirty])
+
+  /** «Сохранить ключ»: новый ключ + свежий список (1 POST).
+   *  Новый ключ = новый импорт: все следы предыдущего импорта удаляются (маркер, провайдер,
+   *  строка в `use:`, файл ноды) — старая нода мёртвая (её WireGuard-ключи от старой
+   *  подписки), держать её в VPN нет смысла. Дальше пользователь выбирает страну
+   *  из нового списка и жмёт «Импортировать». */
   const saveKey = useCallback(
     async (captchaParam?: CaptchaSolution) => {
       const newKey = cleanKey(vpnKey)
@@ -328,17 +455,51 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
 
       try {
         const result = await fetchPremiumList(newKey, captchaParam)
+        // Список получен тем же запросом — показываем его сразу (дополнительный
+        // «Получить страны» по новому ключу был бы лишним обращением к gateway)
+        // и кладём в кэш на устройстве: после F5 панель откроется с готовым списком.
+        void saveListCache(newKey, result)
         setList(result)
-        setKeyEditing(false)
-        onReplaceConfigText(
-          updateMarkerLine(findConfigText(), { key: newKey, country: marker.country, end: result.end_date ?? marker.end })
-        )
-        showToast('Ключ подписки обновлён: строка-маркер в config.yaml изменена. Сохраните конфиг.', 'success')
+        // Ключ сменён — страну не выбираем автоматически (страна прежнего ключа
+        // может отсутствовать в новой подписке): пользователь выберет явно.
+        setSelectedCode('')
+        setSwitchCode(null)
+        setPendingPick(true)
+        // Список получен этим же запросом — автопоказу повторять его не нужно.
+        autoListKeyRef.current = newKey
+        // Убираем все следы предыдущего импорта: маркер + провайдер + строку в `use:`
+        // (включая ручную, по имени провайдера) и файл ноды.
+        const oldPath = providerPath
+        const oldName = oldPath ? providerNameFromPath(oldPath) : null
+        const current = findConfigText()
+        if (current.includes(MARKER_PREFIX) || oldPath) {
+          // Сначала config.yaml: mihomo перезагрузится уже без провайдера, и только
+          // потом удаляем файл — чтобы между операциями не было висячей ссылки.
+          onReplaceConfigText(stripMarkerBlocks(current, oldName ?? undefined))
+          await onPersistConfig?.()
+          if (oldPath) {
+            const res = await fetch('/api/configs', {
+              method: 'DELETE',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ file: oldPath }),
+            }).catch(() => null)
+            // Бэкенд всегда отвечает HTTP 200: статус — в success/error тела, не в status-коде.
+            const delData = (await res?.json().catch(() => null)) as { error?: string } | null
+            if (res && !delData?.error) onRemoveConfigFile?.(oldPath)
+            else showToast('Файл с прежней нодой не удалён — уберите его вручную во вкладке «Конфигурация».', 'warning')
+          }
+        }
+        // Реимпорт в тот же файл: подставляем путь в форму импорта.
+        if (oldPath) setFilePath(oldPath)
+        showToast('Ключ сохранён: следы прежнего импорта удалены. Выбери страну и нажми «Импортировать».', 'success')
         if (result.device_warning) showToast(result.device_warning, 'warning')
         finishCaptchaRun()
       } catch (e) {
         if (e instanceof CaptchaRequiredError) {
           openCaptcha(e.captcha, (s) => void saveKey(s ? { id: e.captcha.id, solution: s } : undefined))
+        } else if (e instanceof Conflict409Error) {
+          showToast('Смена ключа не выполнена: гейтвей вернул 409 (конфликт конфигураций подписки). Попробуйте позже.', 'warning')
+          finishCaptchaRun()
         } else {
           showToast(e instanceof Error ? e.message : 'Не удалось связаться с gateway Amnezia', 'error')
           finishCaptchaRun()
@@ -347,31 +508,57 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
         setLoading(false)
       }
     },
-    [vpnKey, marker, guardCooldown, onReplaceConfigText, showToast, openCaptcha, finishCaptchaRun]
+    [
+      vpnKey,
+      marker,
+      guardCooldown,
+      providerPath,
+      onReplaceConfigText,
+      onPersistConfig,
+      onRemoveConfigFile,
+      showToast,
+      openCaptcha,
+      finishCaptchaRun,
+    ]
   )
 
-  const cancelKeyEdit = useCallback(() => {
-    setKeyEditing(false)
-    setVpnKey(marker?.key ?? '')
+  /** Вернуть ключ из строки-маркера (без запроса к gateway). */
+  const restoreKey = useCallback(() => {
+    if (marker) {
+      setVpnKey(marker.key)
+      setPendingPick(false)
+    }
   }, [marker])
 
-  /** Вставляет блоки (провайдер + селектор) в config.yaml:
-   *  если маркеры уже есть — заменяет на месте, иначе добавляет новые. */
+  /** Вставляет блоки в config.yaml одной текстовой операцией (без гонки с setTimeout-вставкой редактора):
+   *  — блок провайдера: маркеры уже есть → заменяет на месте (и убирает старый селектор, если он остался),
+   *    первого импорта → в существующую секцию proxy-providers: (или в новую);
+   *  — нода: в список `use:` существующей группы PROXY (маркерит ручную строку — идемпотентно);
+   *    отдельный селектор создаём, только если в конфиге нет секции proxy-groups:. */
   const applyBlocksToConfig = useCallback(
-    (blk: { provider?: string; group?: string }, position: 'start' | 'end'): boolean => {
+    (blk: { provider?: string; group?: string; providerName?: string }): boolean => {
       const current = findConfigText()
+      let updated = current
 
       if (current.includes(MARKER_PREFIX)) {
-        const updated = replaceMarkerBlocks(current, blk)
-        if (updated !== current) onReplaceConfigText(updated)
-        return true
+        updated = replaceMarkerBlocks(updated, { provider: blk.provider })
+        // Старый селектор-группа (если пользователь его не удалил) — больше не нужна:
+        // нода подключается через `use:` группы PROXY.
+        updated = updated.replace(MARKER_BLOCK_REGEX, (m) => (m.includes('type: selector') ? '' : m))
+      } else if (blk.provider) {
+        updated = insertTopLevelBlock(updated, 'proxy-providers', blk.provider, 'end')
       }
 
-      if (blk.provider) onAddToConfig(blk.provider, 'proxy-provider', position)
-      if (blk.group) onAddToConfig(blk.group, 'proxy-group', position)
+      if (blk.providerName) {
+        updated =
+          addProviderToUseList(updated, blk.providerName) ??
+          (blk.group ? insertTopLevelBlock(updated, 'proxy-groups', blk.group, 'end') : updated)
+      }
+
+      if (updated !== current) onReplaceConfigText(updated)
       return true
     },
-    [onAddToConfig, onReplaceConfigText]
+    [onReplaceConfigText]
   )
 
   /** Сохраняет файл провайдера. existing=true → PUT поверх существующего. */
@@ -394,14 +581,12 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
         return
       }
 
-      applyBlocksToConfig({ provider: built.provider, group: built.group }, 'end')
+      applyBlocksToConfig({ provider: built.provider, group: built.group, providerName: built.providerName })
       onConfigSaved(built.filePath, built.fileContent)
-      showToast(
-        `Файл ${built.filePath.split('/').pop()} сохранён, провайдер и селектор вставлены в config.yaml. Сохраните и примените конфиг.`,
-        'success'
-      )
+      onPersistConfig?.()
+      showToast(`Файл ${built.filePath.split('/').pop()} сохранён, провайдер добавлен в config.yaml, mihomo перезагрузился.`, 'success')
     },
-    [applyBlocksToConfig, onConfigSaved, showToast]
+    [applyBlocksToConfig, onConfigSaved, onPersistConfig, showToast]
   )
 
   /** «Импортировать»: конфиг выбранной страны (1 POST) + файл провайдера + блоки в конфиг. */
@@ -442,11 +627,20 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
 
         if (configResult.device_warning) showToast(configResult.device_warning, 'warning')
 
+        // Страна подтверждена — принудительный выбор больше не нужен.
+        setPendingPick(false)
         void writeProviderFile(built, false)
         finishCaptchaRun()
       } catch (e) {
         if (e instanceof CaptchaRequiredError) {
           openCaptcha(e.captcha, (s) => void applyImport(s ? { id: e.captcha.id, solution: s } : undefined))
+        } else if (e instanceof Conflict409Error) {
+          // Первый импорт: 409 почти наверняка = исчерпан лимит устройств подписки.
+          showToast(
+            'Гейтвей ответил 409: скорее всего исчерпан лимит активных подключений подписки (максимум 7 устройств). Освободите место в личном кабинете Amnezia (раздел «Устройства») и повторите.',
+            'warning'
+          )
+          finishCaptchaRun()
         } else {
           showToast(e instanceof Error ? e.message : 'Не удалось связаться с gateway Amnezia', 'error')
           finishCaptchaRun()
@@ -499,9 +693,10 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
       onReplaceConfigText(
         updateMarkerLine(configText, { key: marker.key, country: result.country.code, end: result.end_date ?? marker.end })
       )
+      onPersistConfig?.()
       return true
     },
-    [marker, providerPath, configText, onReplaceConfigText, onConfigSaved, showToast]
+    [marker, providerPath, configText, onReplaceConfigText, onConfigSaved, onPersistConfig, showToast]
   )
 
   /** «Обновить»: дотягивает свежий конфиг активной страны (сервер мог переехать). 1 POST. */
@@ -517,12 +712,20 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
         const ok = await applyCountry(result)
         if (ok) {
           if (result.device_warning) showToast(result.device_warning, 'warning')
-          showToast('Конфиг текущей страны обновлён: файл перезаписан. Сохраните и примените конфиг.', 'success')
+          showToast('Конфиг текущей страны обновлён: файл перезаписан, mihomo перезагрузился.', 'success')
         }
         finishCaptchaRun()
       } catch (e) {
         if (e instanceof CaptchaRequiredError) {
           openCaptcha(e.captcha, (s) => void refreshCurrent(s ? { id: e.captcha.id, solution: s } : undefined))
+        } else if (e instanceof Conflict409Error) {
+          // Обновление текущей страны: сессия по текущему конфигу жива — конфиг не
+          // перевыпущен, но текущая нода продолжает работать. Не ошибка, а состояние.
+          showToast(
+            'Гейтвей ответил 409: по текущему конфигу ещё активна сессия (например, подключён телефон) — конфиг не перевыпущен. Текущая нода продолжает работать; повторите «Обновить» позже.',
+            'warning'
+          )
+          finishCaptchaRun()
         } else {
           showToast(e instanceof Error ? e.message : 'Не удалось связаться с gateway Amnezia', 'error')
           finishCaptchaRun()
@@ -548,7 +751,7 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
         if (ok) {
           const meta = list?.countries.find((c) => c.code === switchCode)
           showToast(
-            `Переключено на ${countryFlag(meta?.l10n || switchCode) || '🌐'} ${meta?.name || switchCode}. Сохраните и примените конфиг.`,
+            `Переключено на ${countryFlag(meta?.l10n || switchCode) || '🌐'} ${meta?.name || switchCode}. mihomo перезагрузился.`,
             'success'
           )
         }
@@ -556,6 +759,14 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
       } catch (e) {
         if (e instanceof CaptchaRequiredError) {
           openCaptcha(e.captcha, (s) => void switchCountry(s ? { id: e.captcha.id, solution: s } : undefined))
+        } else if (e instanceof Conflict409Error) {
+          // Переключение: сессия по ТЕКУЩЕЙ локации мешает перевыпуску под новую.
+          // Выбор страны сохраняем — можно повторить после отключения сессии.
+          showToast(
+            'Гейтвей ответил 409: сессия по текущей локации мешает переключению. Отключитесь от текущей страны на другом устройстве (например, телефоне) и повторите.',
+            'warning'
+          )
+          finishCaptchaRun()
         } else {
           showToast(e instanceof Error ? e.message : 'Не удалось связаться с gateway Amnezia', 'error')
           finishCaptchaRun()
@@ -663,13 +874,13 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
               </Badge>
             )}
 
-            {marker && !keyEditing && (
+            {effectiveMarker && (
               <Button
                 size="sm"
                 variant="ghost"
                 className="ml-auto h-6 gap-1 px-2 text-xs"
                 disabled={loading || applying || busy !== null}
-                onClick={() => void loadList(marker.key)}
+                onClick={() => void loadList(effectiveMarker.key)}
                 title="Свежий список стран и дата окончания (1 запрос к gateway). Ноду не трогает."
               >
                 {loading ? <IconLoader className="size-3 animate-spin" /> : <IconRefresh className="size-3" />}
@@ -678,59 +889,55 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
             )}
           </div>
 
-          <div className="flex gap-2 px-3 py-3">
+          <div className="flex flex-wrap gap-2 px-3 py-3">
             <Input
               value={vpnKey}
               onChange={(event) => setVpnKey(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Escape' && keyEditing) cancelKeyEdit()
+                if (event.key === 'Enter' && keyDirty) void saveKey()
               }}
               placeholder="vpn://AAAA_…"
-              className="flex-1 font-mono text-xs"
+              className="min-w-56 flex-1 font-mono text-xs"
               spellCheck={false}
-              readOnly={!!marker && !keyEditing}
-              title={marker && !keyEditing ? 'Ключ подписки хранится в строке-маркере config.yaml. ✎ — сменить.' : undefined}
+              title={marker ? 'Ключ подписки хранится в строке-маркере config.yaml' : undefined}
             />
 
-            {keyEditing ? (
+            {/* Пока ключ редактируется, «Получить страны» неактуальна: запрос ушёл бы с неполным ключом. */}
+            {!keyDirty && (
+              <Button
+                onClick={() => void loadList()}
+                disabled={loading || applying || !vpnKey.trim()}
+                size="sm"
+                className="min-w-[12rem] shrink-0 gap-1.5"
+              >
+                {loading ? <IconLoader className="size-4 animate-spin" /> : <IconKey className="size-4" />}
+                {loading ? 'Запрос…' : 'Получить страны'}
+              </Button>
+            )}
+
+            {/* Ключ изменён относительно строки-маркера — действия с новым ключом. */}
+            {keyDirty && (
               <>
                 <Button
                   size="sm"
-                  className="min-w-[11rem] shrink-0 gap-1.5"
-                  disabled={loading || applying || !vpnKey.trim()}
+                  className="min-w-[10.5rem] shrink-0 gap-1.5 bg-amber-600 text-amber-50 hover:bg-amber-600/90"
+                  disabled={loading || applying || busy !== null}
                   onClick={() => void saveKey()}
+                  title="1 запрос к gateway: текущий импорт (страна, провайдер, файл ноды) будет удалён — страну выберешь из нового списка"
                 >
                   {loading ? <IconLoader className="size-4 animate-spin" /> : <IconCheck className="size-4" />}
                   Сохранить ключ
                 </Button>
 
-                <Button size="sm" variant="ghost" className="shrink-0" onClick={cancelKeyEdit} title="Отменить">
-                  <IconX className="size-4" />
-                </Button>
-              </>
-            ) : (
-              <>
                 <Button
-                  onClick={() => void loadList()}
-                  disabled={loading || applying || !vpnKey.trim()}
                   size="sm"
-                  className="min-w-[12rem] shrink-0 gap-1.5"
+                  variant="ghost"
+                  className="shrink-0"
+                  onClick={restoreKey}
+                  title="Вернуть прежний ключ из строки-маркера (без запроса к gateway)"
                 >
-                  {loading ? <IconLoader className="size-4 animate-spin" /> : <IconKey className="size-4" />}
-                  {loading ? 'Запрос…' : 'Получить страны'}
+                  <IconRestore className="size-4" />
                 </Button>
-
-                {marker && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="shrink-0"
-                    onClick={() => setKeyEditing(true)}
-                    title="Сменить ключ подписки"
-                  >
-                    <IconPencil className="size-4" />
-                  </Button>
-                )}
               </>
             )}
           </div>
@@ -750,16 +957,16 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
           )}
 
           <p className="text-muted-foreground border-border border-t px-3 py-2 text-[11px]">
-            {keyEditing
-              ? 'Вставь новый ключ и нажми «Сохранить ключ»: 1 запрос к gateway (список стран), маркер обновится. Текущая страна не пересобирается.'
+            {keyDirty
+              ? 'Ключ изменён. «Сохранить ключ» (или Enter): следы текущего импорта (страна, провайдер, файл ноды) будут удалены — затем выбери страну из нового списка и нажми «Импортировать». Либо импортируй ноду сразу в форме ниже — старый импорт будет заменён. ↺ — вернуть прежний ключ.'
               : marker
-                ? 'Ключ хранится в строке-маркере config.yaml. ✎ — сменить ключ (1 запрос к gateway, текущая страна сохранится).'
+                ? 'Ключ хранится в строке-маркере config.yaml. Чтобы сменить — вставьте новый ключ в поле и нажмите «Сохранить ключ» (1 запрос к gateway; текущий импорт при этом удалится — страну выберешь из нового списка).'
                 : 'Вставьте ссылку подписки и нажмите «Получить страны» — список запрашивается по кнопке, а не автоматически, чтобы не нагружать подписку.'}
           </p>
         </section>
 
         {/* Импорт (только пока маркеров нет) */}
-        {!marker && list && (
+        {!effectiveMarker && list && (
           <section className="border-border bg-card rounded-lg border">
             <div className="border-border flex items-center gap-2 border-b px-3 py-2">
               <span className="text-xs font-semibold tracking-wider uppercase">Импорт</span>
@@ -779,52 +986,79 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
               </label>
             </div>
 
-            <CountryPicker
-              countries={list.countries}
-              value={selectedCode}
-              onChange={setSelectedCode}
-              footer={
-                <div className="flex w-full items-center justify-end gap-2">
-                  {applying && (
-                    <span className="text-muted-foreground mr-auto flex items-center gap-2 text-xs">
-                      <IconLoader className="size-3.5 animate-spin" />
-                      Запрашиваю конфиг {selectedMeta ? `«${selectedMeta.name}»` : '…'} — один запрос к gateway…
-                    </span>
-                  )}
+            {/* CTA закреплена вверху секции: кнопка всегда видна, не прячется под списком. */}
+            <div className="border-border mt-2 flex h-9 items-center border-b px-3">
+              <div className="flex w-full items-center justify-end gap-2">
+                {applying && (
+                  <span className="text-muted-foreground mr-auto flex items-center gap-2 text-xs">
+                    <IconLoader className="size-3.5 animate-spin" />
+                    Запрашиваю конфиг {selectedMeta ? `«${selectedMeta.name}»` : '…'} — один запрос к gateway…
+                  </span>
+                )}
 
-                  <Button
-                    size="sm"
-                    className="gap-1.5 text-xs"
-                    disabled={!selectedCode || loading || applying}
-                    onClick={() => void applyImport()}
-                  >
-                    <IconPlus className="size-3.5" />
-                    Импортировать{selectedMeta ? ` (${countryFlag(selectedMeta.l10n || selectedMeta.code)})` : ''}
-                  </Button>
-                </div>
-              }
-            />
+                <Button
+                  size="sm"
+                  className="gap-1.5 text-xs"
+                  disabled={!selectedCode || loading || applying}
+                  onClick={() => void applyImport()}
+                >
+                  <IconPlus className="size-3.5" />
+                  Импортировать{selectedMeta ? ` (${countryFlag(selectedMeta.l10n || selectedMeta.code)})` : ''}
+                </Button>
+              </div>
+            </div>
+
+            {/* Ключ редактируется — список стран старого ключа показывать нельзя
+                (у нового ключа он может быть другим): только путь файла, CTA и подсказка. */}
+            {keyDirty ? (
+              <p className="text-muted-foreground px-3 py-3 text-xs leading-relaxed">
+                Список стран скрыт: ключ редактируется, у нового ключа он может быть другим. Сначала «Сохранить ключ» (1 запрос) — появится
+                список стран нового ключа; выбери из него страну и нажми «Импортировать».
+              </p>
+            ) : (
+              <>
+                {pendingPick && (
+                  <p className="px-3 pt-2 text-xs text-amber-300/90">
+                    Прежний импорт удалён — выбери страну (ничего не подставлено автоматически: в новом ключе её может не быть).
+                  </p>
+                )}
+                <CountryPicker
+                  countries={list.countries}
+                  value={selectedCode}
+                  onChange={(code) => {
+                    setSelectedCode(code)
+                    setPendingPick(false)
+                  }}
+                />
+              </>
+            )}
           </section>
         )}
 
         {/* Текущая страна */}
-        {marker && (
+        {effectiveMarker && (
           <section className="border-border bg-card rounded-lg border">
             <div className="border-border flex items-center gap-2 border-b px-3 py-2">
               <span className="text-xs font-semibold tracking-wider uppercase">Текущая страна</span>
 
-              <Badge className="bg-emerald-500/10 px-2 text-[10px] text-emerald-500">активна</Badge>
+              <Badge className="border-emerald-500/30 bg-emerald-500/15 px-2 text-[10px] font-medium text-emerald-300">активна</Badge>
+
+              {currentCountryMissing && (
+                <Badge className="border-amber-500/30 bg-amber-500/15 px-2 text-[10px] font-medium text-amber-300">
+                  нет в новом списке
+                </Badge>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3">
               <span className="text-3xl leading-none">{activeFlag || '🌐'}</span>
 
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium">{activeMeta?.name || marker.country}</p>
+                <p className="truncate text-sm font-medium">{activeMeta?.name || effectiveMarker.country}</p>
 
                 <p className="text-muted-foreground truncate font-mono text-xs">
                   {providerPath ?? '—'}
-                  {marker.end ? ` · до ${marker.end.slice(0, 10)}` : ''}
+                  {effectiveMarker.end ? ` · до ${effectiveMarker.end.slice(0, 10)}` : ''}
                 </p>
               </div>
 
@@ -833,7 +1067,12 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
                   size="sm"
                   variant="outline"
                   className="gap-1.5 text-xs"
-                  disabled={busy !== null || loading}
+                  disabled={busy !== null || loading || currentCountryMissing}
+                  title={
+                    currentCountryMissing
+                      ? 'Эта страна не входит в новый список ключа — выбери страну из списка и нажми «Переключить»'
+                      : undefined
+                  }
                   onClick={() => void refreshCurrent()}
                 >
                   {busy === 'refresh' ? <IconLoader className="size-3.5 animate-spin" /> : <IconRefresh className="size-3.5" />}
@@ -846,9 +1085,10 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
           </section>
         )}
 
-        {/* Файл конфигурации | Страны */}
-        {marker && (
-          <div className="grid items-start gap-3 lg:grid-cols-[5fr_7fr]">
+        {/* Файл конфигурации | Страны — поровну (50/50): странам хватает на длинные
+            названия («Южно-Африканская Республика»), редактору — на base64-ключи. */}
+        {effectiveMarker && (
+          <div className="grid items-start gap-3 lg:grid-cols-2">
             <section className="border-border bg-card rounded-lg border">
               <div className="border-border flex flex-wrap items-center gap-2 border-b px-3 py-2">
                 <span className="text-xs font-semibold tracking-wider uppercase">Файл конфигурации</span>
@@ -899,50 +1139,81 @@ export function AmneziaPremiumPanel({ configs, isRunning, onReplaceConfigText, o
             </section>
 
             <section className="border-border bg-card rounded-lg border">
-              <div className="border-border flex items-center justify-between gap-2 border-b px-3 py-2">
+              <div className="border-border flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
                 <span className="text-xs font-semibold tracking-wider uppercase">Страны{list ? ` (${list.countries.length})` : ''}</span>
 
+                {/* Шапка постоянная (CTA живёт в закреплённой строке под шапкой) — кнопки не перемещаются. */}
                 {list && (
-                  <span className="flex items-center gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 gap-1 px-2 text-xs"
-                      disabled={busy !== null || loading}
-                      onClick={() => void loadList(marker.key)}
-                    >
-                      {loading ? <IconLoader className="size-3 animate-spin" /> : <IconRefresh className="size-3" />}
-                      Перезагрузить
-                    </Button>
-
-                    {/* CTA в шапке: всегда виден, не уезжает за нижний край при длинном списке */}
-                    {switchMeta && (
-                      <Button
-                        size="sm"
-                        className="h-6 gap-1 px-2 text-xs"
-                        disabled={busy !== null || switchCode === marker.country}
-                        onClick={() => void switchCountry()}
-                      >
-                        {busy === 'switch' ? <IconLoader className="size-3 animate-spin" /> : <IconArrowRight className="size-3" />}
-                        {busy === 'switch' ? 'Переключаю…' : `Переключить на ${switchMeta.name}`}
-                      </Button>
-                    )}
-                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 gap-1 px-2 text-xs"
+                    disabled={busy !== null || loading}
+                    onClick={() => void loadList(effectiveMarker.key)}
+                  >
+                    {loading ? <IconLoader className="size-3 animate-spin" /> : <IconRefresh className="size-3" />}
+                    Перезагрузить
+                  </Button>
                 )}
               </div>
 
               {!list ? (
                 <p className="text-muted-foreground px-3 py-4 text-xs leading-relaxed">
-                  Список запрашивается по кнопке «Получить страны» (1 запрос к gateway), а не автоматически — чтобы не нагружать подписку.
+                  Список стран запрашивается один раз и хранится в файле на устройстве — при повторном открытии панели gateway не
+                  нагружается. Если список не появился, нажми «Перезагрузить» (1 запрос к gateway).
                 </p>
               ) : (
-                <CountryPicker countries={list.countries} value={switchCode ?? ''} onChange={setSwitchCode} currentCode={marker.country} />
+                // value: '' (сброшенный выбор) обязан отпасть на текущую страну — ?? не ловит пустую строку.
+                // pendingPick: ключ сменён — ничего не подсвечивать, страну выбирает пользователь.
+                <CountryPicker
+                  countries={list.countries}
+                  value={pendingPick ? (switchCode ?? '') : switchCode || effectiveMarker.country || ''}
+                  onChange={(code) => {
+                    setSwitchCode(code)
+                    setPendingPick(false)
+                  }}
+                  currentCode={effectiveMarker.country}
+                  topAction={
+                    // CTA в закреплённой строке вверху секции: всегда в зоне видимости
+                    // (под списком он уходил за нижний край экрана), строка всегда
+                    // отрисована — появление кнопки не сдвигает раскладку.
+                    switchMeta && switchCode !== effectiveMarker.country ? (
+                      <div className="flex w-full items-center gap-2">
+                        <Button
+                          size="sm"
+                          className="flex-1 gap-1.5 text-xs"
+                          disabled={busy !== null || loading}
+                          onClick={() => void switchCountry()}
+                        >
+                          {busy === 'switch' ? <IconLoader className="size-3.5 animate-spin" /> : <IconArrowRight className="size-3.5" />}
+                          {busy === 'switch' ? 'Переключаю…' : `Переключить на ${switchMeta.name}`}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="shrink-0 gap-1 text-xs"
+                          disabled={busy !== null}
+                          onClick={() => setSwitchCode('')}
+                        >
+                          <IconX className="size-3.5" />
+                          Отменить
+                        </Button>
+                      </div>
+                    ) : (
+                      <span className="text-muted-foreground text-[11px]">
+                        {pendingPick
+                          ? 'Ключ сменён — выбери страну из нового списка (текущую сохранит «Обновить»).'
+                          : 'Выбери другую страну, чтобы переключить'}
+                      </span>
+                    )
+                  }
+                />
               )}
             </section>
           </div>
         )}
 
-        {!marker && !list && !loading && (
+        {!effectiveMarker && !list && !loading && (
           <p className="text-muted-foreground px-1 text-[11px]">
             Пока подписка под защитой Amnezia, запрашивать список чаще, чем нужно, не стоит.
           </p>

@@ -84,7 +84,7 @@ interface ModalManagerProps {
   onAddToConfig: (content: string, type: string, position: 'start' | 'end') => void
   onReplace: (kind: 'proxy' | 'provider', content: string, oldName: string, renameRefs: boolean) => void
   onImportTemplate: (url: string) => Promise<void>
-  onStripAmneziaBlocks: () => void
+  onStripAmneziaBlocks: (providerName?: string) => Promise<boolean>
   openModal: (modal: string) => void
 }
 
@@ -581,18 +581,51 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
    * Редактор смонтирован постоянно (панели скрываются CSS-классом), поэтому
    * активный редактор синхронизируем через replaceAll — иначе «Сохранить»
    * запишет устаревший контент с маркерами.
+   *
+   * После очистки сразу сохраняем на устройство (PUT → mihomo перезагружается
+   * без провайдера); файл ноды удаляется только после этого (confirmAmneziaOff) —
+   * в обратном порядке reload упрётся в несуществующий файл. Возвращает false,
+   * если config.yaml не сохранился: плагин в этом случае НЕ отключается.
    */
-  const stripAmneziaBlocks = useCallback(() => {
-    const appState = getAppState()
-    const index = appState.configs.findIndex((c) => c.file.endsWith('/config.yaml') || c.file === 'config.yaml')
-    if (index < 0) return
-    const config = appState.configs[index]
-    const stripped = stripMarkerBlocks(config.content)
-    if (stripped === config.content) return
-    const editor = configActionsRef.current.getActiveIndex() === index ? editorRef.current : null
-    if (editor) editor.replaceAll(stripped)
-    else dispatch({ type: 'UPDATE_CONFIG_DIRTY', index, content: stripped, isDirty: stripped !== config.savedContent })
-  }, [dispatch])
+  const stripAmneziaBlocks = useCallback(
+    async (providerName?: string): Promise<boolean> => {
+      const appState = getAppState()
+      const index = appState.configs.findIndex((c) => c.file.endsWith('/config.yaml') || c.file === 'config.yaml')
+      if (index < 0) return false
+      const config = appState.configs[index]
+      const stripped = stripMarkerBlocks(config.content, providerName)
+      if (stripped === config.content) return true
+      const editor = configActionsRef.current.getActiveIndex() === index ? editorRef.current : null
+      if (editor) editor.replaceAll(stripped)
+      else dispatch({ type: 'UPDATE_CONFIG_DIRTY', index, content: stripped, isDirty: stripped !== config.savedContent })
+
+      try {
+        // ?validate=mihomo — бэкенд перезагружает живой mihomo после записи.
+        // Без этого чистка попадает только на диск, а старый провайдер остаётся
+        // в памяти ядра (нода продолжает «работать» из памяти) до перезапуска mihomo.
+        // «Hot reload unavailable» допускаем: файл бэкенд уже записал (демо без живого mihomo).
+        const result = await apiCall<{ success?: boolean; error?: string }>('PUT', 'configs?validate=mihomo', {
+          file: config.file,
+          content: stripped,
+        })
+        if (!result?.success && result?.error !== 'Hot reload unavailable') {
+          showToast(`Не удалось сохранить config.yaml: ${result?.error ?? 'неизвестная ошибка'} — сохраните конфиг вручную`, 'error')
+          return false
+        }
+      } catch {
+        showToast('Не удалось сохранить config.yaml — сохраните конфиг вручную', 'error')
+        return false
+      }
+      dispatch({ type: 'UPSERT_CONFIG', file: config.file, content: stripped })
+      if (configActionsRef.current.getActiveIndex() === index) editorRef.current?.setSavedContent(stripped)
+      // mihomo уже перезагрузился (бэкенд ждёт /configs?force=true) — обновляем
+      // список нод в «Селекторах», как «Применить»: исчезнувшая нода не должна
+      // ждать F5.
+      syncClashApiPort(500)
+      return true
+    },
+    [dispatch, showToast]
+  )
 
   useEffect(() => {
     if (activeCore !== 'xray') return
@@ -767,7 +800,6 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
             onOpenRouteTest={() => openModal('showRouteTestModal')}
             onOpenBackups={() => openModal('showBackupsModal')}
             onRefreshConfigs={() => loadConfigs(undefined, false, true)}
-            onAddToConfig={addToConfig}
           />
         </div>
       </main>

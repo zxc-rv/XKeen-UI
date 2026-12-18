@@ -135,7 +135,6 @@ interface Props {
   onOpenImport: () => void
   onOpenXraySubscriptions: () => void
   onOpenImportAmnezia: () => void
-  onAddToConfig: (content: string, type: string, position: 'start' | 'end') => void
   onOpenTemplate: () => void
   onOpenGeoScan: () => void
   onOpenGeoExplorer: () => void
@@ -585,7 +584,6 @@ export function ConfigPanel({
   onOpenImport,
   onOpenXraySubscriptions,
   onOpenImportAmnezia,
-  onAddToConfig,
   onOpenTemplate,
   onOpenGeoScan,
   onOpenGeoExplorer,
@@ -1127,6 +1125,52 @@ export function ConfigPanel({
     },
     [dispatch]
   )
+
+  /** Автосохранение config.yaml после действий вкладки «Amnezia Premium» (импорт/переключение/✎):
+   *  записывает буфер на локальный инстанс и помечает чистым. Читаем содержимое с отсрочкой —
+   *  к этому моменту в редакторе уже применилась даже вставка через setTimeout(0) (addToConfig). */
+  const persistAmneziaConfig = useCallback((): Promise<void> => {
+    // Promise: вызывающий может дождаться записи на устройство (смена ключа Amnezia
+    // удаляет файл провайдера только после того, как mihomo перезагрузится без него).
+    return new Promise((resolve) => {
+      window.setTimeout(async () => {
+        const cfgIndex = configsRef.current.findIndex((c) => c.file.endsWith('/config.yaml') || c.file === 'config.yaml')
+        if (cfgIndex === -1) return resolve()
+        const cfg = configsRef.current[cfgIndex]
+        const editor = editorRef.current
+        const content = activeIndexRef.current === cfgIndex && editor ? editor.getValue() : cfg.content
+        if (content === cfg.savedContent) return resolve()
+        try {
+          // ?validate=mihomo — перезагружает живой mihomo после записи, иначе
+          // импорт/смена ключа попадают только на диск, а в ядре остаётся
+          // старое состояние (до перезапуска). «Hot reload unavailable»
+          // допускаем: файл бэкенд уже записал.
+          const result = await apiCall<{ success?: boolean; error?: string }>('PUT', 'configs?validate=mihomo', { file: cfg.file, content })
+          if (!result?.success && result?.error !== HOT_RELOAD_UNAVAILABLE) {
+            showToast(
+              `Не удалось сохранить config.yaml: ${result?.error ?? 'неизвестная ошибка'} — сохраните вручную во вкладке «Конфигурация»`,
+              'error'
+            )
+            return resolve()
+          }
+          dispatch({ type: 'UPSERT_CONFIG', file: cfg.file, content })
+          if (configsRef.current[activeIndexRef.current]?.file === cfg.file) {
+            editorRef.current?.setSavedContent(content)
+          }
+          // mihomo уже перезагрузился (бэкенд ждёт /configs?force=true) — обновляем
+          // список нод в «Селекторах», как это делает «Применить», чтобы новая
+          // нода/её исчезновение не ждали F5.
+          syncClashApiPort(500)
+        } catch {
+          showToast('Не удалось сохранить config.yaml — сохраните вручную во вкладке «Конфигурация»', 'error')
+        }
+        resolve()
+      }, 300)
+    })
+  }, [dispatch, showToast])
+
+  /** Файл провайдера Amnezia, удалённый на устройстве, — убираем из стора точечно. */
+  const removeAmneziaConfigFile = useCallback((file: string) => dispatch({ type: 'REMOVE_CONFIG', file }), [dispatch])
 
   async function executeSave(targets: string[], cfg: Config, content: string, targetIndex: number) {
     const historyErrors: string[] = []
@@ -1941,8 +1985,9 @@ export function ConfigPanel({
                         configs={configs}
                         isRunning={isRunning}
                         onReplaceConfigText={replaceConfigYaml}
-                        onAddToConfig={onAddToConfig}
                         onConfigSaved={handleAmneziaFileSaved}
+                        onPersistConfig={persistAmneziaConfig}
+                        onRemoveConfigFile={removeAmneziaConfigFile}
                         showToast={showToast}
                       />
                     </LazyBoundary>
@@ -2222,8 +2267,7 @@ export function ConfigPanel({
           )}
           {mobilePanelNav}
         </div>
-        {/* На вкладке Amnezia Premium журнал скрыт: форма занимает освободившееся место (по просьбе пользователя). */}
-        {!isMobile && currentPanel !== 'amnezia' && <LogPanel />}
+        {!isMobile && <LogPanel />}
         {providersModalKind && mountProvidersModal && (
           <ProvidersModal
             open={isProvidersModalOpen}

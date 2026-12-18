@@ -404,9 +404,23 @@ async fn gateway_post(client: &reqwest::Client, base: &str, payload: &Value, tim
 
     if !(200..300).contains(&inner_status) {
         let message = doc.get("message").and_then(Value::as_str).unwrap_or("ошибка gateway");
+        // 409 без фраз «лимит устройств»/«trial уже использован»: gateway отказывает
+        // перевыпустить конфиг — по текущему конфигу ещё жива сессия (напр. телефон
+        // подключён). Маркируем кодом: фронт покажет контекстную подсказку, а не «ошибку».
+        let lowered = message.to_ascii_lowercase();
+        let conflict = inner_status == 409
+            && !lowered.contains("limit of allowable configurations")
+            && !lowered.contains("trial subscription already used");
         return GatewayOutcome::Api((
             StatusCode::BAD_GATEWAY,
-            Json(json!({ "error": gateway_error_message(inner_status, message) })),
+            Json(if conflict {
+                json!({
+                    "error": "Гейтвей вернул 409: конфликт конфигураций подписки.",
+                    "code": "conflict_409",
+                })
+            } else {
+                json!({ "error": gateway_error_message(inner_status, message) })
+            }),
         ));
     }
     GatewayOutcome::Ok(doc)
@@ -815,6 +829,59 @@ pub async fn config(
             "ini": ini,
         },
     })))
+}
+
+// ---------- Локальный кэш списка стран (файл на устройстве) ----------
+// После первого успешного запроса список хранится в файле на устройстве:
+// панель открывается без обращения к gateway (защита Amnezia чувствительна
+// к частоте POST), кэш работает из любого браузера и переживает перезагрузку
+// устройства. Обновление списка — явное действие, кэш при этом перезаписывается.
+
+fn list_cache_path() -> std::path::PathBuf {
+    std::path::Path::new(crate::types::XKEEN_CONF_DIR).join("amnezia-premium-list-cache.json")
+}
+
+type CacheError = (StatusCode, Json<Value>);
+
+fn cache_error(status: StatusCode, message: &str) -> CacheError {
+    (status, Json(json!({ "error": message })))
+}
+
+/// `GET /api/amnezia-premium/list-cache` — кэшированный на устройстве список стран.
+/// 404 — кэш пуст (ещё не было ни одного успешного запроса gateway).
+pub async fn list_cache_get() -> Result<Json<Value>, CacheError> {
+    let raw = tokio::fs::read_to_string(list_cache_path())
+        .await
+        .map_err(|_| cache_error(StatusCode::NOT_FOUND, "Кэш списка стран пуст"))?;
+    let value: Value =
+        serde_json::from_str(&raw).map_err(|_| cache_error(StatusCode::NOT_FOUND, "Кэш списка стран повреждён"))?;
+    Ok(Json(value))
+}
+
+/// `PUT /api/amnezia-premium/list-cache` — сохраняет список стран в файл на устройстве.
+pub async fn list_cache_put(Json(value): Json<Value>) -> Result<StatusCode, CacheError> {
+    let path = list_cache_path();
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent).await.map_err(|e| {
+            cache_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("Не удалось создать каталог кэша: {e}"),
+            )
+        })?;
+    }
+    let text = serde_json::to_string(&value).map_err(|e| {
+        cache_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Не удалось сериализовать кэш: {e}"),
+        )
+    })?;
+    tokio::fs::write(&path, text).await.map_err(|e| {
+        cache_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Не удалось сохранить кэш списка стран: {e}"),
+        )
+    })?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Строка INI `Endpoint = host:port` → (host, port).
