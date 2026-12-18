@@ -19,8 +19,9 @@ import { UpdateModal } from './components/modals/Update'
 import { StatusBar } from './components/status/StatusBar'
 import { Toaster } from './components/ui/toast'
 import { apiCall, capitalize } from './lib/api'
+import { LazyBoundary, lazyLoad, useLazyMount } from './lib/loader'
 import { useMobileNavStyle } from './lib/mobile-nav-style'
-import { useLazyMount } from './lib/loader'
+import { loadMetricsSettings, METRICS_SETTINGS_CHANGED } from './components/modals/mihomo-metrics/settings'
 import { ONLINE_PING_INTERVAL_MS, LOCAL_ROUTER_ID, routerId } from './lib/multi-routers/model'
 import { applyRoutersFromSettings, refreshAllOnline } from './lib/multi-routers/actions'
 import { useRoutersStore } from './lib/multi-routers/store'
@@ -69,6 +70,8 @@ function useEmojiFont(font: EmojiFont) {
   }, [font])
 }
 
+const MihomoMetricsModalLazy = lazyLoad(() => import('./components/modals/MihomoMetricsModal'), 'MihomoMetricsModal')
+
 interface ModalManagerProps {
   onSwitchCore: (core: string) => void
   onInstalled: () => void
@@ -100,6 +103,13 @@ const ModalManager = memo(function ModalManager({
   const mountGeoScan = useLazyMount(modals.showGeoScanModal)
   const mountGeoExplorer = useLazyMount(modals.showGeoExplorerModal)
   const mountRouteTest = useLazyMount(modals.showRouteTestModal)
+  const [keepMetricsMounted, setKeepMetricsMounted] = useState(() => !loadMetricsSettings().pauseOnClose)
+  useEffect(() => {
+    const sync = () => setKeepMetricsMounted(!loadMetricsSettings().pauseOnClose)
+    window.addEventListener(METRICS_SETTINGS_CHANGED, sync)
+    return () => window.removeEventListener(METRICS_SETTINGS_CHANGED, sync)
+  }, [])
+  const mountMihomoMetrics = useLazyMount(modals.showMihomoMetricsModal || keepMetricsMounted)
 
   return (
     <>
@@ -121,6 +131,11 @@ const ModalManager = memo(function ModalManager({
       {mountGeoScan && <GeoScanModal />}
       {mountGeoExplorer && <GeoExplorerModal />}
       {mountRouteTest && <RouteTesterModal />}
+      {mountMihomoMetrics && (
+        <LazyBoundary>
+          <MihomoMetricsModalLazy />
+        </LazyBoundary>
+      )}
     </>
   )
 })
@@ -725,6 +740,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
             onOpenGeoExplorer={() => openModal('showGeoExplorerModal')}
             onOpenRouteTest={() => openModal('showRouteTestModal')}
             onOpenBackups={() => openModal('showBackupsModal')}
+            onOpenMihomoMetrics={() => openModal('showMihomoMetricsModal')}
             onRefreshConfigs={() => loadConfigs(undefined, false, true)}
           />
         </div>

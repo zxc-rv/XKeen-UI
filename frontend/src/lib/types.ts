@@ -150,6 +150,7 @@ export interface AppState {
   showGeoExplorerModal: boolean
   showRouteTestModal: boolean
   showBackupsModal: boolean
+  showMihomoMetricsModal: boolean
   updateModalCore: string
   pendingSaveAction: (() => void) | null
 }
@@ -187,6 +188,7 @@ export type AppAction =
         | 'showGeoExplorerModal'
         | 'showRouteTestModal'
         | 'showBackupsModal'
+        | 'showMihomoMetricsModal'
       >
       show: boolean
     }

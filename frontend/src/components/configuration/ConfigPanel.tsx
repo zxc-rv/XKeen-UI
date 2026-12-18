@@ -47,6 +47,7 @@ import {
   IconX,
   IconBellKey,
   IconBlocks,
+  IconChartAreaLine,
 } from '@tabler/icons-react'
 import * as jsyaml from 'js-yaml'
 import { Activity, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, memo, Suspense } from 'react'
@@ -135,6 +136,7 @@ interface Props {
   onOpenGeoExplorer: () => void
   onOpenRouteTest: () => void
   onOpenBackups: () => void
+  onOpenMihomoMetrics: () => void
   onRefreshConfigs: () => Promise<Config[]>
   onPanelChange?: (panel: PanelTab) => void
   editorRef: React.RefObject<CodeMirrorRef | null>
@@ -584,6 +586,7 @@ export function ConfigPanel({
   onOpenGeoExplorer,
   onOpenRouteTest,
   onOpenBackups,
+  onOpenMihomoMetrics,
   onRefreshConfigs,
   onPanelChange,
   editorRef,
@@ -1593,6 +1596,22 @@ export function ConfigPanel({
                   <IconBlocks data-icon="inline-start" />
                   Рулсеты
                 </Button>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        variant="outline"
+                        className="text-[13px] max-sm:size-9 max-sm:gap-0 max-sm:p-0!"
+                        aria-label="Метрики"
+                        onClick={onOpenMihomoMetrics}
+                      >
+                        <IconChartAreaLine data-icon="inline-start" />
+                        <span className="max-sm:hidden">Метрики</span>
+                      </Button>
+                    }
+                  />
+                  <TooltipContent>Подробные метрики Mihomo</TooltipContent>
+                </Tooltip>
                 <Tooltip>
                   <TooltipTrigger
                     render={
