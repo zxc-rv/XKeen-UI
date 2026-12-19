@@ -270,7 +270,7 @@ export function StatusBar({
           data-style={settings.statusBarStyle}
           className={cn(
             'border-border bg-card relative z-40 min-w-0 shrink-0 rounded-xl border px-4 max-md:mx-2.5 md:py-3',
-            isClassicMobileHeader ? 'py-2 max-md:mt-1' : 'pt-1.5 pb-3 max-md:mt-1.5',
+            isClassicMobileHeader ? 'py-2 max-md:mt-1' : 'pt-1.5 pb-4 max-md:mt-1.5',
             className
           )}
         >
