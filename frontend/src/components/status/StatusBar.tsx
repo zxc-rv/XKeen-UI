@@ -241,7 +241,7 @@ export function StatusBar({
     serviceStatus === 'running' ? 'Сервис запущен' : serviceStatus === 'stopped' ? 'Сервис остановлен' : pendingText || 'Загрузка...'
 
   const statusAccentBorder =
-    settings.statusBarAccentColor === 'status'
+    settings.statusBarStyle === 'status'
       ? isRunning
         ? 'border-emerald-500/45'
         : isPending
@@ -250,7 +250,7 @@ export function StatusBar({
       : 'border-blue-500/45'
 
   const statusAccentGradient =
-    settings.statusBarAccentColor === 'status'
+    settings.statusBarStyle === 'status'
       ? isRunning
         ? 'from-emerald-500/15 via-card to-teal-500/10 shadow-[inset_0_1px_0_0_rgba(52,211,153,0.15)]'
         : isPending
@@ -293,7 +293,7 @@ export function StatusBar({
                 data-style={settings.statusBarStyle}
                 className={cn(
                   'bg-muted/40 flex min-w-0 items-center gap-1.5 rounded-lg border px-2 py-1.5 sm:gap-2 sm:px-3',
-                  settings.statusBarStyle === 'accent' &&
+                  settings.statusBarStyle !== 'standard' &&
                     cn('status-accent via-card bg-linear-to-br', statusAccentGradient, statusAccentBorder)
                 )}
               >
