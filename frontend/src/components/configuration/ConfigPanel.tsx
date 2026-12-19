@@ -693,12 +693,17 @@ export function ConfigPanel({
   const [activePanel, setActivePanel] = useState<PanelTab>('selectors')
   const [mountedPanels, setMountedPanels] = useState<Set<PanelTab>>(() => new Set(['selectors']))
   const panelScrollRefs = useRef<Partial<Record<PanelTab, HTMLDivElement | null>>>({})
-  const panelPointerDownRef = useRef<PanelTab | null>(null)
   const [navKeyboardFocus, setNavKeyboardFocus] = useState(false)
   const [navCollapsed, setNavCollapsed] = useState(false)
   const navCollapseLockedRef = useRef(false)
   const scrollPanelToTop = useCallback((panel: PanelTab) => {
-    panelScrollRefs.current[panel]?.querySelector<HTMLElement>('[data-panel-scroll]')?.scrollTo({ top: 0, behavior: 'smooth' })
+    const scrollEl = panelScrollRefs.current[panel]?.querySelector<HTMLElement>('[data-panel-scroll]')
+    if (!scrollEl) return
+    // The press interrupts momentum scrolling; start the animation next frame
+    // so it isn't cancelled by the remaining inertia.
+    requestAnimationFrame(() => {
+      if (scrollEl.isConnected) scrollEl.scrollTo({ top: 0, behavior: 'smooth' })
+    })
   }, [])
   const mountPanel = useCallback((panel: PanelTab) => {
     setMountedPanels((prev) => (prev.has(panel) ? prev : new Set([...prev, panel])))
@@ -740,6 +745,13 @@ export function ConfigPanel({
   const mountXkeenCommandsModal = useLazyMount(xkeenCommandsOpen)
   const mountProvidersModal = useLazyMount(isProvidersModalOpen)
   const currentPanel = activePanel === 'log' ? (isMobile ? 'log' : 'config') : isMihomo ? activePanel : 'config'
+  const pressNavTab = useCallback(
+    (panel: PanelTab) => {
+      if (panel === currentPanel) scrollPanelToTop(panel)
+      else changePanel(panel)
+    },
+    [changePanel, currentPanel, scrollPanelToTop]
+  )
   const isLogPanel = currentPanel === 'log'
   const showConfig = currentPanel === 'config'
   const mountConfig = showConfig || mountedPanels.has('config') || isEditorMounted
@@ -1551,12 +1563,11 @@ export function ConfigPanel({
                   key={value}
                   value={value}
                   disabled={disabled}
-                  onPointerDown={() => {
-                    panelPointerDownRef.current = currentPanel
+                  onPointerDown={(event) => {
+                    if (!disabled && event.pointerType !== 'touch') pressNavTab(value)
                   }}
-                  onClick={() => {
-                    if (panelPointerDownRef.current === value) scrollPanelToTop(value)
-                    panelPointerDownRef.current = null
+                  onTouchStart={() => {
+                    if (!disabled) pressNavTab(value)
                   }}
                   className={cn(
                     'relative h-auto! min-w-0 flex-col gap-0.75 rounded-full border-0! py-1.5 text-[10px] font-medium tracking-wide text-black! shadow-none! transition-none select-none [-webkit-touch-callout:none] after:hidden focus:outline-none! data-active:border-transparent! data-active:bg-transparent! data-[state=active]:border-transparent! data-[state=active]:bg-transparent! dark:text-white!',
