@@ -245,9 +245,9 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
   }
 
   const runCustomCommand = () => {
-    const args = commandInput.trim()
-    if (!args || args === '-') return
-    const command = `xkeen -${args}`
+    const input = commandInput.trim()
+    if (!input) return
+    const command = /^xkeen(\s|$)/i.test(input) ? `xkeen${input.slice(5)}` : input.startsWith('-') ? `xkeen ${input}` : input
     void startAction({
       id: 'custom',
       title: 'Своя команда',
@@ -354,19 +354,17 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
                   <div className="px-3 pb-3">
                     <Field className="gap-2">
                       <FieldLabel htmlFor="xkeen-custom-command" className="sr-only">
-                        Команда XKeen
+                        Команда
                       </FieldLabel>
                       <div className="w-full">
                         <InputGroup>
-                          <InputGroupAddon align="inline-start" className="text-muted-foreground pr-0 font-normal">
-                            xkeen -
-                          </InputGroupAddon>
                           <InputGroupInput
-                            className="pl-0!"
                             id="xkeen-custom-command"
                             value={commandInput}
-                            placeholder="uk"
+                            placeholder="xkeen -uk auto"
                             autoComplete="off"
+                            autoCapitalize="off"
+                            autoCorrect="off"
                             spellCheck={false}
                             onChange={(event) => setCommandInput(event.target.value)}
                             onKeyDown={(event) => {
@@ -377,11 +375,7 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
                             }}
                           />
                           <InputGroupAddon align="inline-end">
-                            <InputGroupButton
-                              variant="default"
-                              disabled={!commandInput.trim() || commandInput.trim() === '-'}
-                              onClick={runCustomCommand}
-                            >
+                            <InputGroupButton variant="default" disabled={!commandInput.trim()} onClick={runCustomCommand}>
                               Выполнить
                               <IconCornerDownLeft />
                             </InputGroupButton>
