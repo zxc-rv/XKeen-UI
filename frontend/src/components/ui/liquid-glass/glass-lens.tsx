@@ -35,7 +35,7 @@ import { useEffect, useRef } from 'react'
 import { drawAround } from './dom-snapshot'
 import { GlassStyles } from './glass-layer'
 import { useGlassEngine } from './use-glass-engine'
-import { SPRINGS, clamp, lerp, stepSpring, surfaceColorOf, type GlassView, type Rgb, type Spring } from './engine'
+import { SPRINGS, clamp, lerp, smooth, stepSpring, surfaceColorOf, type GlassView, type Rgb, type Spring } from './engine'
 
 /** One option is designed 80 units tall; the optics are scaled to the slider's 120-unit lens. */
 const OPTION_UNITS = 80
@@ -62,18 +62,20 @@ const svgCache = new WeakMap<Element, Map<string, HTMLImageElement>>()
 function drawSvg(ctx: CanvasRenderingContext2D, el: SVGSVGElement, color: string, x: number, y: number, w: number, h: number, redraw: () => void) {
   let byColor = svgCache.get(el)
   if (!byColor) svgCache.set(el, (byColor = new Map()))
-  let img = byColor.get(color)
+  const density = Math.max(1, Math.ceil(ctx.getTransform().a))
+  const cacheKey = `${color}|${density}|${el.getAttribute('stroke-width')}`
+  let img = byColor.get(cacheKey)
   if (!img) {
     const clone = el.cloneNode(true) as SVGSVGElement
     clone.removeAttribute('class')
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
-    clone.setAttribute('width', String(w))
-    clone.setAttribute('height', String(h))
+    clone.setAttribute('width', String(w * density))
+    clone.setAttribute('height', String(h * density))
     clone.style.color = color
     img = new Image()
     img.onload = redraw
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(clone))}`
-    byColor.set(color, img)
+    byColor.set(cacheKey, img)
   }
   if (img.complete && img.naturalWidth) ctx.drawImage(img, x, y, w, h)
 }
@@ -145,6 +147,12 @@ function paintOptions(
         // Labels are drawn as the page shows them (`uppercase` tabs).
         const raw = n.textContent.trim()
         const text = st.textTransform === 'uppercase' ? raw.toLocaleUpperCase(lang) : st.textTransform === 'lowercase' ? raw.toLocaleLowerCase(lang) : raw
+        const baselineProbe = document.createElement('span')
+        baselineProbe.style.cssText = 'display:inline-block;width:0;height:0'
+        el.appendChild(baselineProbe)
+        const density = window.devicePixelRatio || 1
+        const baseline = Math.round(baselineProbe.getBoundingClientRect().bottom * density) / density - o.top
+        baselineProbe.remove()
         const selected = inSelected(el)
         const backColor = selected ? through(st.color) : st.color
         const frontColor = selected ? selectedColor : st.color
@@ -156,9 +164,8 @@ function paintOptions(
           ctx.letterSpacing = st.letterSpacing === 'normal' ? '0px' : st.letterSpacing
           ctx.textAlign = 'left'
           ctx.textBaseline = 'alphabetic'
-          const mt = ctx.measureText(text)
           ctx.fillStyle = color
-          ctx.fillText(text, m.left - o.left, m.top - o.top + (m.height - mt.fontBoundingBoxAscent - mt.fontBoundingBoxDescent) / 2 + mt.fontBoundingBoxAscent)
+          ctx.fillText(text, m.left - o.left, baseline)
         }
       }
     }
@@ -351,6 +358,18 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
           return false
         }
         const moving = a || b || c || d || e || f || g
+        const landed =
+          !dragging &&
+          !open &&
+          press.x < 0.02 &&
+          Math.abs(mx.x - goal.x) < 0.3 &&
+          Math.abs(my.x - goal.y) < 0.3 &&
+          Math.abs(mw.x - goal.w) < 0.3 &&
+          Math.abs(mh.x - goal.h) < 0.3
+        if (landed && !engine.lit(view)) {
+          stop()
+          return false
+        }
         // The lens has landed, and stays for as long as its light does: handed back to the flat
         // highlight sooner, the rest of the light would go out in one frame.
         if (!moving && !pressed && !apart && !engine.lit(view)) stop()
@@ -364,7 +383,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
         if (s < 0.02) return null
         const p = clamp(press.x, -0.12, 1.15)
         const pc = clamp(press.x)
-        const frost = 1 - pc
+        const frost = smooth(0, 0.7, 1 - pc)
         const padX = 16
         // Room for the larger of the lens and its target: it may travel between sizes.
         const tall = Math.max(target.h, mh.x)
@@ -383,7 +402,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
         // The highlight's corners, growing with the glass; a pill stays a pill.
         const radius = pill ? 999 : Math.min(mr.x * swell * s, hx, hy)
         return {
-          maxDpr: 1.5,
+          maxDpr: 3,
           left: -padX,
           top: -padTop,
           width,
