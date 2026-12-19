@@ -1453,12 +1453,12 @@ export function ConfigPanel({
                 className={cn(
                   'pointer-events-none absolute inset-y-0 left-0 rounded-full transition-[left,background-color] duration-300 ease-out motion-reduce:transition-none',
                   currentPanel !== 'log'
-                    ? 'bg-blue-500/15'
+                    ? 'bg-[#0085F5]/10'
                     : isRunning
-                      ? 'bg-emerald-500/15'
+                      ? 'bg-emerald-500/10'
                       : isServicePending
-                        ? 'bg-amber-500/15'
-                        : 'bg-red-500/15'
+                        ? 'bg-amber-500/10'
+                        : 'bg-red-500/10'
                 )}
                 style={{
                   left: `calc(-3px + ${(activeNavIndex * 100) / panelNavItems.length}%)`,
@@ -1485,7 +1485,7 @@ export function ConfigPanel({
                     'relative h-auto! min-w-0 flex-col gap-0.75 rounded-full border-0! py-1.5 text-[10px] font-medium text-black! shadow-none! transition-none select-none [-webkit-touch-callout:none] after:hidden focus:outline-none! data-active:border-transparent! data-active:bg-transparent! data-[state=active]:border-transparent! data-[state=active]:bg-transparent! dark:text-white!',
                     compactNav ? (liquidGlass ? 'flex-none px-5' : 'w-24 flex-none px-2') : 'flex-1 px-0 max-[359px]:text-[9px]',
                     navKeyboardFocus ? 'focus-visible:ring-ring focus-visible:ring-2' : 'focus:ring-0! focus-visible:ring-0!',
-                    isStatus ? statusTabTone : 'data-active:text-blue-400! dark:data-active:text-blue-400!'
+                    isStatus ? statusTabTone : 'data-active:text-[#0085F5]! dark:data-active:text-[#0085F5]!'
                   )}
                 >
                   {isSelected && liquidGlass && (
@@ -1496,11 +1496,11 @@ export function ConfigPanel({
                         'absolute -inset-x-0.75 inset-y-0 rounded-full [[data-glass-moving]_&]:opacity-0',
                         isStatus
                           ? isRunning
-                            ? 'bg-emerald-500/30'
+                            ? 'bg-emerald-500/20'
                             : isServicePending
-                              ? 'bg-amber-500/30'
-                              : 'bg-red-500/30'
-                          : 'bg-blue-500/30'
+                              ? 'bg-amber-500/20'
+                              : 'bg-red-500/20'
+                          : 'bg-[#0085F5]/20'
                       )}
                     />
                   )}
