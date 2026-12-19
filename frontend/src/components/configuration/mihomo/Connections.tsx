@@ -1598,6 +1598,9 @@ const ClosedConnectionsBody = memo(function ClosedConnectionsBody({
   onEmptyChange: (empty: boolean) => void
 }) {
   useSourceNameStore((s) => (showSourceName ? s.version : 0))
+  const pageSize = 50
+  const [visibleLimit, setVisibleLimit] = useState(pageSize)
+  const sentinelRef = useRef<HTMLTableRowElement>(null)
   const filteredConns = useConnectionsStore(
     useShallow((s) => {
       const connections = Array.from(s.closedMap.values())
@@ -1643,11 +1646,32 @@ const ClosedConnectionsBody = memo(function ClosedConnectionsBody({
     onEmptyChange(filteredConns.length === 0)
   }, [filteredConns.length, onEmptyChange])
 
+  useEffect(() => {
+    setVisibleLimit(pageSize)
+  }, [filter, sourceFilter, sortColumn, sortDirection, caseSensitive, hideRegexPattern, hideRegexEnabled])
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current
+    if (!sentinel || visibleLimit >= filteredConns.length) return
+    const root = sentinel.closest('[data-closed-connections-scroll]')
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleLimit((limit) => (limit === visibleLimit ? Math.min(limit + pageSize, filteredConns.length) : limit))
+        }
+      },
+      { root, rootMargin: '0px 0px 160px 0px' }
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [visibleLimit, filteredConns.length])
+
   return (
     <TableBody>
-      {filteredConns.map((conn) => (
+      {filteredConns.slice(0, visibleLimit).map((conn) => (
         <ConnectionRow key={conn.id} frozen={conn} onSelect={onSelect} onApplyFilter={onApplyFilter} showSourceName={showSourceName} />
       ))}
+      {visibleLimit < filteredConns.length && <tr ref={sentinelRef} aria-hidden="true" className="h-px" />}
     </TableBody>
   )
 })
@@ -2289,7 +2313,7 @@ export function ConnectionsPanel({ clashApiPort, clashApiSecret, clashApiUnix, a
             onHideRegexChange={setHideRegexPattern}
             onHideRegexEnabledChange={setHideRegexEnabled}
           />
-          <div className="flex min-h-0 flex-1 scrollbar-thin flex-col overflow-auto [&>[data-slot=table-container]]:shrink-0 [&>[data-slot=table-container]]:overflow-visible!">
+          <div data-closed-connections-scroll className="flex min-h-0 flex-1 scrollbar-thin flex-col overflow-auto [&>[data-slot=table-container]]:shrink-0 [&>[data-slot=table-container]]:overflow-visible!">
             <Table className="min-w-240 md:min-w-190">
               <ConnectionsTableHead sortColumn={sortColumn} sortDirection={sortDirection} onSort={toggleSort} />
               {activeTab === 'active' ? (
