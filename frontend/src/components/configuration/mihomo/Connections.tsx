@@ -1659,6 +1659,8 @@ const MobileConnectionCard = memo(function MobileConnectionCard({
   onClose,
   onBlock,
   onApplyFilter,
+  showSourceName,
+  showSource,
 }: {
   conn: Connection
   closed: boolean
@@ -1666,12 +1668,16 @@ const MobileConnectionCard = memo(function MobileConnectionCard({
   onClose: (id: string, e: React.MouseEvent) => void
   onBlock: (id: string, e: React.MouseEvent) => void
   onApplyFilter: (value: string) => void
+  showSourceName: boolean
+  showSource: boolean
 }) {
   const reversedChains = [...conn.chains].reverse()
   const displayedChains = reversedChains.length > 2 ? [reversedChains[0], reversedChains[reversedChains.length - 1]] : reversedChains
   const host = getConnectionHost(conn) || '—'
   const smartBlockState = useConnectionsStore((s) => s.map.get(conn.id)?.metadata.smartBlock)
   const canSmartBlock = !closed && smartBlockState === 'normal'
+  const sourceName = useSourceName(conn.metadata.sourceIP, showSourceName)
+  const sourceLabel = sourceName || conn.metadata.sourceIP
   return (
     <article
       tabIndex={0}
@@ -1720,7 +1726,17 @@ const MobileConnectionCard = memo(function MobileConnectionCard({
         </div>
       </div>
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <span className="text-muted-foreground min-w-0 truncate text-xs">{getConnectionProtocolLabel(conn)}</span>
+        <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
+          <span className="shrink-0">{getConnectionProtocolLabel(conn)}</span>
+          {showSource && sourceLabel && (
+            <>
+              <span aria-hidden="true" className="shrink-0">
+                •
+              </span>
+              <span className="min-w-0 truncate">{sourceLabel}</span>
+            </>
+          )}
+        </span>
         <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs tabular-nums">
           <span className="text-emerald-400">↓ {formatBytes(conn.download)}</span>
           <span className="text-sky-400">↑ {formatBytes(conn.upload)}</span>
@@ -2026,6 +2042,8 @@ const MobileConnectionsView = memo(function MobileConnectionsView({
                 onClose={onClose}
                 onBlock={onBlock}
                 onApplyFilter={onFilterChange}
+                showSourceName={showSourceName}
+                showSource={sourceFilter.length === 0}
               />
             ))}
             {hasMore && (
