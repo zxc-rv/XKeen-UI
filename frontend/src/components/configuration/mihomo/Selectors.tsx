@@ -1594,12 +1594,12 @@ const SelectorRow = memo(function SelectorRow({
                 transition={{ duration: 0.3, ease: 'easeInOut' }}
               />
             }
-            className="!fixed !inset-0 !h-[100dvh] !w-screen !max-w-none !translate-x-0 !translate-y-0 !animate-none !gap-0 !overflow-hidden !bg-transparent !p-0 !ring-0 !transition-none !duration-0"
+            className="!fixed !inset-0 !h-[var(--mobile-viewport-height)] !w-screen !max-w-none !translate-x-0 !translate-y-0 !animate-none !gap-0 !overflow-hidden !bg-transparent !p-0 !ring-0 !transition-none !duration-0"
             style={{
               position: 'fixed',
               inset: 0,
               width: '100vw',
-              height: '100dvh',
+              height: 'var(--mobile-viewport-height)',
               maxWidth: 'none',
               transform: 'none',
               display: 'block',
@@ -1624,7 +1624,7 @@ const SelectorRow = memo(function SelectorRow({
                 setSearchQuery('')
               }}
               className={cn(
-                'bg-input-background border-border text-foreground ring-border max-h-[70dvh] min-w-0 overflow-hidden rounded-xl font-sans ring-1 transition-shadow duration-300 ring-inset pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]',
+                'bg-input-background border-border text-foreground ring-border max-h-[70%] min-w-0 overflow-hidden rounded-xl font-sans ring-1 transition-shadow duration-300 ring-inset pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]',
                 pickerExpanded ? 'shadow-xl' : 'shadow-none'
               )}
             >

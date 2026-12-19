@@ -421,11 +421,14 @@
  */
 :root {
   --mobile-panel-content-clearance: calc(0.5rem + 3.75rem + 0.625rem);
+  --mobile-viewport-height: 100dvh;
 }
 
 @media (max-width: 767px) {
   html.app-standalone {
     --mobile-panel-content-clearance: calc(1.25rem + 3.75rem + 0.625rem);
+    /* Match the app shell, which uses 100vh in installed iOS web apps. */
+    --mobile-viewport-height: 100vh;
   }
 }
 
