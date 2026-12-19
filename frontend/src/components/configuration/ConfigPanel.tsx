@@ -1445,17 +1445,18 @@ export function ConfigPanel({
     showToast(reason instanceof Error ? reason.message : 'Не удалось отменить изменение', 'error')
   }
 
+  const logOnlyNav = currentCore === 'mihomo' && selectorsStatusBar
   const panelNavItems: { value: PanelTab; label: string; icon: typeof IconWorld; disabled?: boolean }[] = isMihomo
     ? [
         { value: 'selectors', label: 'Селекторы', icon: IconAdjustmentsHorizontal, disabled: !isRunning },
         { value: 'connections', label: 'Соединения', icon: IconArrowsExchange, disabled: !isRunning },
         { value: 'dns', label: 'DNS', icon: IconWorld },
         { value: 'config', label: 'Конфиг', icon: IconFileCode },
-        { value: 'log', label: selectorsStatusBar ? 'Журнал' : 'Статус', icon: IconTerminal2 },
+        { value: 'log', label: logOnlyNav ? 'Журнал' : 'Статус', icon: IconTerminal2 },
       ]
     : [
         { value: 'config', label: 'Конфиг', icon: IconFileCode },
-        { value: 'log', label: 'Статус', icon: IconTerminal2 },
+        { value: 'log', label: logOnlyNav ? 'Журнал' : 'Статус', icon: IconTerminal2 },
       ]
   const usefulLinks = [
     { title: 'Инструкция XKeen', url: 'https://github.com/Corvus-Malus/XKeen/' },
@@ -1541,7 +1542,7 @@ export function ConfigPanel({
                 aria-hidden="true"
                 className={cn(
                   'pointer-events-none absolute inset-y-0 left-0 rounded-full transition-[left,background-color] duration-300 ease-out motion-reduce:transition-none',
-                  currentPanel !== 'log'
+                  currentPanel !== 'log' || logOnlyNav
                     ? 'bg-[#0085F5]/10'
                     : isRunning
                       ? 'bg-emerald-500/10'
@@ -1556,7 +1557,7 @@ export function ConfigPanel({
               />
             )}
             {panelNavItems.map(({ value, label, icon: NavIcon, disabled }) => {
-              const isStatus = value === 'log'
+              const isStatus = value === 'log' && !logOnlyNav
               const isSelected = currentPanel === value
               return (
                 <TabsTrigger
@@ -1594,20 +1595,10 @@ export function ConfigPanel({
                   )}
                   <span className="relative z-20">
                     <NavIcon className="size-5.5" stroke={isSelected ? 2.2 : 1.8} />
-                    {hasUpdate && (isMihomo && selectorsStatusBar ? value === 'selectors' : isStatus) && (
+                    {hasUpdate && isStatus && (
                       <span className="absolute -top-0.5 -right-0.5 flex">
-                        <span
-                          className={cn(
-                            'absolute inline-flex size-full animate-ping rounded-full opacity-75',
-                            isMihomo && selectorsStatusBar ? 'bg-emerald-400' : 'bg-blue-400'
-                          )}
-                        />
-                        <span
-                          className={cn(
-                            'relative inline-flex size-1.75 rounded-full',
-                            isMihomo && selectorsStatusBar ? 'bg-emerald-500' : 'bg-blue-500'
-                          )}
-                        />
+                        <span className="absolute inline-flex size-full animate-ping rounded-full bg-blue-400 opacity-75" />
+                        <span className="relative inline-flex size-1.75 rounded-full bg-blue-500" />
                       </span>
                     )}
                   </span>
