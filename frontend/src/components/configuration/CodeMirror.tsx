@@ -499,7 +499,7 @@ export const CodeMirrorEditor = forwardRef<CodeMirrorRef, Props>(({ onContentCha
   }, [createExtensions, isDarkTheme])
 
   return (
-    <div className="border-border bg-input-background absolute inset-2.5 overflow-hidden rounded-xl border md:inset-4">
+    <div className="border-border bg-input-background absolute inset-x-2.5 top-1.5 bottom-2.5 overflow-hidden rounded-xl border md:inset-4">
       <div ref={containerRef} className="h-full w-full" />
       {searchPanel && createPortal(<SearchPanel handle={searchPanel} />, searchPanel.dom)}
     </div>
