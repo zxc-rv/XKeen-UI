@@ -1770,7 +1770,7 @@ const MobileConnectionCard = memo(function MobileConnectionCard({
           />
           <ChainTooltip chains={reversedChains} />
         </Tooltip>
-        <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+        <span className="text-muted-foreground shrink-0 text-[11px] tracking-wide tabular-nums">
           <TimeAgoCell isoString={conn.start} />
         </span>
       </div>
