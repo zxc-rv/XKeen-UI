@@ -1586,11 +1586,21 @@ export function ConfigPanel({
 
             {isMihomo && currentPanel === 'selectors' && (
               <div className="ml-auto flex items-center gap-1.5">
-                <Button variant="outline" className="text-[13px]" onClick={() => openProvidersModal('proxies')}>
+                <Button
+                  variant="outline"
+                  size={isMobile ? 'lg' : 'default'}
+                  className={cn('text-[13px]', isMobile && 'rounded-lg')}
+                  onClick={() => openProvidersModal('proxies')}
+                >
                   <IconBellKey data-icon="inline-start" />
                   Подписки
                 </Button>
-                <Button variant="outline" className="text-[13px]" onClick={() => openProvidersModal('rules')}>
+                <Button
+                  variant="outline"
+                  size={isMobile ? 'lg' : 'default'}
+                  className={cn('text-[13px]', isMobile && 'rounded-lg')}
+                  onClick={() => openProvidersModal('rules')}
+                >
                   <IconBlocks data-icon="inline-start" />
                   Рулсеты
                 </Button>
@@ -1599,10 +1609,10 @@ export function ConfigPanel({
                     render={
                       <Button
                         variant="outline"
-                        size="icon"
+                        size={isMobile ? 'icon-lg' : 'icon'}
                         aria-label={showHiddenSelectors ? 'Скрыть скрытые селекторы' : 'Показывать скрытые селекторы'}
                         aria-pressed={showHiddenSelectors}
-                        className={cn(showHiddenSelectors && 'border-[#60a5fa] text-blue-400')}
+                        className={cn(isMobile && 'rounded-lg', showHiddenSelectors && 'border-[#60a5fa] text-blue-400')}
                         onClick={() => {
                           setShowHiddenSelectors((prev) => {
                             try {
@@ -1626,8 +1636,8 @@ export function ConfigPanel({
                     render={
                       <Button
                         variant="outline"
-                        size="icon"
-                        className={cn(selectorDisplay === 'tiles' && 'max-md:hidden')}
+                        size={isMobile ? 'icon-lg' : 'icon'}
+                        className={cn(isMobile && 'rounded-lg', selectorDisplay === 'tiles' && 'max-md:hidden')}
                         aria-label={allSelectorsCollapsed ? 'Развернуть все селекторы' : 'Свернуть все селекторы'}
                         onClick={() =>
                           window.dispatchEvent(
@@ -1903,9 +1913,9 @@ export function ConfigPanel({
                       <TooltipTrigger
                         render={
                           <Button
-                            size="default"
+                            size={isMobile ? 'lg' : 'default'}
                             disabled={!canApply}
-                            className="bg-green-600 text-white hover:bg-green-700"
+                            className={cn('bg-green-600 text-white hover:bg-green-700', isMobile && 'rounded-lg')}
                             onClick={() => saveAndApply()}
                           >
                             <IconRefresh data-icon="inline-start" /> Применить
@@ -1917,7 +1927,12 @@ export function ConfigPanel({
                     <Tooltip>
                       <TooltipTrigger
                         render={
-                          <Button size="default" disabled={!canSave} onClick={() => saveCurrentConfig()}>
+                          <Button
+                            size={isMobile ? 'lg' : 'default'}
+                            disabled={!canSave}
+                            className={cn(isMobile && 'rounded-lg')}
+                            onClick={() => saveCurrentConfig()}
+                          >
                             <IconDeviceFloppy data-icon="inline-start" /> Сохранить
                           </Button>
                         }
@@ -1931,9 +1946,10 @@ export function ConfigPanel({
                         render={
                           <Button
                             variant="outline"
+                            size={isMobile ? 'icon-lg' : 'default'}
                             disabled={!canFormat}
                             aria-label="Форматировать"
-                            className="max-md:size-9 max-md:p-0!"
+                            className={cn(isMobile && 'rounded-lg')}
                             onClick={() => editorRef.current?.format()}
                           >
                             <IconCode data-icon="inline-start" />
@@ -1948,7 +1964,12 @@ export function ConfigPanel({
                     <DropdownMenu>
                       <DropdownMenuTrigger
                         render={
-                          <Button variant="outline" aria-label="Утилиты" className="max-md:size-9 max-md:p-0!">
+                          <Button
+                            variant="outline"
+                            size={isMobile ? 'icon-lg' : 'default'}
+                            aria-label="Утилиты"
+                            className={cn(isMobile && 'rounded-lg')}
+                          >
                             <IconDotsFilled data-icon="inline-start" />
                             <span className="hidden md:inline">Утилиты</span>
                           </Button>

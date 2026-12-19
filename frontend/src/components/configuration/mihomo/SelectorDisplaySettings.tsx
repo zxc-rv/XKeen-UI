@@ -106,9 +106,12 @@ export function SelectorDisplaySettings({ mode, onModeChange }: SelectorDisplayS
         render={
           <Button
             variant="outline"
-            size="icon"
+            size={isMobile ? 'icon-lg' : 'icon'}
             aria-label="Настройки селекторов"
-            className="bg-input-background hover:bg-input-background-hover aria-expanded:bg-input-background shadow-xs transition-[background-color,border-color,box-shadow] duration-200"
+            className={cn(
+              'bg-input-background hover:bg-input-background-hover aria-expanded:bg-input-background shadow-xs transition-[background-color,border-color,box-shadow] duration-200',
+              isMobile && 'rounded-lg'
+            )}
           >
             <IconAdjustmentsHorizontal />
           </Button>
