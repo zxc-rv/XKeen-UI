@@ -567,3 +567,26 @@
     -webkit-overflow-scrolling: touch;
   }
 }
+
+@keyframes snowfall-fall {
+  0% {
+    transform: translate3d(0, -16px, 0);
+  }
+  100% {
+    transform: translate3d(var(--snow-drift, 16px), calc(100vh + 24px), 0);
+  }
+}
+
+.snowfall-flake {
+  animation-name: snowfall-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snowfall-flake {
+    animation: none;
+    display: none;
+  }
+}

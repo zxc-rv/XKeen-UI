@@ -1,4 +1,5 @@
 import { useMobileNavStyle } from '@/lib/mobile-nav-style'
+import { useSnowfallStore } from '@/lib/snowfall'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ClearIcon } from '@/components/ui/clear-icon'
@@ -855,6 +856,8 @@ export function SettingsModal() {
   const setCollapseMobileNav = useMobileNavStyle((s) => s.setCollapseMobileNav)
   const selectorsStatusBar = useMobileNavStyle((s) => s.selectorsStatusBar)
   const setSelectorsStatusBar = useMobileNavStyle((s) => s.setSelectorsStatusBar)
+  const snowfallEnabled = useSnowfallStore((s) => s.enabled)
+  const setSnowfallEnabled = useSnowfallStore((s) => s.setEnabled)
   const { state, dispatch, showToast } = useAppContext({ includeSettings: true })
   const { modals } = useModalContext()
   const { settings } = state
@@ -1177,6 +1180,14 @@ export function SettingsModal() {
                       <FieldDescription className="text-[13px]">Сворачивать мобильную панель вкладок при прокрутке вниз</FieldDescription>
                     </FieldContent>
                     <Switch id="mobile-collapse-nav" checked={collapseMobileNav} onCheckedChange={setCollapseMobileNav} />
+                  </Field>
+                  <Separator className="my-0" />
+                  <Field orientation="horizontal" className="px-0 py-3">
+                    <FieldContent>
+                      <FieldLabel htmlFor="appearance-snowfall">Снежинки</FieldLabel>
+                      <FieldDescription className="text-[13px]">Показывать падающий снег поверх интерфейса</FieldDescription>
+                    </FieldContent>
+                    <Switch id="appearance-snowfall" checked={snowfallEnabled} onCheckedChange={setSnowfallEnabled} />
                   </Field>
                   <Separator className="my-0" />
                   <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Редактор</p>

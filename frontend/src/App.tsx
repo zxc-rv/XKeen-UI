@@ -17,6 +17,7 @@ import { SettingsModal } from './components/modals/Settings'
 import { TemplateModal } from './components/modals/Templates'
 import { UpdateModal } from './components/modals/Update'
 import { StatusBar } from './components/status/StatusBar'
+import { Snowfall } from './components/Snowfall'
 import { Toaster } from './components/ui/toast'
 import { apiCall, capitalize } from './lib/api'
 import { useMobileNavStyle } from './lib/mobile-nav-style'
@@ -737,6 +738,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
         </div>
       </main>
       <Toaster />
+      <Snowfall />
       {activeCore === 'xray' && mountSubscriptions && (
         <XraySubscriptions open={subscriptionsOpen} onClose={() => setSubscriptionsOpen(false)} onImport={importXraySubscription} />
       )}
@@ -787,6 +789,7 @@ export default function App() {
         <motion.div key="login" initial={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
           <LoginForm mode={authState} onAuth={() => setAuthState('authenticated')} />
           <Toaster />
+          <Snowfall />
         </motion.div>
       ) : (
         <motion.div key="app" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
