@@ -46,7 +46,7 @@ import {
   type EmojiFont,
   type ThemeMode,
 } from './lib/types'
-import { parseClashApiCredentials } from './lib/utils'
+import { cn, parseClashApiCredentials } from './lib/utils'
 import { parseXraySubscriptionResponse, planXraySubscription, readSubscriptions, updateXrayOutbounds } from './lib/xray-subscription-config'
 import { parse as parseJsonc } from 'jsonc-parser'
 
@@ -133,6 +133,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false)
   const mountSubscriptions = useLazyMount(subscriptionsOpen)
   const [statusBarVisible, setStatusBarVisible] = useState(false)
+  const [edgeToEdgePanel, setEdgeToEdgePanel] = useState(false)
   const handlePanelChange = useCallback((panel: PanelTab) => {
     const { currentCore, serviceStatus } = getAppState()
     const { selectorsStatusBar } = useMobileNavStyle.getState()
@@ -141,6 +142,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
         ? panel === 'selectors' || (panel === 'config' && serviceStatus !== 'running')
         : panel === 'log'
     )
+    setEdgeToEdgePanel(currentCore === 'mihomo' && panel === 'dns')
   }, [])
   const editorRef = useRef<CodeMirrorRef | null>(null)
   const configActionsRef = useRef<{ switchTab: (index: number) => void; getActiveIndex: () => number; openConfig: () => void }>({
@@ -698,7 +700,12 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   )
 
   return (
-    <div className="app-viewport bg-muted dark:bg-background flex h-dvh flex-col overflow-hidden md:h-auto md:min-h-dvh md:overflow-visible">
+    <div
+      className={cn(
+        'app-viewport bg-muted dark:bg-background flex h-dvh flex-col overflow-hidden md:h-auto md:min-h-dvh md:overflow-visible',
+        edgeToEdgePanel && 'app-edge-to-edge'
+      )}
+    >
       <div aria-hidden="true" className="status-bar-tint" />
       <main className="flex min-h-0 flex-1 flex-col md:min-h-[auto]">
         <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-2 pt-0 pb-0 md:min-h-[auto] md:gap-3 md:py-3 md:pr-[max(0.75rem,env(safe-area-inset-right))] md:pl-[max(0.75rem,env(safe-area-inset-left))]">
