@@ -320,7 +320,7 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
           showCloseButton={!running}
           className={cn(
             'flex min-h-0 w-full flex-col gap-6 overflow-hidden sm:max-w-md md:w-187.5 md:max-w-[95vw]!',
-            selected ? 'max-h-[90dvh]' : 'h-[88dvh] max-h-[48rem] md:h-[90dvh] md:max-h-none'
+            selected ? 'max-h-[90dvh]' : 'h-[88dvh] max-h-[48rem] md:h-auto md:max-h-[90dvh]'
           )}
         >
           <DialogHeader className="shrink-0">
