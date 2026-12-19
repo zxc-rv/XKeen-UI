@@ -14,7 +14,6 @@ import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Spinner } from '@/components/ui/spinner'
 import { useHighlightedCode } from '@/hooks/use-highlighted-code'
 import { cn } from '@/lib/utils'
@@ -321,10 +320,10 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
           showCloseButton={!running}
           className={cn(
             'flex min-h-0 w-full flex-col gap-6 overflow-hidden sm:max-w-md md:w-187.5 md:max-w-[95vw]!',
-            selected ? 'max-h-[90dvh]' : 'h-[88dvh] max-h-[48rem] md:h-auto md:max-h-[90dvh]'
+            selected ? 'max-h-[90dvh]' : 'h-[88dvh] max-h-[48rem] md:h-[90dvh] md:max-h-none'
           )}
         >
-          <DialogHeader>
+          <DialogHeader className="shrink-0">
             <DialogTitle className="flex items-center gap-2">
               <IconTerminal2 className="text-chart-2 size-6" />
               Команды XKeen
@@ -332,7 +331,7 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
           </DialogHeader>
 
           {!selected && (
-            <ScrollArea className="-mx-5 min-h-0 flex-1">
+            <div className="-mx-5 min-h-0 flex-1 scrollbar-thin overflow-y-auto">
               <div className="flex flex-col gap-4 px-5 pb-1">
                 {actionSection(
                   'Обновление',
@@ -393,7 +392,7 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
                   </div>
                 </div>
               </div>
-            </ScrollArea>
+            </div>
           )}
 
           {selected && (
