@@ -1429,7 +1429,7 @@ export function ConfigPanel({
       <div
         className={cn(
           liquidGlass
-            ? 'border-border/50 bg-card/25 relative max-w-full rounded-full border px-1.75 py-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] backdrop-blur-md backdrop-saturate-150 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)]'
+            ? 'border-border/50 bg-card/25 relative max-w-full rounded-full border px-1.75 py-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] backdrop-blur-md backdrop-saturate-150 dark:bg-black/25 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)]'
             : 'border-border bg-card relative max-w-full rounded-full border px-1.75 py-1',
           navWidth
         )}
@@ -1485,7 +1485,7 @@ export function ConfigPanel({
                     'relative h-auto! min-w-0 flex-col gap-0.75 rounded-full border-0! py-1.5 text-[10px] font-medium text-black! shadow-none! transition-none select-none [-webkit-touch-callout:none] after:hidden focus:outline-none! data-active:border-transparent! data-active:bg-transparent! data-[state=active]:border-transparent! data-[state=active]:bg-transparent! dark:text-white!',
                     compactNav ? (liquidGlass ? 'flex-none px-5' : 'w-24 flex-none px-2') : 'flex-1 px-0 max-[359px]:text-[9px]',
                     navKeyboardFocus ? 'focus-visible:ring-ring focus-visible:ring-2' : 'focus:ring-0! focus-visible:ring-0!',
-                    isStatus ? statusTabTone : 'data-active:text-[#0085F5]! dark:data-active:text-[#0085F5]!'
+                    isStatus ? statusTabTone : 'data-active:text-[#0085F5]! dark:data-active:text-[#3399FF]!'
                   )}
                 >
                   {isSelected && liquidGlass && (
