@@ -605,7 +605,7 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
     <TooltipProvider delayDuration={300}>
       <div
         data-panel-scroll
-        className="absolute inset-x-0 top-1.5 bottom-4 flex scrollbar-thin flex-col gap-4 overflow-y-auto px-2.5 pb-[calc(var(--mobile-panel-content-clearance)-1rem)] md:inset-y-4 md:[scrollbar-gutter:stable] md:pr-2 md:pb-0 md:pl-4"
+        className="absolute inset-x-0 top-1.5 bottom-0 flex scrollbar-thin flex-col gap-4 overflow-y-auto px-2.5 pb-[var(--mobile-panel-content-clearance)] md:inset-y-4 md:[scrollbar-gutter:stable] md:pr-2 md:pb-0 md:pl-4"
       >
         <fieldset className="border-border rounded-lg border px-2.5 pt-1.5 pb-4 md:px-4">
           <legend className="px-1 text-sm font-medium">Статус</legend>
