@@ -731,6 +731,7 @@ export function ConfigPanel({
   const [isProvidersModalOpen, setIsProvidersModalOpen] = useState(false)
   const [xkeenCommandsOpen, setXkeenCommandsOpen] = useState(false)
   const [validationPopoverOpen, setValidationPopoverOpen] = useState(false)
+  const mountXkeenCommandsModal = useLazyMount(xkeenCommandsOpen)
   const mountProvidersModal = useLazyMount(isProvidersModalOpen)
   const currentPanel = activePanel === 'log' ? (isMobile ? 'log' : 'config') : isMihomo ? activePanel : 'config'
   const isLogPanel = currentPanel === 'log'
@@ -2050,7 +2051,7 @@ export function ConfigPanel({
           />
         )}
         <BackupsModalContainer onRefreshConfigs={refreshConfigsAndEditor} />
-        <XkeenCommandsModal open={xkeenCommandsOpen} onOpenChange={setXkeenCommandsOpen} />
+        {mountXkeenCommandsModal && <XkeenCommandsModal open={xkeenCommandsOpen} onOpenChange={setXkeenCommandsOpen} />}
         {massConfirm && (
           <MassConfirmDialog
             open={!!massConfirm}
