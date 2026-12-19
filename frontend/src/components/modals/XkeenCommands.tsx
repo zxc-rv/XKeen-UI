@@ -202,6 +202,8 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
   useExecWebSocket(handleWsMessage, open && started)
 
   const reset = useCallback(() => {
+    setCommandInput('')
+    setCommandResponse('')
     setEntries([])
     setSelected(null)
     setConfirmAction(null)
