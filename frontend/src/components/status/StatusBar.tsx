@@ -269,12 +269,12 @@ export function StatusBar({
           data-slot="status-bar"
           data-style={settings.statusBarStyle}
           className={cn(
-            'border-border bg-card relative z-40 min-w-0 shrink-0 rounded-xl border px-2.5 max-md:mx-2.5 sm:px-4 md:py-3',
+            'border-border bg-card relative z-40 min-w-0 shrink-0 rounded-xl border px-4 max-md:mx-2.5 md:py-3',
             isClassicMobileHeader ? 'py-2 max-md:mt-1' : 'pt-1.5 pb-3 max-md:mt-1.5',
             className
           )}
         >
-          <legend className={isClassicMobileHeader ? 'sr-only' : 'ml-2.5 px-1 text-sm font-medium md:hidden'}>Статус</legend>
+          <legend className={isClassicMobileHeader ? 'sr-only' : 'px-1 text-sm font-medium md:hidden'}>Статус</legend>
           <div
             className={cn(
               'flex items-center justify-between gap-2 md:flex-row md:flex-nowrap',

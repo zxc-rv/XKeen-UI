@@ -605,9 +605,9 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
     <TooltipProvider delayDuration={300}>
       <div
         data-panel-scroll
-        className="absolute inset-x-0 top-0 bottom-0 flex scrollbar-thin flex-col gap-4 overflow-y-auto px-2.5 pt-[calc(var(--mobile-edge-safe-top)_+_0.375rem)] pb-[var(--mobile-panel-content-clearance)] md:inset-y-4 md:[scrollbar-gutter:stable] md:pt-0 md:pr-2 md:pb-0 md:pl-4"
+        className="absolute inset-x-0 top-0 bottom-0 flex scrollbar-thin flex-col gap-4 overflow-y-auto px-2.5 pt-[calc(var(--mobile-edge-safe-top)_+_0.375rem)] pb-[var(--mobile-panel-content-clearance)] md:inset-y-4 md:[scrollbar-gutter:stable] md:pt-0 md:pr-2 md:pb-4 md:pl-4"
       >
-        <fieldset className="border-border rounded-lg border px-2.5 pt-1.5 pb-4 md:px-4">
+        <fieldset className="border-border rounded-xl border px-4 pt-1.5 pb-4">
           <legend className="px-1 text-sm font-medium">Статус</legend>
           <div className="flex flex-col gap-3 pt-1">
             {dnsStatus && dnsStatus.hasProviderNameservers && (
@@ -649,7 +649,7 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
         </fieldset>
 
         {showMihomoSettings && (
-          <fieldset className="border-border rounded-lg border px-2.5 pt-1.5 pb-4 md:px-4">
+          <fieldset className="border-border rounded-xl border px-4 pt-1.5 pb-4">
             <legend className="px-1 text-sm font-medium">Диагностика</legend>
             <div className="flex flex-col gap-4 pt-1">
               <div className="grid gap-2">
@@ -821,7 +821,7 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
         )}
 
         {showMihomoSettings && (
-          <fieldset className="border-border rounded-lg border px-2.5 pt-1.5 pb-4 md:px-4">
+          <fieldset className="border-border rounded-xl border px-4 pt-1.5 pb-4">
             <legend className="px-1 text-sm font-medium">Настройки</legend>
             <div className="flex flex-col gap-4 pt-1">
               {showFakeIpWarning && (
