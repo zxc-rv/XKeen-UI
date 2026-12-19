@@ -125,6 +125,8 @@ type ProvidersModalKind = 'rules' | 'proxies'
 
 const TOGGLE_ALL_SELECTORS_EVENT = 'mihomo:toggle-all-selectors'
 const SHOW_HIDDEN_SELECTORS_KEY = 'showHiddenSelectors'
+const COLLAPSIBLE_NAV_PANELS: readonly PanelTab[] = ['selectors', 'connections', 'dns']
+const NAV_SCROLL_THRESHOLD = 6
 
 interface Props {
   onOpenImport: () => void
@@ -602,6 +604,7 @@ export function ConfigPanel({
     clashApiUnix,
   } = state
   const liquidGlass = useMobileNavStyle((s) => s.liquidGlass)
+  const collapseMobileNav = useMobileNavStyle((s) => s.collapseMobileNav)
   const selectorsStatusBar = useMobileNavStyle((s) => s.selectorsStatusBar)
   const configHistoryMaxSnapshots = useSettings((s) => s.configHistoryMaxSnapshots)
   const isLocalHistoryEnabled = configHistoryMaxSnapshots > 0
@@ -692,6 +695,8 @@ export function ConfigPanel({
   const panelScrollRefs = useRef<Partial<Record<PanelTab, HTMLDivElement | null>>>({})
   const panelPointerDownRef = useRef<PanelTab | null>(null)
   const [navKeyboardFocus, setNavKeyboardFocus] = useState(false)
+  const [navCollapsed, setNavCollapsed] = useState(false)
+  const navCollapseLockedRef = useRef(false)
   const scrollPanelToTop = useCallback((panel: PanelTab) => {
     panelScrollRefs.current[panel]?.querySelector<HTMLElement>('[data-panel-scroll]')?.scrollTo({ top: 0, behavior: 'smooth' })
   }, [])
@@ -701,6 +706,7 @@ export function ConfigPanel({
   const changePanel = useCallback(
     (panel: PanelTab) => {
       setActivePanel(panel)
+      setNavCollapsed(false)
       if (panel !== 'config') setConfigHistoryFile(null)
       mountPanel(panel)
     },
@@ -740,6 +746,43 @@ export function ConfigPanel({
   useEffect(() => {
     if (!isMobile && activePanel === 'log') changePanel('config')
   }, [isMobile, activePanel, changePanel])
+  const isNavCollapsible = isMobile && collapseMobileNav && COLLAPSIBLE_NAV_PANELS.includes(currentPanel)
+  const isNavCollapsed = navCollapsed && isNavCollapsible
+  useEffect(() => {
+    if (!isNavCollapsible) {
+      setNavCollapsed(false)
+      return
+    }
+    let previousScrollTop: number | null = null
+    const handleScroll = (event: Event) => {
+      const target = event.target
+      if (!(target instanceof HTMLElement) || !target.hasAttribute('data-panel-scroll')) return
+      if (!panelScrollRefs.current[currentPanel]?.contains(target)) return
+      const { scrollTop, clientHeight, scrollHeight } = target
+      const delta = scrollTop - (previousScrollTop ?? scrollTop)
+      if (scrollTop <= 0) setNavCollapsed(false)
+      else if (Math.abs(delta) < NAV_SCROLL_THRESHOLD) {
+        previousScrollTop ??= scrollTop
+        return
+      } else if (delta < 0 && scrollTop + clientHeight >= scrollHeight - 1) return
+      else if (delta > 0 && navCollapseLockedRef.current) {
+        previousScrollTop = scrollTop
+        return
+      } else setNavCollapsed(delta > 0)
+      previousScrollTop = scrollTop
+    }
+    const releaseLock = () => {
+      navCollapseLockedRef.current = false
+    }
+    document.addEventListener('scroll', handleScroll, { capture: true, passive: true })
+    document.addEventListener('pointerdown', releaseLock, { capture: true, passive: true })
+    document.addEventListener('touchmove', releaseLock, { capture: true, passive: true })
+    return () => {
+      document.removeEventListener('scroll', handleScroll, { capture: true })
+      document.removeEventListener('pointerdown', releaseLock, { capture: true })
+      document.removeEventListener('touchmove', releaseLock, { capture: true })
+    }
+  }, [isNavCollapsible, currentPanel])
 
   useEffect(() => {
     if (currentPanel === 'config' && isEditorMounted) editorRef.current?.layout()
@@ -1425,17 +1468,50 @@ export function ConfigPanel({
     0,
     panelNavItems.findIndex((item) => item.value === currentPanel)
   )
+  const navSurface = liquidGlass
+    ? 'border-border/50 bg-card/25 relative max-w-full rounded-full border px-1.75 py-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] backdrop-blur-md backdrop-saturate-150 dark:bg-black/25 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)]'
+    : 'border-border bg-card relative max-w-full rounded-full border px-1.75 py-1'
+  const ActiveNavIcon = panelNavItems[activeNavIndex].icon
   const mobilePanelNav = (
-    <div className="mobile-panel-nav fixed inset-x-5 z-20 flex justify-center select-none [-webkit-touch-callout:none] before:absolute before:-inset-2 before:content-[''] md:hidden">
+    <div
+      className={cn(
+        "mobile-panel-nav fixed inset-x-5 z-20 flex h-15 items-center select-none [-webkit-touch-callout:none] before:absolute before:-inset-2 before:content-[''] md:hidden",
+        compactNav ? 'justify-center' : 'justify-start',
+        isNavCollapsed && 'pointer-events-none'
+      )}
+    >
       <div
         className={cn(
-          liquidGlass
-            ? 'border-border/50 bg-card/25 relative max-w-full rounded-full border px-1.75 py-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] backdrop-blur-md backdrop-saturate-150 dark:bg-black/25 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)]'
-            : 'border-border bg-card relative max-w-full rounded-full border px-1.75 py-1',
-          navWidth
+          navSurface,
+          isNavCollapsed ? 'pointer-events-auto size-13' : cn(navWidth, 'h-15'),
+          'transition-[width,height] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none'
         )}
       >
-        <Tabs value={currentPanel} onValueChange={(value) => changePanel(value as PanelTab)} className={cn('gap-0', navWidth)}>
+        <button
+          type="button"
+          aria-label="Развернуть навигацию"
+          inert={!isNavCollapsed}
+          onClick={() => {
+            navCollapseLockedRef.current = true
+            setNavCollapsed(false)
+          }}
+          className={cn(
+            'absolute inset-0 z-30 flex touch-manipulation items-center justify-center rounded-full text-[#0085F5] transition-opacity ease-out focus:outline-none dark:text-[#3399FF]',
+            isNavCollapsed ? 'opacity-100 delay-100 duration-200' : 'pointer-events-none opacity-0 duration-75'
+          )}
+        >
+          <ActiveNavIcon className="size-5.5" stroke={2.2} />
+        </button>
+        <Tabs
+          value={currentPanel}
+          onValueChange={(value) => changePanel(value as PanelTab)}
+          inert={isNavCollapsed}
+          className={cn(
+            'gap-0 transition-opacity ease-out',
+            compactNav ? navWidth : 'w-[calc(100vw-3.375rem-2px)] shrink-0',
+            isNavCollapsed ? 'opacity-0 duration-100' : 'opacity-100 delay-100 duration-200'
+          )}
+        >
           <TabsList
             variant="line"
             data-glass-host={liquidGlass ? '' : undefined}

@@ -855,6 +855,8 @@ function AuthSettingsField({
 export function SettingsModal() {
   const liquidGlass = useMobileNavStyle((s) => s.liquidGlass)
   const setLiquidGlass = useMobileNavStyle((s) => s.setLiquidGlass)
+  const collapseMobileNav = useMobileNavStyle((s) => s.collapseMobileNav)
+  const setCollapseMobileNav = useMobileNavStyle((s) => s.setCollapseMobileNav)
   const selectorsStatusBar = useMobileNavStyle((s) => s.selectorsStatusBar)
   const setSelectorsStatusBar = useMobileNavStyle((s) => s.setSelectorsStatusBar)
   const { state, dispatch, showToast } = useAppContext({ includeSettings: true })
@@ -1128,6 +1130,16 @@ export function SettingsModal() {
                       <FieldDescription className="text-[13px]">Использовать эффекты стекла на мобильной панели вкладок</FieldDescription>
                     </FieldContent>
                     <Switch id="mobile-liquid-glass" checked={liquidGlass} onCheckedChange={setLiquidGlass} />
+                  </Field>
+                  <Separator className="my-2" />
+                  <Field orientation="horizontal" className="px-0 py-3">
+                    <FieldContent>
+                      <FieldLabel htmlFor="mobile-collapse-nav">Сворачивать панель вкладок</FieldLabel>
+                      <FieldDescription className="text-[13px]">
+                        Сворачивать мобильную панель навигации при прокрутке вниз
+                      </FieldDescription>
+                    </FieldContent>
+                    <Switch id="mobile-collapse-nav" checked={collapseMobileNav} onCheckedChange={setCollapseMobileNav} />
                   </Field>
                   <Separator className="my-2" />
                   <Field orientation="horizontal" className="px-0 py-3">
