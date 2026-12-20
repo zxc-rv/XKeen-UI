@@ -2060,25 +2060,6 @@ const MobileConnectionsView = memo(function MobileConnectionsView({
   )
 })
 
-const SOURCE_FILTER_KEY = 'conn_source_filter'
-
-function readSourceFilter(): string[] {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(SOURCE_FILTER_KEY) ?? '')
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
-  } catch {
-    return []
-  }
-}
-
-function writeSourceFilter(labels: string[]) {
-  try {
-    localStorage.setItem(SOURCE_FILTER_KEY, JSON.stringify(labels))
-  } catch {
-    /* */
-  }
-}
-
 // ─── Main panel ────────────────────────────────────────────────────────────────
 
 export function ConnectionsPanel({ clashApiPort, clashApiSecret, clashApiUnix, active = true }: Props) {
@@ -2091,9 +2072,9 @@ export function ConnectionsPanel({ clashApiPort, clashApiSecret, clashApiUnix, a
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<'active' | 'closed'>('active')
-  const [sourceFilter, setSourceFilter] = useState<string[]>(readSourceFilter)
+  const [sourceFilter, setSourceFilter] = useState<string[]>([])
   const [mobileTab, setMobileTab] = useState<'active' | 'closed' | 'all'>('active')
-  const [mobileSourceFilter, setMobileSourceFilter] = useState<string[]>(readSourceFilter)
+  const [mobileSourceFilter, setMobileSourceFilter] = useState<string[]>([])
   const [mobileSearchHiddenColumns, setMobileSearchHiddenColumns] = useState(false)
   const mobileLayout = useSettings((s) => s.mobileLayout)
   const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width: 767px)').matches)
@@ -2121,12 +2102,6 @@ export function ConnectionsPanel({ clashApiPort, clashApiSecret, clashApiUnix, a
     })
   )
   const sourceLabels = useMemo(() => uniqueSourceLabels(sourceIPs, showSourceName), [sourceIPs, showSourceName, sourceNameRefreshTick])
-  useEffect(() => {
-    writeSourceFilter(sourceFilter)
-  }, [sourceFilter])
-  useEffect(() => {
-    writeSourceFilter(mobileSourceFilter)
-  }, [mobileSourceFilter])
   useEffect(() => {
     writeHideRegex(hideRegexPattern)
   }, [hideRegexPattern])
