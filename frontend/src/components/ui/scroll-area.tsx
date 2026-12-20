@@ -9,19 +9,37 @@ function ScrollArea({
   className,
   children,
   hideScrollbar = false,
+  orientation = 'vertical',
+  onViewportWheel,
   ...props
 }: React.ComponentProps<typeof ScrollAreaPrimitive.Root> & {
   hideScrollbar?: boolean
+  orientation?: 'vertical' | 'horizontal'
+  onViewportWheel?: React.WheelEventHandler<HTMLDivElement>
 }) {
+  const isHorizontal = orientation === 'horizontal'
   return (
     <ScrollAreaPrimitive.Root data-slot="scroll-area" className={cn('relative', className)} {...props}>
       <ScrollAreaPrimitive.Viewport
         data-slot="scroll-area-viewport"
-        className="focus-visible:ring-ring/50 size-full overflow-x-hidden! rounded-[inherit] transition-[color,box-shadow] outline-none [scrollbar-width:thin] focus-visible:ring-[3px] focus-visible:outline-1"
+        onWheel={onViewportWheel}
+        className={cn(
+          'focus-visible:ring-ring/50 size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:outline-1',
+          isHorizontal
+            ? 'overflow-x-auto overflow-y-hidden! [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+            : 'overflow-x-hidden! [scrollbar-width:thin]'
+        )}
       >
-        <ScrollAreaPrimitive.Content className="min-w-full">{children}</ScrollAreaPrimitive.Content>
+        <ScrollAreaPrimitive.Content className={isHorizontal ? 'w-max min-w-full' : 'min-w-full'}>{children}</ScrollAreaPrimitive.Content>
       </ScrollAreaPrimitive.Viewport>
-      <ScrollBar className={hideScrollbar ? 'hidden' : undefined} />
+      <ScrollBar
+        orientation={orientation}
+        className={cn(
+          hideScrollbar && 'hidden',
+          isHorizontal &&
+            'opacity-0 transition-opacity duration-200 data-hovering:opacity-100 data-scrolling:opacity-100 [&_[data-slot=scroll-area-thumb]]:bg-[#334155]'
+        )}
+      />
       <ScrollAreaPrimitive.Corner />
     </ScrollAreaPrimitive.Root>
   )

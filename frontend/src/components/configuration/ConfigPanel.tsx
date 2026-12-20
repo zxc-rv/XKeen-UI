@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import {
@@ -1749,10 +1750,17 @@ export function ConfigPanel({
             )}
 
             {mountConfig && (
-              <div
-                hidden={!showConfig}
-                className="scrollbar-none overflow-x-auto overflow-y-hidden [-ms-overflow-style:none] md:ml-auto [&::-webkit-scrollbar]:hidden"
-              >
+              <div hidden={!showConfig} className="min-w-0 max-w-full md:ml-auto">
+                <ScrollArea
+                  orientation="horizontal"
+                  className="pb-3"
+                  onViewportWheel={(e) => {
+                    const el = e.currentTarget
+                    if (el.scrollWidth <= el.clientWidth || e.deltaY === 0 || e.deltaX !== 0) return
+                    e.preventDefault()
+                    el.scrollLeft += e.deltaY
+                  }}
+                >
                 {isConfigsLoading ? (
                   <div className="flex gap-2">
                     {[525, 310].map((w) => (
@@ -1808,6 +1816,7 @@ export function ConfigPanel({
                     )}
                   </Tabs>
                 )}
+                </ScrollArea>
               </div>
             )}
           </div>
