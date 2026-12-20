@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react"
-import { AnimatePresence, motion } from "framer-motion"
 import { Toast as ToastPrimitive } from "@base-ui/react/toast"
 import { cn } from "@/lib/utils"
 
@@ -182,9 +181,6 @@ function ToastItem({
   toastItem: ToastPrimitive.Root.ToastObject<ToastData>
   isMobile: boolean
 }) {
-  const [expanded, setExpanded] = useState(false)
-  const isCompact = isMobile && !expanded
-
   const titleText = typeof toastItem.title === "string" ? toastItem.title : ""
   const descText = typeof toastItem.description === "string" ? toastItem.description : ""
   const summaryText =
@@ -194,65 +190,34 @@ function ToastItem({
     <Toast
       toast={toastItem}
       swipeDirection={isMobile ? ["up", "left", "right"] : undefined}
-      className={cn(isCompact && "w-fit max-w-full rounded-full")}
-      onClick={
-        isMobile
-          ? (e) => {
-              if ((e.target as HTMLElement).closest("button, a")) return
-              setExpanded((prev) => !prev)
-            }
-          : undefined
-      }
+      className={cn(isMobile && "w-fit max-w-full rounded-full")}
     >
-      <ToastContent
-        className={cn(
-          "transition-[padding,gap] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
-          isCompact && "gap-2 px-3.5 py-2"
-        )}
-      >
+      <ToastContent className={cn(isMobile && "gap-2 px-3.5 py-2")}>
         <ToastIcon type={toastItem.type} />
-        <AnimatePresence mode="popLayout" initial={false}>
-          {isCompact ? (
-            <motion.span
-              key="compact"
-              initial={{ opacity: 0, scale: 0.96, y: -2 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: -2 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              className="min-w-0 truncate text-xs font-medium"
-            >
-              {summaryText}
-            </motion.span>
-          ) : (
-            <motion.div
-              key="expanded"
-              initial={{ opacity: 0, scale: 0.97, y: -3 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.97, y: -3 }}
-              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              className="flex min-w-0 flex-1 items-center gap-3"
-            >
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <ToastTitle />
-                <ToastDescription />
-              </div>
-              {toastItem.data?.url && (
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  nativeButton={false}
-                  className="-mt-1.5 self-start text-muted-foreground"
-                  aria-label="Open on GitHub"
-                  render={<a href={toastItem.data.url} target="_blank" rel="noopener noreferrer" />}
-                >
-                  <IconBrandGithub aria-hidden="true" />
-                </Button>
-              )}
-              <ToastAction />
-              <ToastClose className={toastItem.data?.url ? "-mt-1.5 -mr-1.5 -ml-3 self-start" : undefined} />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {isMobile ? (
+          <span className="min-w-0 truncate text-xs font-medium">{summaryText}</span>
+        ) : (
+          <>
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <ToastTitle />
+              <ToastDescription />
+            </div>
+            {toastItem.data?.url && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                nativeButton={false}
+                className="-mt-1.5 self-start text-muted-foreground"
+                aria-label="Open on GitHub"
+                render={<a href={toastItem.data.url} target="_blank" rel="noopener noreferrer" />}
+              >
+                <IconBrandGithub aria-hidden="true" />
+              </Button>
+            )}
+            <ToastAction />
+            <ToastClose className={toastItem.data?.url ? "-mt-1.5 -mr-1.5 -ml-3 self-start" : undefined} />
+          </>
+        )}
       </ToastContent>
     </Toast>
   )
