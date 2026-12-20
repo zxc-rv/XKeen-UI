@@ -1753,7 +1753,6 @@ export function ConfigPanel({
               <div hidden={!showConfig} className="min-w-0 max-w-full md:ml-auto">
                 <ScrollArea
                   orientation="horizontal"
-                  className="pb-3"
                   onViewportWheel={(e) => {
                     const el = e.currentTarget
                     if (el.scrollWidth <= el.clientWidth || e.deltaY === 0 || e.deltaX !== 0) return
