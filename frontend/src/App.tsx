@@ -33,6 +33,7 @@ import {
   syncClashApiPort,
   useAppActions,
   useCurrentCore,
+  useServiceStatus,
   useModalContext,
   useSettings,
 } from './lib/store'
@@ -130,19 +131,18 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const multiRouter = useSettings((s) => s.multiRouter)
   const guiOutbounds = useSettings((s) => s.guiOutbounds)
   const activeCore = useCurrentCore()
+  const serviceStatus = useServiceStatus()
+  const selectorsStatusBar = useMobileNavStyle((s) => s.selectorsStatusBar)
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false)
   const mountSubscriptions = useLazyMount(subscriptionsOpen)
-  const [statusBarVisible, setStatusBarVisible] = useState(false)
-  const [edgeToEdgePanel, setEdgeToEdgePanel] = useState(false)
+  const [activePanel, setActivePanel] = useState<PanelTab>('selectors')
+  const statusBarVisible =
+    selectorsStatusBar && activeCore === 'mihomo'
+      ? activePanel === 'selectors' || (activePanel === 'config' && serviceStatus !== 'running')
+      : activePanel === 'log'
+  const edgeToEdgePanel = activeCore === 'mihomo' && activePanel === 'dns'
   const handlePanelChange = useCallback((panel: PanelTab) => {
-    const { currentCore, serviceStatus } = getAppState()
-    const { selectorsStatusBar } = useMobileNavStyle.getState()
-    setStatusBarVisible(
-      selectorsStatusBar && currentCore === 'mihomo'
-        ? panel === 'selectors' || (panel === 'config' && serviceStatus !== 'running')
-        : panel === 'log'
-    )
-    setEdgeToEdgePanel(currentCore === 'mihomo' && panel === 'dns')
+    setActivePanel(panel)
   }, [])
   const editorRef = useRef<CodeMirrorRef | null>(null)
   const configActionsRef = useRef<{ switchTab: (index: number) => void; getActiveIndex: () => number; openConfig: () => void }>({
