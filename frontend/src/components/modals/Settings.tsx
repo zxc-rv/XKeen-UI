@@ -1252,7 +1252,7 @@ export function SettingsModal() {
                     <FieldContent>
                       <FieldLabel htmlFor="ping-mode">Режим теста</FieldLabel>
                       <FieldDescription className="text-[13px] whitespace-pre-line">
-                        Применяется только к замерам через Xray. Двойной: первый запрос с закрытием соединения для прогрева DNS/MUX, второй
+                        Двойной: первый запрос с закрытием соединения для прогрева DNS/MUX, второй
                         - сам тест.{'\n'} KeepAlive: первое соединение не закрывается, второй запрос идёт по нему же.
                       </FieldDescription>
                     </FieldContent>
