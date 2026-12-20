@@ -653,7 +653,7 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
             <legend className="px-1 text-sm font-medium">Диагностика</legend>
             <div className="flex flex-col gap-4 pt-1">
               <div className="grid gap-2">
-                <Label htmlFor="dns-query-name" className="text-xs">
+                <Label htmlFor="dns-query-name" className="w-fit text-xs">
                   DNS запрос
                 </Label>
                 <form
@@ -668,6 +668,9 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
                       id="dns-query-name"
                       value={dnsQueryName}
                       onChange={(e) => setDnsQueryName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') e.currentTarget.blur()
+                      }}
                       placeholder="example.com"
                       className="tracking-wide"
                       autoComplete="off"
