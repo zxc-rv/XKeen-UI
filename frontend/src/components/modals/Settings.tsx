@@ -1227,7 +1227,27 @@ export function SettingsModal() {
                     onSave={savePingTestSettings}
                     showToast={showToast}
                   />
+                </FieldGroup>
+              </TabsContent>
+
+              <TabsContent value="gui">
+                <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Режим GUI</p>
+                <Alert className="my-2 border-amber-500/20 bg-amber-100 p-2.75 text-yellow-600 dark:bg-[#2a1f0d] dark:text-amber-400">
+                  <IconAlertCircle className="size-4.5" />
+                  <AlertDescription className="text-xs leading-4.25 tracking-wide text-yellow-600 dark:text-amber-400">
+                    При включении визуализации JSON-коментарии будут утеряны, рекомендуется создать бэкап конфигураций.
+                  </AlertDescription>
+                </Alert>
+
+                <FieldGroup className="gap-0!">
+                  {guiSettings.map((item, index) => (
+                    <Fragment key={item.id}>
+                      <SwitchSettingField item={item} checked={settings[item.key]} onToggleSetting={toggleSetting} />
+                      {index < guiSettings.length - 1 && <Separator className="my-0" />}
+                    </Fragment>
+                  ))}
                   <Separator className="my-0" />
+                  <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Тест подключений</p>
                   <Field orientation="horizontal" className="px-0 py-3">
                     <FieldContent>
                       <FieldLabel htmlFor="ping-mode">Режим теста</FieldLabel>
@@ -1255,25 +1275,6 @@ export function SettingsModal() {
                       </SelectContent>
                     </Select>
                   </Field>
-                </FieldGroup>
-              </TabsContent>
-
-              <TabsContent value="gui">
-                <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Режим GUI</p>
-                <Alert className="my-2 border-amber-500/20 bg-amber-100 p-2.75 text-yellow-600 dark:bg-[#2a1f0d] dark:text-amber-400">
-                  <IconAlertCircle className="size-4.5" />
-                  <AlertDescription className="text-xs leading-4.25 tracking-wide text-yellow-600 dark:text-amber-400">
-                    При включении визуализации JSON-коментарии будут утеряны, рекомендуется создать бэкап конфигураций.
-                  </AlertDescription>
-                </Alert>
-
-                <FieldGroup className="gap-0!">
-                  {guiSettings.map((item, index) => (
-                    <Fragment key={item.id}>
-                      <SwitchSettingField item={item} checked={settings[item.key]} onToggleSetting={toggleSetting} />
-                      {index < guiSettings.length - 1 && <Separator className="my-0" />}
-                    </Fragment>
-                  ))}
                 </FieldGroup>
               </TabsContent>
 
