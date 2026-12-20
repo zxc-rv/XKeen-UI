@@ -37,7 +37,7 @@ function ScrollArea({
         className={cn(
           hideScrollbar && 'hidden',
           isHorizontal &&
-            'translate-y-2.5 opacity-0 transition-opacity duration-200 data-hovering:opacity-100 data-scrolling:opacity-100 [&_[data-slot=scroll-area-thumb]]:bg-[#334155]'
+            'max-md:hidden md:translate-y-2.5 opacity-0 transition-opacity duration-200 data-hovering:opacity-100 data-scrolling:opacity-100 [&_[data-slot=scroll-area-thumb]]:bg-[#334155]'
         )}
       />
       <ScrollAreaPrimitive.Corner />
