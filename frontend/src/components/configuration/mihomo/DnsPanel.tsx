@@ -94,7 +94,21 @@ const AsnLookup = memo(function AsnLookup({ ip }: { ip: string }) {
   }, [ip])
 
   if (asnText !== undefined) {
-    return <span className="text-muted-foreground ml-2 text-xs">{asnText ?? 'Нет данных'}</span>
+    if (!asnText) {
+      return (
+        <Badge variant="secondary" className="ml-2 align-middle">
+          Нет данных
+        </Badge>
+      )
+    }
+    return (
+      <Badge
+        variant="sky"
+        className="ml-2 h-auto min-h-5 max-w-full shrink py-0.5 text-left align-middle break-words whitespace-normal tabular-nums"
+      >
+        {asnText}
+      </Badge>
+    )
   }
 
   return (
