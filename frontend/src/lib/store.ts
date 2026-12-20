@@ -314,6 +314,7 @@ export function useSettings<T>(selector: (settings: AppSettings) => T): T {
 // ─── Connections hook — WS sync ────────────────────────────────────────────────
 
 export const useCurrentCore = () => useStore((s) => s.currentCore)
+export const useServiceStatus = () => useStore((s) => s.serviceStatus)
 export const useWsConnected = () => useStore((s) => s.wsConnected)
 export const getConnections = (): Connection[] => useStore.getState().connections
 

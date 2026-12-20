@@ -758,6 +758,21 @@ export function ConfigPanel({
   useEffect(() => {
     if (!isMobile && activePanel === 'log') changePanel('config')
   }, [isMobile, activePanel, changePanel])
+  const wasStoppedRef = useRef(false)
+  useEffect(() => {
+    if (serviceStatus === 'stopped') {
+      wasStoppedRef.current = true
+      return
+    }
+    if (serviceStatus === 'running' && wasStoppedRef.current) {
+      wasStoppedRef.current = false
+      if (selectorsStatusBar && isCoreMihomo) {
+        changePanel('selectors')
+      } else if (isMobile) {
+        changePanel('log')
+      }
+    }
+  }, [serviceStatus, selectorsStatusBar, isCoreMihomo, isMobile, changePanel])
   const isNavCollapsible = isMobile && collapseMobileNav && COLLAPSIBLE_NAV_PANELS.includes(currentPanel)
   const isNavCollapsed = navCollapsed && isNavCollapsible
   useEffect(() => {
@@ -1630,9 +1645,8 @@ export function ConfigPanel({
           <div
             className={cn(
               'flex shrink-0 flex-col gap-2 px-2.5 pt-1.5 md:flex-row md:items-start md:px-4 md:pt-4',
-              isMihomo &&
-                selectorsStatusBar &&
-                (currentPanel === 'selectors' || (currentPanel === 'config' && !isRunning)) &&
+              ((isMihomo && selectorsStatusBar && currentPanel === 'selectors') ||
+                (serviceStatus === 'stopped' && currentPanel === 'config')) &&
                 'max-md:pt-0',
               (isLogPanel || currentPanel === 'dns' || currentPanel === 'connections') && 'max-md:hidden'
             )}
