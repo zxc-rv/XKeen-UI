@@ -94,13 +94,24 @@ const AsnLookup = memo(function AsnLookup({ ip }: { ip: string }) {
   }, [ip])
 
   if (asnText !== undefined) {
-    return <span className="text-muted-foreground ml-2 text-xs">{asnText ?? 'Нет данных'}</span>
+    if (!asnText) {
+      return (
+        <Badge variant="secondary" className="h-4.5 shrink-0 py-0 leading-none">
+          Нет данных
+        </Badge>
+      )
+    }
+    return (
+      <Badge variant="sky" className="h-4.5 max-w-full min-w-0 shrink py-0 leading-none tabular-nums">
+        <span className="truncate">{asnText}</span>
+      </Badge>
+    )
   }
 
   return (
     <Button
       variant="ghost"
-      className="ml-1 size-4 min-h-0 p-0 align-middle"
+      className="size-4 min-h-0 shrink-0 p-0"
       title="Запросить данные"
       aria-label="Запросить данные"
       onClick={handleRequest}
@@ -741,10 +752,12 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
                                 </Badge>
                               </TableCell>
                               <TableCell className="w-full px-2.5 py-1.5 whitespace-normal">
-                                <span className="break-all">{record.data ?? '—'}</span>
-                                {(record.type === 1 || record.type === 28) && record.data && (
-                                  <AsnLookup key={record.data} ip={record.data} />
-                                )}
+                                <div className="flex min-w-0 items-center gap-1.5">
+                                  <span className={record.type === 1 ? 'shrink-0' : 'min-w-0 break-all'}>{record.data ?? '—'}</span>
+                                  {(record.type === 1 || record.type === 28) && record.data && (
+                                    <AsnLookup key={record.data} ip={record.data} />
+                                  )}
+                                </div>
                                 {record.name && <span className="text-muted-foreground mt-0.5 block truncate text-xs">{record.name}</span>}
                               </TableCell>
                               <TableCell className="text-muted-foreground px-2.5 py-1.5 text-right tabular-nums">
