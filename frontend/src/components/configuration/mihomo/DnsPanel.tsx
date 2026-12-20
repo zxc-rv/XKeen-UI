@@ -94,13 +94,24 @@ const AsnLookup = memo(function AsnLookup({ ip }: { ip: string }) {
   }, [ip])
 
   if (asnText !== undefined) {
-    return <span className="text-muted-foreground ml-2 text-xs">{asnText ?? 'Нет данных'}</span>
+    if (!asnText) {
+      return (
+        <Badge variant="secondary" className="h-4.5 shrink-0 py-0 leading-none">
+          Нет данных
+        </Badge>
+      )
+    }
+    return (
+      <Badge variant="sky" className="h-4.5 max-w-full min-w-0 shrink py-0 leading-none tabular-nums">
+        <span className="truncate">{asnText}</span>
+      </Badge>
+    )
   }
 
   return (
     <Button
       variant="ghost"
-      className="ml-1 size-4 min-h-0 p-0 align-middle"
+      className="size-4 min-h-0 shrink-0 p-0"
       title="Запросить данные"
       aria-label="Запросить данные"
       onClick={handleRequest}
@@ -605,9 +616,9 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
     <TooltipProvider delayDuration={300}>
       <div
         data-panel-scroll
-        className="absolute inset-x-0 top-1.5 bottom-4 flex scrollbar-thin flex-col gap-4 overflow-y-auto px-2.5 pb-[calc(var(--mobile-panel-content-clearance)-1rem)] md:inset-y-4 md:[scrollbar-gutter:stable] md:pr-2 md:pb-0 md:pl-4"
+        className="absolute inset-x-0 top-0 bottom-0 flex scrollbar-thin flex-col gap-4 overflow-y-auto px-2.5 pt-[calc(var(--mobile-edge-safe-top)_+_0.375rem)] pb-[var(--mobile-panel-content-clearance)] md:inset-y-4 md:[scrollbar-gutter:stable] md:pt-0 md:pr-2 md:pb-4 md:pl-4"
       >
-        <fieldset className="border-border rounded-lg border px-2.5 pt-1.5 pb-4 md:px-4">
+        <fieldset className="border-border rounded-xl border px-4 pt-1.5 pb-4">
           <legend className="px-1 text-sm font-medium">Статус</legend>
           <div className="flex flex-col gap-3 pt-1">
             {dnsStatus && dnsStatus.hasProviderNameservers && (
@@ -649,11 +660,11 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
         </fieldset>
 
         {showMihomoSettings && (
-          <fieldset className="border-border rounded-lg border px-2.5 pt-1.5 pb-4 md:px-4">
+          <fieldset className="border-border rounded-xl border px-4 pt-1.5 pb-4">
             <legend className="px-1 text-sm font-medium">Диагностика</legend>
             <div className="flex flex-col gap-4 pt-1">
               <div className="grid gap-2">
-                <Label htmlFor="dns-query-name" className="text-xs">
+                <Label htmlFor="dns-query-name" className="w-fit text-xs">
                   DNS запрос
                 </Label>
                 <form
@@ -668,6 +679,9 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
                       id="dns-query-name"
                       value={dnsQueryName}
                       onChange={(e) => setDnsQueryName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') e.currentTarget.blur()
+                      }}
                       placeholder="example.com"
                       className="tracking-wide"
                       autoComplete="off"
@@ -741,10 +755,12 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
                                 </Badge>
                               </TableCell>
                               <TableCell className="w-full px-2.5 py-1.5 whitespace-normal">
-                                <span className="break-all">{record.data ?? '—'}</span>
-                                {(record.type === 1 || record.type === 28) && record.data && (
-                                  <AsnLookup key={record.data} ip={record.data} />
-                                )}
+                                <div className="flex min-w-0 items-center gap-1.5">
+                                  <span className={record.type === 1 ? 'shrink-0' : 'min-w-0 break-all'}>{record.data ?? '—'}</span>
+                                  {(record.type === 1 || record.type === 28) && record.data && (
+                                    <AsnLookup key={record.data} ip={record.data} />
+                                  )}
+                                </div>
                                 {record.name && <span className="text-muted-foreground mt-0.5 block truncate text-xs">{record.name}</span>}
                               </TableCell>
                               <TableCell className="text-muted-foreground px-2.5 py-1.5 text-right tabular-nums">
@@ -821,7 +837,7 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
         )}
 
         {showMihomoSettings && (
-          <fieldset className="border-border rounded-lg border px-2.5 pt-1.5 pb-4 md:px-4">
+          <fieldset className="border-border rounded-xl border px-4 pt-1.5 pb-4">
             <legend className="px-1 text-sm font-medium">Настройки</legend>
             <div className="flex flex-col gap-4 pt-1">
               {showFakeIpWarning && (

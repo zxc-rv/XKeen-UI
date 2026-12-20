@@ -357,9 +357,29 @@
   display: none;
 }
 
+.app-viewport {
+  --mobile-edge-safe-top: 0px;
+}
+
 @media (max-width: 767px) {
+  /*
+   * Installed iOS web apps with viewport-fit=cover + black-translucent report
+   * a 100dvh viewport that is one status-bar short at launch, leaving a dead
+   * band below the bottom nav. 100vh matches the full screen and makes iOS
+   * grow the web view to the real height.
+   */
+  html.app-standalone.app-shell body {
+    height: 100vh;
+  }
+
   html.app-standalone .app-viewport {
+    height: 100vh;
     padding-top: env(safe-area-inset-top);
+  }
+
+  html.app-standalone .app-viewport.app-edge-to-edge {
+    --mobile-edge-safe-top: env(safe-area-inset-top);
+    padding-top: 0;
   }
 
   html.app-standalone .status-bar-tint {
@@ -370,6 +390,10 @@
     height: max(6px, env(safe-area-inset-top));
     background: var(--card);
     pointer-events: none;
+  }
+
+  html.app-standalone .app-edge-to-edge .status-bar-tint {
+    display: none;
   }
 }
 
@@ -397,11 +421,14 @@
  */
 :root {
   --mobile-panel-content-clearance: calc(0.5rem + 3.75rem + 0.625rem);
+  --mobile-viewport-height: 100dvh;
 }
 
 @media (max-width: 767px) {
   html.app-standalone {
     --mobile-panel-content-clearance: calc(1.25rem + 3.75rem + 0.625rem);
+    /* Match the app shell, which uses 100vh in installed iOS web apps. */
+    --mobile-viewport-height: 100vh;
   }
 }
 

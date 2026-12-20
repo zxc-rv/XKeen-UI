@@ -1332,7 +1332,10 @@ where
                 && is_running()
                 && let Err(err) = ensure_runtime_outbounds(&planned).await
             {
-                log("WARN", format!("Не удалось добавить Outbounds подписки в рантайм Xray: {err}"));
+                log(
+                    "WARN",
+                    format!("Не удалось добавить Outbounds подписки в рантайм Xray: {err}"),
+                );
             }
         } else if apply_runtime
             && config_dir == Path::new(XRAY_CONF_DIR)
@@ -1340,7 +1343,10 @@ where
             && is_running()
             && let Err(err) = ensure_runtime_outbounds(&planned).await
         {
-            log("WARN", format!("Не удалось синхронизировать Outbounds подписки в рантайме Xray: {err}"));
+            log(
+                "WARN",
+                format!("Не удалось синхронизировать Outbounds подписки в рантайме Xray: {err}"),
+            );
         }
         saved.tags = tags;
         // A preview is only for the initial apply. Future manual/scheduled refreshes
@@ -1905,7 +1911,7 @@ mod tests {
             tag_suffix: String::new(),
             exclude_tags: BTreeSet::new(),
             exclude_regex: String::new(),
-                tags: None,
+            tags: None,
             preview_revision: None,
         };
         assert!(validate_settings(&valid).is_ok());
@@ -1939,7 +1945,7 @@ mod tests {
             tag_suffix: String::new(),
             exclude_tags: BTreeSet::new(),
             exclude_regex: String::new(),
-                tags: None,
+            tags: None,
             preview_revision: Some("preview-1".into()),
         };
         let request_hash = creation_request_hash(&settings);
@@ -2027,7 +2033,7 @@ mod tests {
             tag_suffix: String::new(),
             exclude_tags: BTreeSet::new(),
             exclude_regex: String::new(),
-                tags: None,
+            tags: None,
             preview_revision: None,
         };
         let mut metadata_edit = original.clone();
@@ -2052,7 +2058,7 @@ mod tests {
             tag_suffix: String::new(),
             exclude_tags: BTreeSet::new(),
             exclude_regex: String::new(),
-                tags: None,
+            tags: None,
             preview_revision: Some("initial-preview".into()),
         };
         settings.preview_revision = None;

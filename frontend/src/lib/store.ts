@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { toast } from '../components/ui/toast'
 import { apiCall, clashFetch } from './api'
-import { getStoredStatusBarAccentColor, getStoredStatusBarStyle } from './status-bar-style'
+import { getStoredStatusBarStyle } from './status-bar-style'
 import { getStoredEmojiFont, getStoredTheme } from './theme'
 import { getStoredProxyLabelStyle } from './proxy-label-style'
 import {
@@ -25,7 +25,6 @@ import { clashWsUrl } from './websocket'
 
 const initialSettings: AppSettings = {
   statusBarStyle: getStoredStatusBarStyle(),
-  statusBarAccentColor: getStoredStatusBarAccentColor(),
   proxyLabelStyle: getStoredProxyLabelStyle(),
   theme: getStoredTheme(),
   autoApply: false,
@@ -315,6 +314,7 @@ export function useSettings<T>(selector: (settings: AppSettings) => T): T {
 // ─── Connections hook — WS sync ────────────────────────────────────────────────
 
 export const useCurrentCore = () => useStore((s) => s.currentCore)
+export const useServiceStatus = () => useStore((s) => s.serviceStatus)
 export const useWsConnected = () => useStore((s) => s.wsConnected)
 export const getConnections = (): Connection[] => useStore.getState().connections
 

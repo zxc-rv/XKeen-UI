@@ -125,6 +125,8 @@ type ProvidersModalKind = 'rules' | 'proxies'
 
 const TOGGLE_ALL_SELECTORS_EVENT = 'mihomo:toggle-all-selectors'
 const SHOW_HIDDEN_SELECTORS_KEY = 'showHiddenSelectors'
+const COLLAPSIBLE_NAV_PANELS: readonly PanelTab[] = ['selectors', 'connections', 'dns']
+const NAV_SCROLL_THRESHOLD = 6
 
 interface Props {
   onOpenImport: () => void
@@ -602,6 +604,7 @@ export function ConfigPanel({
     clashApiUnix,
   } = state
   const liquidGlass = useMobileNavStyle((s) => s.liquidGlass)
+  const collapseMobileNav = useMobileNavStyle((s) => s.collapseMobileNav)
   const selectorsStatusBar = useMobileNavStyle((s) => s.selectorsStatusBar)
   const configHistoryMaxSnapshots = useSettings((s) => s.configHistoryMaxSnapshots)
   const isLocalHistoryEnabled = configHistoryMaxSnapshots > 0
@@ -690,10 +693,17 @@ export function ConfigPanel({
   const [activePanel, setActivePanel] = useState<PanelTab>('selectors')
   const [mountedPanels, setMountedPanels] = useState<Set<PanelTab>>(() => new Set(['selectors']))
   const panelScrollRefs = useRef<Partial<Record<PanelTab, HTMLDivElement | null>>>({})
-  const panelPointerDownRef = useRef<PanelTab | null>(null)
   const [navKeyboardFocus, setNavKeyboardFocus] = useState(false)
+  const [navCollapsed, setNavCollapsed] = useState(false)
+  const navCollapseLockedRef = useRef(false)
   const scrollPanelToTop = useCallback((panel: PanelTab) => {
-    panelScrollRefs.current[panel]?.querySelector<HTMLElement>('[data-panel-scroll]')?.scrollTo({ top: 0, behavior: 'smooth' })
+    const scrollEl = panelScrollRefs.current[panel]?.querySelector<HTMLElement>('[data-panel-scroll]')
+    if (!scrollEl) return
+    // The press interrupts momentum scrolling; start the animation next frame
+    // so it isn't cancelled by the remaining inertia.
+    requestAnimationFrame(() => {
+      if (scrollEl.isConnected) scrollEl.scrollTo({ top: 0, behavior: 'smooth' })
+    })
   }, [])
   const mountPanel = useCallback((panel: PanelTab) => {
     setMountedPanels((prev) => (prev.has(panel) ? prev : new Set([...prev, panel])))
@@ -701,6 +711,7 @@ export function ConfigPanel({
   const changePanel = useCallback(
     (panel: PanelTab) => {
       setActivePanel(panel)
+      setNavCollapsed(false)
       if (panel !== 'config') setConfigHistoryFile(null)
       mountPanel(panel)
     },
@@ -731,14 +742,74 @@ export function ConfigPanel({
   const [isProvidersModalOpen, setIsProvidersModalOpen] = useState(false)
   const [xkeenCommandsOpen, setXkeenCommandsOpen] = useState(false)
   const [validationPopoverOpen, setValidationPopoverOpen] = useState(false)
+  const mountXkeenCommandsModal = useLazyMount(xkeenCommandsOpen)
   const mountProvidersModal = useLazyMount(isProvidersModalOpen)
   const currentPanel = activePanel === 'log' ? (isMobile ? 'log' : 'config') : isMihomo ? activePanel : 'config'
+  const pressNavTab = useCallback(
+    (panel: PanelTab) => {
+      if (panel === currentPanel) scrollPanelToTop(panel)
+      else changePanel(panel)
+    },
+    [changePanel, currentPanel, scrollPanelToTop]
+  )
   const isLogPanel = currentPanel === 'log'
   const showConfig = currentPanel === 'config'
   const mountConfig = showConfig || mountedPanels.has('config') || isEditorMounted
   useEffect(() => {
     if (!isMobile && activePanel === 'log') changePanel('config')
   }, [isMobile, activePanel, changePanel])
+  const wasStoppedRef = useRef(false)
+  useEffect(() => {
+    if (serviceStatus === 'stopped') {
+      wasStoppedRef.current = true
+      return
+    }
+    if (serviceStatus === 'running' && wasStoppedRef.current) {
+      wasStoppedRef.current = false
+      if (selectorsStatusBar && isCoreMihomo) {
+        changePanel('selectors')
+      } else if (isMobile) {
+        changePanel('log')
+      }
+    }
+  }, [serviceStatus, selectorsStatusBar, isCoreMihomo, isMobile, changePanel])
+  const isNavCollapsible = isMobile && collapseMobileNav && COLLAPSIBLE_NAV_PANELS.includes(currentPanel)
+  const isNavCollapsed = navCollapsed && isNavCollapsible
+  useEffect(() => {
+    if (!isNavCollapsible) {
+      setNavCollapsed(false)
+      return
+    }
+    let previousScrollTop: number | null = null
+    const handleScroll = (event: Event) => {
+      const target = event.target
+      if (!(target instanceof HTMLElement) || !target.hasAttribute('data-panel-scroll')) return
+      if (!panelScrollRefs.current[currentPanel]?.contains(target)) return
+      const { scrollTop, clientHeight, scrollHeight } = target
+      const delta = scrollTop - (previousScrollTop ?? scrollTop)
+      if (scrollTop <= 0) setNavCollapsed(false)
+      else if (Math.abs(delta) < NAV_SCROLL_THRESHOLD) {
+        previousScrollTop ??= scrollTop
+        return
+      } else if (delta < 0 && scrollTop + clientHeight >= scrollHeight - 1) return
+      else if (delta > 0 && navCollapseLockedRef.current) {
+        previousScrollTop = scrollTop
+        return
+      } else setNavCollapsed(delta > 0)
+      previousScrollTop = scrollTop
+    }
+    const releaseLock = () => {
+      navCollapseLockedRef.current = false
+    }
+    document.addEventListener('scroll', handleScroll, { capture: true, passive: true })
+    document.addEventListener('pointerdown', releaseLock, { capture: true, passive: true })
+    document.addEventListener('touchmove', releaseLock, { capture: true, passive: true })
+    return () => {
+      document.removeEventListener('scroll', handleScroll, { capture: true })
+      document.removeEventListener('pointerdown', releaseLock, { capture: true })
+      document.removeEventListener('touchmove', releaseLock, { capture: true })
+    }
+  }, [isNavCollapsible, currentPanel])
 
   useEffect(() => {
     if (currentPanel === 'config' && isEditorMounted) editorRef.current?.layout()
@@ -1389,17 +1460,18 @@ export function ConfigPanel({
     showToast(reason instanceof Error ? reason.message : 'Не удалось отменить изменение', 'error')
   }
 
+  const logOnlyNav = currentCore === 'mihomo' && selectorsStatusBar
   const panelNavItems: { value: PanelTab; label: string; icon: typeof IconWorld; disabled?: boolean }[] = isMihomo
     ? [
         { value: 'selectors', label: 'Селекторы', icon: IconAdjustmentsHorizontal, disabled: !isRunning },
         { value: 'connections', label: 'Соединения', icon: IconArrowsExchange, disabled: !isRunning },
         { value: 'dns', label: 'DNS', icon: IconWorld },
         { value: 'config', label: 'Конфиг', icon: IconFileCode },
-        { value: 'log', label: selectorsStatusBar ? 'Журнал' : 'Статус', icon: IconTerminal2 },
+        { value: 'log', label: logOnlyNav ? 'Журнал' : 'Статус', icon: IconTerminal2 },
       ]
     : [
         { value: 'config', label: 'Конфиг', icon: IconFileCode },
-        { value: 'log', label: 'Статус', icon: IconTerminal2 },
+        { value: 'log', label: logOnlyNav ? 'Журнал' : 'Статус', icon: IconTerminal2 },
       ]
   const usefulLinks = [
     { title: 'Инструкция XKeen', url: 'https://github.com/Corvus-Malus/XKeen/' },
@@ -1424,17 +1496,50 @@ export function ConfigPanel({
     0,
     panelNavItems.findIndex((item) => item.value === currentPanel)
   )
+  const navSurface = liquidGlass
+    ? 'border-border/50 bg-card/25 relative max-w-full rounded-full border px-1.75 py-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] backdrop-blur-md backdrop-saturate-150 dark:bg-black/25 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)]'
+    : 'border-border bg-card relative max-w-full rounded-full border px-1.75 py-1'
+  const ActiveNavIcon = panelNavItems[activeNavIndex].icon
   const mobilePanelNav = (
-    <div className="mobile-panel-nav fixed inset-x-5 z-20 flex justify-center select-none [-webkit-touch-callout:none] before:absolute before:-inset-2 before:content-[''] md:hidden">
+    <div
+      className={cn(
+        "mobile-panel-nav fixed inset-x-5 z-20 flex h-15 items-center select-none [-webkit-touch-callout:none] before:absolute before:-inset-2 before:content-[''] md:hidden",
+        compactNav ? 'justify-center' : 'justify-start',
+        isNavCollapsed && 'pointer-events-none'
+      )}
+    >
       <div
         className={cn(
-          liquidGlass
-            ? 'border-border/70 bg-card/75 relative max-w-full rounded-full border px-1.75 py-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] backdrop-blur-md backdrop-saturate-150 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)]'
-            : 'border-border bg-card relative max-w-full rounded-full border px-1.75 py-1',
-          navWidth
+          navSurface,
+          isNavCollapsed ? 'pointer-events-auto size-13' : cn(navWidth, 'h-15'),
+          'transition-[width,height] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none'
         )}
       >
-        <Tabs value={currentPanel} onValueChange={(value) => changePanel(value as PanelTab)} className={cn('gap-0', navWidth)}>
+        <button
+          type="button"
+          aria-label="Развернуть навигацию"
+          inert={!isNavCollapsed}
+          onClick={() => {
+            navCollapseLockedRef.current = true
+            setNavCollapsed(false)
+          }}
+          className={cn(
+            'absolute inset-0 z-30 flex touch-manipulation items-center justify-center rounded-full text-[#0085F5] transition-opacity ease-out focus:outline-none dark:text-[#3399FF]',
+            isNavCollapsed ? 'opacity-100 delay-100 duration-200' : 'pointer-events-none opacity-0 duration-75'
+          )}
+        >
+          <ActiveNavIcon className="size-5.5" stroke={2.2} />
+        </button>
+        <Tabs
+          value={currentPanel}
+          onValueChange={(value) => changePanel(value as PanelTab)}
+          inert={isNavCollapsed}
+          className={cn(
+            'gap-0 transition-opacity ease-out',
+            compactNav ? navWidth : 'w-[calc(100vw-3.375rem-2px)] shrink-0',
+            isNavCollapsed ? 'opacity-0 duration-100' : 'opacity-100 delay-100 duration-200'
+          )}
+        >
           <TabsList
             variant="line"
             data-glass-host={liquidGlass ? '' : undefined}
@@ -1452,13 +1557,13 @@ export function ConfigPanel({
                 aria-hidden="true"
                 className={cn(
                   'pointer-events-none absolute inset-y-0 left-0 rounded-full transition-[left,background-color] duration-300 ease-out motion-reduce:transition-none',
-                  currentPanel !== 'log'
-                    ? 'bg-blue-500/15'
+                  currentPanel !== 'log' || logOnlyNav
+                    ? 'bg-[#0085F5]/10'
                     : isRunning
-                      ? 'bg-emerald-500/15'
+                      ? 'bg-emerald-500/10'
                       : isServicePending
-                        ? 'bg-amber-500/15'
-                        : 'bg-red-500/15'
+                        ? 'bg-amber-500/10'
+                        : 'bg-red-500/10'
                 )}
                 style={{
                   left: `calc(-3px + ${(activeNavIndex * 100) / panelNavItems.length}%)`,
@@ -1467,25 +1572,24 @@ export function ConfigPanel({
               />
             )}
             {panelNavItems.map(({ value, label, icon: NavIcon, disabled }) => {
-              const isStatus = value === 'log'
+              const isStatus = value === 'log' && !logOnlyNav
               const isSelected = currentPanel === value
               return (
                 <TabsTrigger
                   key={value}
                   value={value}
                   disabled={disabled}
-                  onPointerDown={() => {
-                    panelPointerDownRef.current = currentPanel
+                  onPointerDown={(event) => {
+                    if (!disabled && event.pointerType !== 'touch') pressNavTab(value)
                   }}
-                  onClick={() => {
-                    if (panelPointerDownRef.current === value) scrollPanelToTop(value)
-                    panelPointerDownRef.current = null
+                  onTouchStart={() => {
+                    if (!disabled) pressNavTab(value)
                   }}
                   className={cn(
-                    'relative h-auto! min-w-0 flex-col gap-0.75 rounded-full border-0! py-1.5 text-[10px] font-medium text-black! shadow-none! transition-none select-none [-webkit-touch-callout:none] after:hidden focus:outline-none! data-active:border-transparent! data-active:bg-transparent! data-[state=active]:border-transparent! data-[state=active]:bg-transparent! dark:text-white!',
+                    'relative h-auto! min-w-0 flex-col gap-0.75 rounded-full border-0! py-1.5 text-[10px] font-medium tracking-wide text-black! shadow-none! transition-none select-none [-webkit-touch-callout:none] after:hidden focus:outline-none! data-active:border-transparent! data-active:bg-transparent! data-[state=active]:border-transparent! data-[state=active]:bg-transparent! dark:text-white!',
                     compactNav ? (liquidGlass ? 'flex-none px-5' : 'w-24 flex-none px-2') : 'flex-1 px-0 max-[359px]:text-[9px]',
                     navKeyboardFocus ? 'focus-visible:ring-ring focus-visible:ring-2' : 'focus:ring-0! focus-visible:ring-0!',
-                    isStatus ? statusTabTone : 'data-active:text-blue-400! dark:data-active:text-blue-400!'
+                    isStatus ? statusTabTone : 'data-active:text-[#0085F5]! dark:data-active:text-[#3399FF]!'
                   )}
                 >
                   {isSelected && liquidGlass && (
@@ -1496,30 +1600,20 @@ export function ConfigPanel({
                         'absolute -inset-x-0.75 inset-y-0 rounded-full [[data-glass-moving]_&]:opacity-0',
                         isStatus
                           ? isRunning
-                            ? 'bg-emerald-500/30'
+                            ? 'bg-emerald-500/20'
                             : isServicePending
-                              ? 'bg-amber-500/30'
-                              : 'bg-red-500/30'
-                          : 'bg-blue-500/30'
+                              ? 'bg-amber-500/20'
+                              : 'bg-red-500/20'
+                          : 'bg-[#0085F5]/20'
                       )}
                     />
                   )}
                   <span className="relative z-20">
                     <NavIcon className="size-5.5" stroke={isSelected ? 2.2 : 1.8} />
-                    {hasUpdate && (isMihomo && selectorsStatusBar ? value === 'selectors' : isStatus) && (
+                    {hasUpdate && isStatus && (
                       <span className="absolute -top-0.5 -right-0.5 flex">
-                        <span
-                          className={cn(
-                            'absolute inline-flex size-full animate-ping rounded-full opacity-75',
-                            isMihomo && selectorsStatusBar ? 'bg-emerald-400' : 'bg-blue-400'
-                          )}
-                        />
-                        <span
-                          className={cn(
-                            'relative inline-flex size-1.75 rounded-full',
-                            isMihomo && selectorsStatusBar ? 'bg-emerald-500' : 'bg-blue-500'
-                          )}
-                        />
+                        <span className="absolute inline-flex size-full animate-ping rounded-full bg-blue-400 opacity-75" />
+                        <span className="relative inline-flex size-1.75 rounded-full bg-blue-500" />
                       </span>
                     )}
                   </span>
@@ -1550,10 +1644,9 @@ export function ConfigPanel({
           )}
           <div
             className={cn(
-              'flex shrink-0 flex-col gap-2 px-2.5 pt-2.5 md:flex-row md:items-start md:px-4 md:pt-4',
-              isMihomo &&
-                selectorsStatusBar &&
-                (currentPanel === 'selectors' || (currentPanel === 'config' && !isRunning)) &&
+              'flex shrink-0 flex-col gap-2 px-2.5 pt-1.5 md:flex-row md:items-start md:px-4 md:pt-4',
+              ((isMihomo && selectorsStatusBar && currentPanel === 'selectors') ||
+                (serviceStatus === 'stopped' && currentPanel === 'config')) &&
                 'max-md:pt-0',
               (isLogPanel || currentPanel === 'dns' || currentPanel === 'connections') && 'max-md:hidden'
             )}
@@ -1585,11 +1678,21 @@ export function ConfigPanel({
 
             {isMihomo && currentPanel === 'selectors' && (
               <div className="ml-auto flex items-center gap-1.5">
-                <Button variant="outline" className="text-[13px]" onClick={() => openProvidersModal('proxies')}>
+                <Button
+                  variant="outline"
+                  size={isMobile ? 'lg' : 'default'}
+                  className={cn('text-[13px]', isMobile && 'rounded-lg')}
+                  onClick={() => openProvidersModal('proxies')}
+                >
                   <IconBellKey data-icon="inline-start" />
                   Подписки
                 </Button>
-                <Button variant="outline" className="text-[13px]" onClick={() => openProvidersModal('rules')}>
+                <Button
+                  variant="outline"
+                  size={isMobile ? 'lg' : 'default'}
+                  className={cn('text-[13px]', isMobile && 'rounded-lg')}
+                  onClick={() => openProvidersModal('rules')}
+                >
                   <IconBlocks data-icon="inline-start" />
                   Рулсеты
                 </Button>
@@ -1598,10 +1701,10 @@ export function ConfigPanel({
                     render={
                       <Button
                         variant="outline"
-                        size="icon"
+                        size={isMobile ? 'icon-lg' : 'icon'}
                         aria-label={showHiddenSelectors ? 'Скрыть скрытые селекторы' : 'Показывать скрытые селекторы'}
                         aria-pressed={showHiddenSelectors}
-                        className={cn(showHiddenSelectors && 'border-[#60a5fa] text-blue-400')}
+                        className={cn(isMobile && 'rounded-lg', showHiddenSelectors && 'border-[#60a5fa] text-blue-400')}
                         onClick={() => {
                           setShowHiddenSelectors((prev) => {
                             try {
@@ -1625,8 +1728,8 @@ export function ConfigPanel({
                     render={
                       <Button
                         variant="outline"
-                        size="icon"
-                        className={cn(selectorDisplay === 'tiles' && 'max-md:hidden')}
+                        size={isMobile ? 'icon-lg' : 'icon'}
+                        className={cn(isMobile && 'rounded-lg', selectorDisplay === 'tiles' && 'max-md:hidden')}
                         aria-label={allSelectorsCollapsed ? 'Развернуть все селекторы' : 'Свернуть все селекторы'}
                         onClick={() =>
                           window.dispatchEvent(
@@ -1902,9 +2005,9 @@ export function ConfigPanel({
                       <TooltipTrigger
                         render={
                           <Button
-                            size="default"
+                            size={isMobile ? 'lg' : 'default'}
                             disabled={!canApply}
-                            className="bg-green-600 text-white hover:bg-green-700"
+                            className={cn('bg-green-600 text-white hover:bg-green-700', isMobile && 'rounded-lg')}
                             onClick={() => saveAndApply()}
                           >
                             <IconRefresh data-icon="inline-start" /> Применить
@@ -1916,7 +2019,12 @@ export function ConfigPanel({
                     <Tooltip>
                       <TooltipTrigger
                         render={
-                          <Button size="default" disabled={!canSave} onClick={() => saveCurrentConfig()}>
+                          <Button
+                            size={isMobile ? 'lg' : 'default'}
+                            disabled={!canSave}
+                            className={cn(isMobile && 'rounded-lg')}
+                            onClick={() => saveCurrentConfig()}
+                          >
                             <IconDeviceFloppy data-icon="inline-start" /> Сохранить
                           </Button>
                         }
@@ -1930,9 +2038,10 @@ export function ConfigPanel({
                         render={
                           <Button
                             variant="outline"
+                            size={isMobile ? 'icon-lg' : 'default'}
                             disabled={!canFormat}
                             aria-label="Форматировать"
-                            className="max-md:size-9 max-md:p-0!"
+                            className={cn(isMobile && 'rounded-lg')}
                             onClick={() => editorRef.current?.format()}
                           >
                             <IconCode data-icon="inline-start" />
@@ -1947,7 +2056,12 @@ export function ConfigPanel({
                     <DropdownMenu>
                       <DropdownMenuTrigger
                         render={
-                          <Button variant="outline" aria-label="Утилиты" className="max-md:size-9 max-md:p-0!">
+                          <Button
+                            variant="outline"
+                            size={isMobile ? 'icon-lg' : 'default'}
+                            aria-label="Утилиты"
+                            className={cn(isMobile && 'rounded-lg')}
+                          >
                             <IconDotsFilled data-icon="inline-start" />
                             <span className="hidden md:inline">Утилиты</span>
                           </Button>
@@ -2052,7 +2166,7 @@ export function ConfigPanel({
           />
         )}
         <BackupsModalContainer onRefreshConfigs={refreshConfigsAndEditor} />
-        <XkeenCommandsModal open={xkeenCommandsOpen} onOpenChange={setXkeenCommandsOpen} />
+        {mountXkeenCommandsModal && <XkeenCommandsModal open={xkeenCommandsOpen} onOpenChange={setXkeenCommandsOpen} />}
         {massConfirm && (
           <MassConfirmDialog
             open={!!massConfirm}

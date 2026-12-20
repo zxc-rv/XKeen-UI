@@ -5,6 +5,7 @@ use axum::response::IntoResponse;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde::Deserialize;
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,7 +14,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::sync::{Mutex, mpsc};
 
-const XKEEN_BIN: &str = "/opt/sbin/xkeen";
 const MAX_CUSTOM_COMMAND_LENGTH: usize = 2048;
 const MAX_CUSTOM_ARGUMENTS: usize = 64;
 
@@ -125,9 +125,10 @@ async fn run_command(state: AppState, req: CommandRequest) {
 
 async fn run_command_inner(command: &str, session: &UpdateSession) -> Result<(), String> {
     let parsed = parse_exec_command(command)?;
+    let binary = parsed[0].clone();
     let args = parsed.into_iter().skip(1).collect::<Vec<_>>();
-    let (label, stage, numeric_input) = command_info(&args);
-    let display_args = std::iter::once("xkeen".to_owned())
+    let (label, stage, numeric_input) = command_info(&binary, &args);
+    let display_args = std::iter::once(binary.clone())
         .chain(args.iter().map(|arg| quote_argument(arg)))
         .collect::<Vec<_>>()
         .join(" ");
@@ -135,7 +136,7 @@ async fn run_command_inner(command: &str, session: &UpdateSession) -> Result<(),
     session.log("info", format!("$ {display_args}"));
     let mut ctl = session.ctl_rx.clone();
 
-    let mut child = Command::new(XKEEN_BIN)
+    let mut child = Command::new(resolve_executable(&binary))
         .args(&args)
         .process_group(0)
         .stdin(Stdio::piped())
@@ -275,7 +276,23 @@ async fn signal_command_group(child: &mut tokio::process::Child, signal: Signal)
     }
 }
 
-fn command_info(args: &[String]) -> (&'static str, &'static str, bool) {
+fn resolve_executable(binary: &str) -> String {
+    if binary.contains('/') {
+        return binary.to_owned();
+    }
+    for dir in ["/opt/sbin", "/opt/bin"] {
+        let path = format!("{dir}/{binary}");
+        if Path::new(&path).exists() {
+            return path;
+        }
+    }
+    binary.to_owned()
+}
+
+fn command_info(binary: &str, args: &[String]) -> (&'static str, &'static str, bool) {
+    if binary.rsplit('/').next() != Some("xkeen") {
+        return ("Своя команда", "custom", false);
+    }
     match args {
         [flag] if flag == "-status" => ("Статус XKeen", "status", false),
         [flag] if flag == "-v" => ("Версия XKeen", "status", false),
@@ -350,11 +367,8 @@ fn parse_exec_command(command: &str) -> Result<Vec<String>, String> {
     if started {
         args.push(current);
     }
-    if args.first().map(String::as_str) != Some("xkeen") {
-        return Err("Команда должна начинаться с xkeen".into());
-    }
-    if args.len() < 2 {
-        return Err("После xkeen укажите команду или аргумент".into());
+    if args.is_empty() {
+        return Err("Укажите команду".into());
     }
     if args.len() > MAX_CUSTOM_ARGUMENTS {
         return Err("Слишком много аргументов в команде".into());

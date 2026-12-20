@@ -480,7 +480,7 @@ export function ProvidersModal({ open, kind, clashApiPort, clashApiSecret, clash
           initialFocus={false}
           className={
             isProxies
-              ? 'flex h-[75dvh]! max-w-3xl! flex-col overflow-hidden p-4 sm:p-5 md:h-144!'
+              ? 'flex h-[75dvh]! max-w-3xl! flex-col gap-4 overflow-hidden p-4 sm:p-5 md:h-144!'
               : 'w-full max-w-[95vw]! md:w-[min(80vw,850px)]'
           }
         >

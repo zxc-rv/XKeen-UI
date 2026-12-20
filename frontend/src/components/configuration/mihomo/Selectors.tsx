@@ -1594,12 +1594,12 @@ const SelectorRow = memo(function SelectorRow({
                 transition={{ duration: 0.3, ease: 'easeInOut' }}
               />
             }
-            className="!fixed !inset-0 !h-[100dvh] !w-screen !max-w-none !translate-x-0 !translate-y-0 !animate-none !gap-0 !overflow-hidden !bg-transparent !p-0 !ring-0 !transition-none !duration-0"
+            className="!fixed !inset-0 !h-[var(--mobile-viewport-height)] !w-screen !max-w-none !translate-x-0 !translate-y-0 !animate-none !gap-0 !overflow-hidden !bg-transparent !p-0 !ring-0 !transition-none !duration-0"
             style={{
               position: 'fixed',
               inset: 0,
               width: '100vw',
-              height: '100dvh',
+              height: 'var(--mobile-viewport-height)',
               maxWidth: 'none',
               transform: 'none',
               display: 'block',
@@ -1624,7 +1624,7 @@ const SelectorRow = memo(function SelectorRow({
                 setSearchQuery('')
               }}
               className={cn(
-                'bg-input-background border-border text-foreground ring-border max-h-[70dvh] min-w-0 overflow-hidden rounded-xl font-sans ring-1 transition-shadow duration-300 ring-inset pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]',
+                'bg-input-background border-border text-foreground ring-border max-h-[70%] min-w-0 overflow-hidden rounded-xl font-sans ring-1 transition-shadow duration-300 ring-inset pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]',
                 pickerExpanded ? 'shadow-xl' : 'shadow-none'
               )}
             >
@@ -2295,7 +2295,7 @@ export function SelectorsPanel({ clashApiPort, mode, clashApiSecret, clashApiUni
 
   if (loading) {
     return (
-      <div className="text-muted-foreground absolute inset-x-2.5 inset-y-4 flex items-center justify-center text-sm md:inset-4">
+      <div className="text-muted-foreground absolute inset-x-2.5 top-1.5 bottom-4 flex items-center justify-center text-sm md:inset-4">
         <Spinner className="mr-2 size-5" /> Загрузка...
       </div>
     )
@@ -2303,7 +2303,7 @@ export function SelectorsPanel({ clashApiPort, mode, clashApiSecret, clashApiUni
 
   if (error || selectorNames.length === 0) {
     return (
-      <div className="absolute inset-x-2.5 inset-y-4 md:inset-4">
+      <div className="absolute inset-x-2.5 top-1.5 bottom-4 md:inset-4">
         <Empty className="text-muted-foreground border-border absolute inset-0 gap-3 rounded-xl border border-dashed">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -2332,7 +2332,7 @@ export function SelectorsPanel({ clashApiPort, mode, clashApiSecret, clashApiUni
       <TooltipProvider delayDuration={500}>
         <div
           data-panel-scroll
-          className="absolute inset-x-0 top-2.5 bottom-4 scrollbar-thin overflow-y-auto px-2.5 pb-[calc(var(--mobile-panel-content-clearance)-1rem)] md:inset-y-4 md:[scrollbar-gutter:stable] md:pr-2 md:pb-0 md:pl-4 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+          className="absolute inset-x-0 top-1.5 bottom-0 scrollbar-thin overflow-y-auto px-2.5 pb-[var(--mobile-panel-content-clearance)] md:inset-y-4 md:[scrollbar-gutter:stable] md:pr-2 md:pb-0 md:pl-4 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
         >
           {display === 'double_column' || display === 'triple_column' ? (
             <div className="flex items-start gap-4">

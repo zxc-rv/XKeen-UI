@@ -22,7 +22,6 @@ export type EmojiFont = 'twemoji' | 'notocoloremoji'
 
 export interface AppSettings {
   statusBarStyle: import('./status-bar-style').StatusBarStyle
-  statusBarAccentColor: import('./status-bar-style').StatusBarAccentColor
   proxyLabelStyle: import('./proxy-label-style').ProxyLabelStyle
   theme: ThemeMode
   autoApply: boolean

@@ -1506,6 +1506,9 @@ const ConnectionsBody = memo(function ConnectionsBody({
   onEmptyChange: (empty: boolean) => void
 }) {
   useSourceNameStore((s) => (showSourceName ? s.version : 0))
+  const pageSize = 50
+  const [visibleLimit, setVisibleLimit] = useState(pageSize)
+  const sentinelRef = useRef<HTMLTableRowElement>(null)
 
   const filteredIds = useConnectionsStore(
     useShallow((s) => {
@@ -1555,9 +1558,29 @@ const ConnectionsBody = memo(function ConnectionsBody({
     onEmptyChange(filteredIds.length === 0)
   }, [filteredIds.length, onEmptyChange])
 
+  useEffect(() => {
+    setVisibleLimit(pageSize)
+  }, [filter, sourceFilter, sortColumn, sortDirection, caseSensitive, hideRegexPattern, hideRegexEnabled])
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current
+    if (!sentinel || visibleLimit >= filteredIds.length) return
+    const root = sentinel.closest('[data-connections-scroll]')
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleLimit((limit) => (limit === visibleLimit ? Math.min(limit + pageSize, filteredIds.length) : limit))
+        }
+      },
+      { root, rootMargin: '0px 0px 160px 0px' }
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [visibleLimit, filteredIds.length])
+
   return (
     <TableBody>
-      {filteredIds.map((id) => (
+      {filteredIds.slice(0, visibleLimit).map((id) => (
         <ConnectionRow
           key={id}
           connId={id}
@@ -1568,6 +1591,7 @@ const ConnectionsBody = memo(function ConnectionsBody({
           showSourceName={showSourceName}
         />
       ))}
+      {visibleLimit < filteredIds.length && <tr ref={sentinelRef} aria-hidden="true" className="h-px" />}
     </TableBody>
   )
 })
@@ -1598,6 +1622,9 @@ const ClosedConnectionsBody = memo(function ClosedConnectionsBody({
   onEmptyChange: (empty: boolean) => void
 }) {
   useSourceNameStore((s) => (showSourceName ? s.version : 0))
+  const pageSize = 50
+  const [visibleLimit, setVisibleLimit] = useState(pageSize)
+  const sentinelRef = useRef<HTMLTableRowElement>(null)
   const filteredConns = useConnectionsStore(
     useShallow((s) => {
       const connections = Array.from(s.closedMap.values())
@@ -1643,11 +1670,32 @@ const ClosedConnectionsBody = memo(function ClosedConnectionsBody({
     onEmptyChange(filteredConns.length === 0)
   }, [filteredConns.length, onEmptyChange])
 
+  useEffect(() => {
+    setVisibleLimit(pageSize)
+  }, [filter, sourceFilter, sortColumn, sortDirection, caseSensitive, hideRegexPattern, hideRegexEnabled])
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current
+    if (!sentinel || visibleLimit >= filteredConns.length) return
+    const root = sentinel.closest('[data-connections-scroll]')
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleLimit((limit) => (limit === visibleLimit ? Math.min(limit + pageSize, filteredConns.length) : limit))
+        }
+      },
+      { root, rootMargin: '0px 0px 160px 0px' }
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [visibleLimit, filteredConns.length])
+
   return (
     <TableBody>
-      {filteredConns.map((conn) => (
+      {filteredConns.slice(0, visibleLimit).map((conn) => (
         <ConnectionRow key={conn.id} frozen={conn} onSelect={onSelect} onApplyFilter={onApplyFilter} showSourceName={showSourceName} />
       ))}
+      {visibleLimit < filteredConns.length && <tr ref={sentinelRef} aria-hidden="true" className="h-px" />}
     </TableBody>
   )
 })
@@ -1659,6 +1707,8 @@ const MobileConnectionCard = memo(function MobileConnectionCard({
   onClose,
   onBlock,
   onApplyFilter,
+  showSourceName,
+  showSource,
 }: {
   conn: Connection
   closed: boolean
@@ -1666,12 +1716,16 @@ const MobileConnectionCard = memo(function MobileConnectionCard({
   onClose: (id: string, e: React.MouseEvent) => void
   onBlock: (id: string, e: React.MouseEvent) => void
   onApplyFilter: (value: string) => void
+  showSourceName: boolean
+  showSource: boolean
 }) {
   const reversedChains = [...conn.chains].reverse()
   const displayedChains = reversedChains.length > 2 ? [reversedChains[0], reversedChains[reversedChains.length - 1]] : reversedChains
   const host = getConnectionHost(conn) || '—'
   const smartBlockState = useConnectionsStore((s) => s.map.get(conn.id)?.metadata.smartBlock)
   const canSmartBlock = !closed && smartBlockState === 'normal'
+  const sourceName = useSourceName(conn.metadata.sourceIP, showSourceName)
+  const sourceLabel = sourceName || conn.metadata.sourceIP
   return (
     <article
       tabIndex={0}
@@ -1720,7 +1774,17 @@ const MobileConnectionCard = memo(function MobileConnectionCard({
         </div>
       </div>
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <span className="text-muted-foreground min-w-0 truncate text-xs">{getConnectionProtocolLabel(conn)}</span>
+        <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
+          <span className="shrink-0">{getConnectionProtocolLabel(conn)}</span>
+          {showSource && sourceLabel && (
+            <>
+              <span aria-hidden="true" className="shrink-0">
+                •
+              </span>
+              <span className="min-w-0 truncate">{sourceLabel}</span>
+            </>
+          )}
+        </span>
         <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs tabular-nums">
           <span className="text-emerald-400">↓ {formatBytes(conn.download)}</span>
           <span className="text-sky-400">↑ {formatBytes(conn.upload)}</span>
@@ -1754,7 +1818,7 @@ const MobileConnectionCard = memo(function MobileConnectionCard({
           />
           <ChainTooltip chains={reversedChains} />
         </Tooltip>
-        <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+        <span className="text-muted-foreground shrink-0 text-[11px] tracking-wide tabular-nums">
           <TimeAgoCell isoString={conn.start} />
         </span>
       </div>
@@ -2026,6 +2090,8 @@ const MobileConnectionsView = memo(function MobileConnectionsView({
                 onClose={onClose}
                 onBlock={onBlock}
                 onApplyFilter={onFilterChange}
+                showSourceName={showSourceName}
+                showSource={sourceFilter.length === 0}
               />
             ))}
             {hasMore && (
@@ -2271,7 +2337,10 @@ export function ConnectionsPanel({ clashApiPort, clashApiSecret, clashApiUnix, a
             onHideRegexChange={setHideRegexPattern}
             onHideRegexEnabledChange={setHideRegexEnabled}
           />
-          <div className="flex min-h-0 flex-1 scrollbar-thin flex-col overflow-auto [&>[data-slot=table-container]]:shrink-0 [&>[data-slot=table-container]]:overflow-visible!">
+          <div
+            data-connections-scroll
+            className="flex min-h-0 flex-1 scrollbar-thin flex-col overflow-auto [&>[data-slot=table-container]]:shrink-0 [&>[data-slot=table-container]]:overflow-visible!"
+          >
             <Table className="min-w-240 md:min-w-190">
               <ConnectionsTableHead sortColumn={sortColumn} sortDirection={sortDirection} onSort={toggleSort} />
               {activeTab === 'active' ? (

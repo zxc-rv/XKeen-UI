@@ -14,7 +14,6 @@ import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Spinner } from '@/components/ui/spinner'
 import { useHighlightedCode } from '@/hooks/use-highlighted-code'
 import { cn } from '@/lib/utils'
@@ -203,6 +202,8 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
   useExecWebSocket(handleWsMessage, open && started)
 
   const reset = useCallback(() => {
+    setCommandInput('')
+    setCommandResponse('')
     setEntries([])
     setSelected(null)
     setConfirmAction(null)
@@ -246,9 +247,9 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
   }
 
   const runCustomCommand = () => {
-    const args = commandInput.trim()
-    if (!args || args === '-') return
-    const command = `xkeen -${args}`
+    const input = commandInput.trim()
+    if (!input) return
+    const command = /^xkeen(\s|$)/i.test(input) ? `xkeen${input.slice(5)}` : input.startsWith('-') ? `xkeen ${input}` : input
     void startAction({
       id: 'custom',
       title: 'Своя команда',
@@ -324,7 +325,7 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
             selected ? 'max-h-[90dvh]' : 'h-[88dvh] max-h-[48rem] md:h-auto md:max-h-[90dvh]'
           )}
         >
-          <DialogHeader>
+          <DialogHeader className="shrink-0">
             <DialogTitle className="flex items-center gap-2">
               <IconTerminal2 className="text-chart-2 size-6" />
               Команды XKeen
@@ -332,7 +333,7 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
           </DialogHeader>
 
           {!selected && (
-            <ScrollArea className="-mx-5 min-h-0 flex-1">
+            <div className="-mx-5 min-h-0 flex-1 scrollbar-thin overflow-y-auto">
               <div className="flex flex-col gap-4 px-5 pb-1">
                 {actionSection(
                   'Обновление',
@@ -355,19 +356,17 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
                   <div className="px-3 pb-3">
                     <Field className="gap-2">
                       <FieldLabel htmlFor="xkeen-custom-command" className="sr-only">
-                        Команда XKeen
+                        Команда
                       </FieldLabel>
                       <div className="w-full">
                         <InputGroup>
-                          <InputGroupAddon align="inline-start" className="text-muted-foreground pr-0 font-normal">
-                            xkeen -
-                          </InputGroupAddon>
                           <InputGroupInput
-                            className="pl-0!"
                             id="xkeen-custom-command"
                             value={commandInput}
-                            placeholder="uk"
+                            placeholder="xkeen -uk auto"
                             autoComplete="off"
+                            autoCapitalize="off"
+                            autoCorrect="off"
                             spellCheck={false}
                             onChange={(event) => setCommandInput(event.target.value)}
                             onKeyDown={(event) => {
@@ -378,11 +377,7 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
                             }}
                           />
                           <InputGroupAddon align="inline-end">
-                            <InputGroupButton
-                              variant="default"
-                              disabled={!commandInput.trim() || commandInput.trim() === '-'}
-                              onClick={runCustomCommand}
-                            >
+                            <InputGroupButton variant="default" disabled={!commandInput.trim()} onClick={runCustomCommand}>
                               Выполнить
                               <IconCornerDownLeft />
                             </InputGroupButton>
@@ -393,7 +388,7 @@ export function XkeenCommandsModal({ open, onOpenChange }: Props) {
                   </div>
                 </div>
               </div>
-            </ScrollArea>
+            </div>
           )}
 
           {selected && (

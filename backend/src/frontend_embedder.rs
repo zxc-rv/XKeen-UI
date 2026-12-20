@@ -25,7 +25,7 @@ fn build_res(path: &str, data: impl Into<Body>, is_gz: bool) -> Response {
         )
         .header(
             header::CACHE_CONTROL,
-            if path == "index.html" {
+            if path == "index.html" || path == "manifest.webmanifest" {
                 "no-store"
             } else {
                 "public, max-age=31536000, immutable"

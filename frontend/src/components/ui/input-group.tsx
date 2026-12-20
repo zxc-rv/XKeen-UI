@@ -50,7 +50,7 @@ function InputGroupAddon({
       className={cn(inputGroupAddonVariants({ align }), className)}
       onClick={(e) => {
         if (!e.currentTarget.contains(e.target as Node)) return
-        if ((e.target as HTMLElement).closest('button')) return
+        if ((e.target as HTMLElement).closest('button') || e.currentTarget.querySelector('button:disabled')) return
         e.currentTarget.parentElement?.querySelector('input')?.focus()
       }}
       {...props}
