@@ -846,6 +846,17 @@ export function AmneziaPremiumPanel({
 
   return (
     <div className="absolute inset-x-0 top-2.5 bottom-4 scrollbar-thin overflow-y-auto px-2.5 pb-4 md:inset-y-4 md:pr-2 md:pb-0 md:pl-4">
+      {/* Дисклеймер: неофициальная реализация — виден всегда, в любом состоянии панели. */}
+      <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-500">
+        <IconAlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+
+        <p className="leading-relaxed">
+          <span className="font-semibold">Неофициальная реализация.</span> Данный функционал не является продуктом Amnezia VPN: мы не
+          связаны с разработчиками Amnezia VPN и не получаем от них поддержки. Вы используете его исключительно на свой страх и риск. Мы не
+          несём ответственности за любые последствия использования, включая блокировку вашего ключа или подписки разработчиками Amnezia VPN.
+        </p>
+      </div>
+
       {STUB_MODE && (
         <div className="mb-3 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-500">
           Прототип: данные gateway — локальные фабрикаторы (STUB_MODE). Сетевые запросы не выполняются.
