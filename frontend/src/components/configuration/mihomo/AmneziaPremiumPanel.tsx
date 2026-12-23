@@ -17,6 +17,8 @@ import {
   IconAlertTriangle,
   IconArrowRight,
   IconCheck,
+  IconChevronDown,
+  IconChevronRight,
   IconKey,
   IconLoader,
   IconPlus,
@@ -64,6 +66,12 @@ import {
 
 const CodeMirrorEditorLazy = lazyLoad(() => import('@/components/configuration/CodeMirror'), 'CodeMirrorEditor')
 
+/** Полный текст под «подробнее» раскрытого дисклеймера (по умолчанию — одна строка). */
+const FULL_DISCLAIMER =
+  'Данный функционал не является продуктом Amnezia VPN: мы не связаны с разработчиками Amnezia VPN и не получаем от них ' +
+  'поддержки. Вы используете его исключительно на свой страх и риск. Мы не несём ответственности за любые последствия ' +
+  'использования, включая блокировку вашего ключа или подписки разработчиками Amnezia VPN.'
+
 interface Props {
   configs: Config[]
   isRunning: boolean
@@ -83,7 +91,7 @@ const DEFAULT_FILE_PATH = '/opt/etc/mihomo/profiles/amnezia-premium.yaml'
 
 const EGRESS_NOTE = 'Адрес сервера в конфиге может меняться без уведомления — если нода перестала работать, нажми «Обновить».'
 
-/** Список стран: поиск + собственный скролл. Строка действий (topAction) закреплена вверху: CTA всегда виден, не прячется под списком. */
+/** Список стран: поиск + собственный скролл. Строка действий (topAction) закреплена вверху секции над списком. */
 function CountryPicker({
   countries,
   value,
@@ -115,8 +123,11 @@ function CountryPicker({
 
   return (
     <>
-      {/* h-9 (без py): высота строки жёстко постоянна — замена подсказки на кнопку не сдвигает список. */}
-      {topAction && <div className="border-border flex h-9 items-center border-b px-3">{topAction}</div>}
+      {topAction && (
+        <div className="border-border bg-card sticky top-0 z-10 flex min-h-12 flex-wrap items-center gap-2 border-b px-3 py-2">
+          {topAction}
+        </div>
+      )}
 
       <div className="px-3 pt-2">
         <div className="relative">
@@ -162,7 +173,15 @@ function CountryPicker({
             return (
               <label
                 key={c.code}
-                className="border-border hover:bg-muted/30 flex cursor-pointer items-center gap-3 border-b px-3 py-1.5 last:border-b-0"
+                className={cn(
+                  'flex cursor-pointer items-center gap-3 py-1.5',
+                  isCurrent
+                    ? 'border-border border-b border-l-2 border-l-emerald-500 pr-3 pl-[10px]'
+                    : isSelected
+                      ? 'outline-primary rounded-md border-b border-transparent px-3 outline-1 -outline-offset-1'
+                      : 'border-border border-b px-3 last:border-b-0',
+                  'hover:bg-muted/30'
+                )}
                 // preventDefault — чтобы label не передал клик в радио (иначе onValueChange
                 // сработал бы после сброса и выбор «вернулся»).
                 onClick={
@@ -234,11 +253,14 @@ export function AmneziaPremiumPanel({
   const [captcha, setCaptcha] = useState<{ challenge: CaptchaChallenge; retry: (solution: string | null) => void } | null>(null)
   const [captchaSolution, setCaptchaSolution] = useState('')
   const [captchaBusy, setCaptchaBusy] = useState(false)
+  const [disclaimerOpen, setDisclaimerOpen] = useState(false)
+  const [editorOpen, setEditorOpen] = useState(false)
 
   // Файл конфигурации: содержимое из стора, dirty-состояние редактора, сохранение.
   const [fileDirty, setFileDirty] = useState(false)
   const [fileSaving, setFileSaving] = useState(false)
   const fileEditorRef = useRef<CodeMirrorRef>(null)
+  const countriesRef = useRef<HTMLDivElement>(null)
   const fileDirtyRef = useRef(false)
   fileDirtyRef.current = fileDirty
 
@@ -596,7 +618,7 @@ export function AmneziaPremiumPanel({
       const country = list?.countries.find((c) => c.code === selectedCode)
 
       if (!list || !country) {
-        showToast('Выберите страну', 'error')
+        showToast('Выбери страну', 'error')
         return
       }
       if (!filePath.trim()) {
@@ -847,14 +869,21 @@ export function AmneziaPremiumPanel({
   return (
     <div className="absolute inset-x-0 top-2.5 bottom-4 scrollbar-thin overflow-y-auto px-2.5 pb-4 md:inset-y-4 md:pr-2 md:pb-0 md:pl-4">
       {/* Дисклеймер: неофициальная реализация — виден всегда, в любом состоянии панели. */}
-      <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-500">
-        <IconAlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-
-        <p className="leading-relaxed">
-          <span className="font-semibold">Неофициальная реализация.</span> Данный функционал не является продуктом Amnezia VPN: мы не
-          связаны с разработчиками Amnezia VPN и не получаем от них поддержки. Вы используете его исключительно на свой страх и риск. Мы не
-          несём ответственности за любые последствия использования, включая блокировку вашего ключа или подписки разработчиками Amnezia VPN.
+      <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-500">
+        <IconAlertTriangle className="size-3.5 shrink-0" />
+        <p className={cn('min-w-0', !disclaimerOpen && 'truncate')}>
+          <span className="font-semibold">Неофициальная реализация</span> —{' '}
+          {disclaimerOpen ? FULL_DISCLAIMER : 'gateway Amnezia Premium неофициальный и может меняться.'}
         </p>
+        <button
+          type="button"
+          className="shrink-0 cursor-pointer text-amber-300 hover:text-amber-200"
+          aria-expanded={disclaimerOpen}
+          onClick={() => setDisclaimerOpen((v) => !v)}
+        >
+          <span className="underline decoration-dotted underline-offset-2">подробнее</span>{' '}
+          <span aria-hidden>{disclaimerOpen ? '⌃' : '⌄'}</span>
+        </button>
       </div>
 
       {STUB_MODE && (
@@ -864,43 +893,9 @@ export function AmneziaPremiumPanel({
       )}
 
       <div className="flex flex-col gap-3">
-        {/* Подписка */}
-        <section className="border-border bg-card rounded-lg border">
-          <div className="border-border flex flex-wrap items-center gap-2 border-b px-3 py-2">
-            <span className="text-xs font-semibold tracking-wider uppercase">Подписка</span>
-
-            {list && (
-              <Badge variant="secondary" className="px-2 text-[10px]">
-                {list.name}
-              </Badge>
-            )}
-            {list?.end_date && (
-              <Badge variant="secondary" className="px-2 text-[10px]">
-                до {list.end_date.slice(0, 10)}
-              </Badge>
-            )}
-            {list && isRelay && (
-              <Badge variant="secondary" className="max-w-64 truncate px-2 text-[10px]" title={list.via ?? undefined}>
-                через relay
-              </Badge>
-            )}
-
-            {effectiveMarker && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="ml-auto h-6 gap-1 px-2 text-xs"
-                disabled={loading || applying || busy !== null}
-                onClick={() => void loadList(effectiveMarker.key)}
-                title="Свежий список стран и дата окончания (1 запрос к gateway). Ноду не трогает."
-              >
-                {loading ? <IconLoader className="size-3 animate-spin" /> : <IconRefresh className="size-3" />}
-                Перезагрузить конфигурацию API
-              </Button>
-            )}
-          </div>
-
-          <div className="flex flex-wrap gap-2 px-3 py-3">
+        {/* Ключ подписки — первым блоком hero. */}
+        <section className="border-border bg-card rounded-lg border px-3 py-3">
+          <div className="flex flex-wrap gap-2">
             <Input
               value={vpnKey}
               onChange={(event) => setVpnKey(event.target.value)}
@@ -908,7 +903,7 @@ export function AmneziaPremiumPanel({
                 if (event.key === 'Enter' && keyDirty) void saveKey()
               }}
               placeholder="vpn://AAAA_…"
-              className="min-w-56 flex-1 font-mono text-xs"
+              className="h-8 min-w-56 flex-1 font-mono text-xs"
               spellCheck={false}
               title={marker ? 'Ключ подписки хранится в строке-маркере config.yaml' : undefined}
             />
@@ -954,80 +949,148 @@ export function AmneziaPremiumPanel({
           </div>
 
           {loading && (
-            <div className="text-muted-foreground mx-3 mb-2 flex items-center gap-2 text-xs">
+            <div className="text-muted-foreground mt-2 flex items-center gap-2 text-xs">
               <IconLoader className="size-3.5 animate-spin" />
               Запрашиваю список стран — один запрос к gateway…
             </div>
           )}
 
           {list?.device_warning && (
-            <div className="mx-3 mb-3 flex items-start gap-2 rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-500">
+            <div className="mt-2 flex items-start gap-2 rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-500">
               <IconAlertTriangle className="mt-0.5 size-3.5 shrink-0" />
               {list.device_warning}
             </div>
           )}
 
-          <p className="text-muted-foreground border-border border-t px-3 py-2 text-[11px]">
+          <p className="text-muted-foreground mt-2 text-[11px]">
             {keyDirty
               ? 'Ключ изменён. «Сохранить ключ» (или Enter): следы текущего импорта (страна, провайдер, файл ноды) будут удалены — затем выбери страну из нового списка и нажми «Импортировать». Либо импортируй ноду сразу в форме ниже — старый импорт будет заменён. ↺ — вернуть прежний ключ.'
               : marker
-                ? 'Ключ хранится в строке-маркере config.yaml. Чтобы сменить — вставьте новый ключ в поле и нажмите «Сохранить ключ» (1 запрос к gateway; текущий импорт при этом удалится — страну выберешь из нового списка).'
-                : 'Вставьте ссылку подписки и нажмите «Получить страны» — список запрашивается по кнопке, а не автоматически, чтобы не нагружать подписку.'}
+                ? 'Ключ хранится в строке-маркере config.yaml. Чтобы сменить — вставь новый ключ в поле и нажми «Сохранить ключ» (1 запрос к gateway; текущий импорт при этом удалится — страну выберешь из нового списка).'
+                : 'Вставь ссылку подписки и нажми «Получить страны» — список запрашивается по кнопке, а не автоматически, чтобы не нагружать подписку.'}
           </p>
         </section>
 
-        {/* Импорт (только пока маркеров нет) */}
-        {!effectiveMarker && list && (
-          <section className="border-border bg-card rounded-lg border">
-            <div className="border-border flex items-center gap-2 border-b px-3 py-2">
-              <span className="text-xs font-semibold tracking-wider uppercase">Импорт</span>
-
-              <span className="text-muted-foreground text-[11px]">нода хранится в отдельном файле (proxy-provider)</span>
-            </div>
-
-            <div className="px-3 pt-3">
-              <label className="flex items-center gap-2">
-                <span className="text-muted-foreground shrink-0 text-xs">Файл с нодой:</span>
-                <input
-                  value={filePath}
-                  onChange={(event) => setFilePath(event.target.value)}
-                  spellCheck={false}
-                  className="border-border bg-background focus:ring-ring min-w-0 flex-1 rounded-md border px-2 py-1.5 font-mono text-xs outline-none focus:ring-1"
-                />
-              </label>
-            </div>
-
-            {/* CTA закреплена вверху секции: кнопка всегда видна, не прячется под списком. */}
-            <div className="border-border mt-2 flex h-9 items-center border-b px-3">
-              <div className="flex w-full items-center justify-end gap-2">
-                {applying && (
-                  <span className="text-muted-foreground mr-auto flex items-center gap-2 text-xs">
-                    <IconLoader className="size-3.5 animate-spin" />
-                    Запрашиваю конфиг {selectedMeta ? `«${selectedMeta.name}»` : '…'} — один запрос к gateway…
-                  </span>
-                )}
-
-                <Button
-                  size="sm"
-                  className="gap-1.5 text-xs"
-                  disabled={!selectedCode || loading || applying}
-                  onClick={() => void applyImport()}
-                >
-                  <IconPlus className="size-3.5" />
-                  Импортировать{selectedMeta ? ` (${countryFlag(selectedMeta.l10n || selectedMeta.code)})` : ''}
-                </Button>
-              </div>
-            </div>
-
-            {/* Ключ редактируется — список стран старого ключа показывать нельзя
-                (у нового ключа он может быть другим): только путь файла, CTA и подсказка. */}
-            {keyDirty ? (
-              <p className="text-muted-foreground px-3 py-3 text-xs leading-relaxed">
-                Список стран скрыт: ключ редактируется, у нового ключа он может быть другим. Сначала «Сохранить ключ» (1 запрос) — появится
-                список стран нового ключа; выбери из него страну и нажми «Импортировать».
-              </p>
-            ) : (
+        {/* Статус ноды + действия. */}
+        <section className="border-border bg-card rounded-lg border px-3 py-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <span className={cn('size-2 shrink-0 rounded-full', effectiveMarker ? 'bg-emerald-400' : 'bg-muted-foreground/50')} />
+            <span className={cn('text-sm font-semibold tracking-wide', effectiveMarker ? 'text-emerald-300' : 'text-muted-foreground')}>
+              {effectiveMarker ? 'ПОДКЛЮЧЕНО' : 'Не подключено'}
+            </span>
+            {effectiveMarker && (
               <>
+                <span className="text-xl leading-none">{activeFlag || '🌐'}</span>
+                <span className="text-sm font-medium">{activeMeta?.name || effectiveMarker.country}</span>
+                <span className="text-muted-foreground font-mono text-xs">{providerPath ?? '—'}</span>
+              </>
+            )}
+            {currentCountryMissing && (
+              <Badge className="border-amber-500/30 bg-amber-500/15 px-2 text-[10px] font-medium text-amber-300">нет в новом списке</Badge>
+            )}
+          </div>
+
+          {/* Подписка — только при активном импорте: после «Сохранить ключ» до импорта
+              список уже свежий, но ноды ещё нет. */}
+          {effectiveMarker && (
+            <p className="text-muted-foreground mt-1 text-xs">
+              {list && (
+                <>
+                  Подписка: {list.name}
+                  {list.end_date ? ` · до ${list.end_date.slice(0, 10)}` : ''}
+                  {isRelay ? ' · relay' : ''}
+                </>
+              )}
+              {!list && effectiveMarker.end && <>до {effectiveMarker.end.slice(0, 10)}</>}
+            </p>
+          )}
+
+          {effectiveMarker && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5 text-xs"
+                disabled={busy !== null || loading || currentCountryMissing}
+                title={
+                  currentCountryMissing
+                    ? 'Эта страна не входит в новый список ключа — выбери страну из списка и нажми «Переключить»'
+                    : undefined
+                }
+                onClick={() => void refreshCurrent()}
+              >
+                {busy === 'refresh' ? <IconLoader className="size-3.5 animate-spin" /> : <IconRefresh className="size-3.5" />}
+                Обновить ноду
+              </Button>
+              <Button
+                size="sm"
+                className="gap-1.5 text-xs"
+                disabled={busy !== null || loading || !list}
+                onClick={() => countriesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              >
+                <IconArrowRight className="size-3.5" />
+                Сменить страну
+              </Button>
+            </div>
+          )}
+
+          {effectiveMarker && <p className="text-muted-foreground mt-2 text-[11px]">{EGRESS_NOTE}</p>}
+        </section>
+
+        {/* Страны — единая секция (импорт + переключение) */}
+        {list ? (
+          <section ref={countriesRef} className="border-border bg-card scroll-mt-4 rounded-lg border">
+            <div className="border-border flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+              {/* При keyDirty список скрыт — счётчик и перезагрузка по старому ключу не нужны. */}
+              <span className="text-xs font-semibold tracking-wider uppercase">Страны{keyDirty ? '' : ` (${list.countries.length})`}</span>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-6 gap-1 px-2 text-xs"
+                disabled={busy !== null || loading || keyDirty}
+                title={
+                  keyDirty ? 'Сначала «Сохранить ключ»' : 'Свежий список стран и дата окончания (1 запрос к gateway). Ноду не трогает.'
+                }
+                onClick={() => void loadList(effectiveMarker?.key)}
+              >
+                {loading ? <IconLoader className="size-3 animate-spin" /> : <IconRefresh className="size-3" />}
+                Страны и слоты
+              </Button>
+            </div>
+
+            {keyDirty ? (
+              <>
+                <div className="px-3 pt-3">
+                  <label className="flex items-center gap-2">
+                    <span className="text-muted-foreground shrink-0 text-xs">Файл с нодой:</span>
+                    <input
+                      value={filePath}
+                      onChange={(event) => setFilePath(event.target.value)}
+                      spellCheck={false}
+                      className="border-border bg-background focus:ring-ring min-w-0 flex-1 rounded-md border px-2 py-1.5 font-mono text-xs outline-none focus:ring-1"
+                    />
+                  </label>
+                </div>
+                <p className="text-muted-foreground px-3 pt-1 text-[11px]">нода хранится в отдельном файле (proxy-provider)</p>
+                <p className="text-muted-foreground px-3 py-3 text-xs leading-relaxed">
+                  Список стран скрыт: ключ редактируется, у нового ключа он может быть другим. Сначала «Сохранить ключ» (1 запрос) —
+                  появится список стран нового ключа; выбери из него страну и нажми «Импортировать».
+                </p>
+              </>
+            ) : !effectiveMarker ? (
+              <>
+                <div className="px-3 pt-3">
+                  <label className="flex items-center gap-2">
+                    <span className="text-muted-foreground shrink-0 text-xs">Файл с нодой:</span>
+                    <input
+                      value={filePath}
+                      onChange={(event) => setFilePath(event.target.value)}
+                      spellCheck={false}
+                      className="border-border bg-background focus:ring-ring min-w-0 flex-1 rounded-md border px-2 py-1.5 font-mono text-xs outline-none focus:ring-1"
+                    />
+                  </label>
+                </div>
+                <p className="text-muted-foreground px-3 pt-1 text-[11px]">нода хранится в отдельном файле (proxy-provider)</p>
                 {pendingPick && (
                   <p className="px-3 pt-2 text-xs text-amber-300/90">
                     Прежний импорт удалён — выбери страну (ничего не подставлено автоматически: в новом ключе её может не быть).
@@ -1040,93 +1103,149 @@ export function AmneziaPremiumPanel({
                     setSelectedCode(code)
                     setPendingPick(false)
                   }}
+                  topAction={
+                    <div className="flex w-full items-center gap-2">
+                      {applying && (
+                        <span className="text-muted-foreground mr-auto flex items-center gap-2 text-xs">
+                          <IconLoader className="size-3.5 animate-spin" />
+                          Запрашиваю конфиг {selectedMeta ? `«${selectedMeta.name}»` : '…'} — один запрос к gateway…
+                        </span>
+                      )}
+                      <Button
+                        size="sm"
+                        className="gap-1.5 text-xs"
+                        disabled={!selectedCode || loading || applying}
+                        onClick={() => void applyImport()}
+                      >
+                        <IconPlus className="size-3.5" />
+                        {selectedMeta ? (
+                          <>
+                            Импортировать
+                            <span aria-hidden>{countryFlag(selectedMeta.l10n || selectedMeta.code) || '🌐'}</span>
+                            <span>{selectedMeta.name}</span>
+                          </>
+                        ) : (
+                          'Импортировать'
+                        )}
+                      </Button>
+                    </div>
+                  }
                 />
               </>
+            ) : (
+              // value: '' (сброшенный выбор) обязан отпасть на текущую страну — ?? не ловит пустую строку.
+              // pendingPick: ключ сменён — ничего не подсвечивать, страну выбирает пользователь.
+              <CountryPicker
+                countries={list.countries}
+                value={pendingPick ? (switchCode ?? '') : switchCode || effectiveMarker.country || ''}
+                onChange={(code) => {
+                  setSwitchCode(code)
+                  setPendingPick(false)
+                }}
+                currentCode={effectiveMarker.country}
+                topAction={
+                  switchMeta && switchCode !== effectiveMarker.country ? (
+                    <div className="flex w-full items-center gap-2">
+                      <Button
+                        size="sm"
+                        className="flex-1 gap-1.5 text-xs"
+                        disabled={busy !== null || loading}
+                        onClick={() => void switchCountry()}
+                      >
+                        {busy === 'switch' ? <IconLoader className="size-3.5 animate-spin" /> : <IconArrowRight className="size-3.5" />}
+                        {busy === 'switch' ? (
+                          'Переключаю…'
+                        ) : (
+                          <>
+                            Переключить:
+                            <span aria-hidden>{countryFlag(switchMeta.l10n || switchMeta.code) || '🌐'}</span>
+                            <span>{switchMeta.name}</span>
+                          </>
+                        )}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="shrink-0 gap-1 text-xs"
+                        disabled={busy !== null}
+                        onClick={() => setSwitchCode('')}
+                      >
+                        <IconX className="size-3.5" />
+                        Отменить
+                      </Button>
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground text-[11px]">
+                      {pendingPick
+                        ? 'Ключ сменён — выбери страну из нового списка (текущую сохранит «Обновить»).'
+                        : 'Выбери другую страну, чтобы переключить'}
+                    </span>
+                  )
+                }
+              />
             )}
           </section>
-        )}
-
-        {/* Текущая страна */}
-        {effectiveMarker && (
-          <section className="border-border bg-card rounded-lg border">
-            <div className="border-border flex items-center gap-2 border-b px-3 py-2">
-              <span className="text-xs font-semibold tracking-wider uppercase">Текущая страна</span>
-
-              <Badge className="border-emerald-500/30 bg-emerald-500/15 px-2 text-[10px] font-medium text-emerald-300">активна</Badge>
-
-              {currentCountryMissing && (
-                <Badge className="border-amber-500/30 bg-amber-500/15 px-2 text-[10px] font-medium text-amber-300">
-                  нет в новом списке
-                </Badge>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3">
-              <span className="text-3xl leading-none">{activeFlag || '🌐'}</span>
-
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium">{activeMeta?.name || effectiveMarker.country}</p>
-
-                <p className="text-muted-foreground truncate font-mono text-xs">
-                  {providerPath ?? '—'}
-                  {effectiveMarker.end ? ` · до ${effectiveMarker.end.slice(0, 10)}` : ''}
-                </p>
-              </div>
-
-              <div className="ml-auto flex flex-wrap items-center gap-2">
+        ) : (
+          effectiveMarker && (
+            <section ref={countriesRef} className="border-border bg-card scroll-mt-4 rounded-lg border">
+              <div className="border-border flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+                <span className="text-xs font-semibold tracking-wider uppercase">Страны</span>
                 <Button
                   size="sm"
-                  variant="outline"
-                  className="gap-1.5 text-xs"
-                  disabled={busy !== null || loading || currentCountryMissing}
-                  title={
-                    currentCountryMissing
-                      ? 'Эта страна не входит в новый список ключа — выбери страну из списка и нажми «Переключить»'
-                      : undefined
-                  }
-                  onClick={() => void refreshCurrent()}
+                  variant="ghost"
+                  className="h-6 gap-1 px-2 text-xs"
+                  disabled={busy !== null || loading}
+                  onClick={() => void loadList(effectiveMarker.key)}
                 >
-                  {busy === 'refresh' ? <IconLoader className="size-3.5 animate-spin" /> : <IconRefresh className="size-3.5" />}
-                  Обновить
+                  {loading ? <IconLoader className="size-3 animate-spin" /> : <IconRefresh className="size-3" />}
+                  Перезагрузить
                 </Button>
               </div>
-            </div>
-
-            <p className="text-muted-foreground border-border border-t px-3 py-2 text-[11px]">{EGRESS_NOTE}</p>
-          </section>
+              <p className="text-muted-foreground px-3 py-4 text-xs leading-relaxed">
+                Список стран запрашивается один раз и хранится в файле на устройстве — при повторном открытии панели gateway не нагружается.
+                Если список не появился, нажми «Перезагрузить» (1 запрос к gateway).
+              </p>
+            </section>
+          )
         )}
 
-        {/* Файл конфигурации | Страны — поровну (50/50): странам хватает на длинные
-            названия («Южно-Африканская Республика»), редактору — на base64-ключи. */}
+        {/* Файл конфигурации: сворачиваемая карточка ПОСЛЕ стран (как в RedShield). */}
         {effectiveMarker && (
-          <div className="grid items-start gap-3 lg:grid-cols-2">
-            <section className="border-border bg-card rounded-lg border">
-              <div className="border-border flex flex-wrap items-center gap-2 border-b px-3 py-2">
-                <span className="text-xs font-semibold tracking-wider uppercase">Файл конфигурации</span>
+          <section className="border-border bg-card rounded-lg border">
+            <button
+              type="button"
+              aria-expanded={editorOpen}
+              className="flex w-full cursor-pointer flex-wrap items-center gap-2 px-3 py-2.5 text-left"
+              onClick={() => setEditorOpen((v) => !v)}
+            >
+              {editorOpen ? (
+                <IconChevronDown className="text-muted-foreground size-4" />
+              ) : (
+                <IconChevronRight className="text-muted-foreground size-4" />
+              )}
+              <span className="text-xs font-semibold tracking-wider uppercase">Файл конфигурации</span>
+              <span className="text-muted-foreground max-w-full truncate font-mono text-[11px]">{providerPath ?? '—'}</span>
+              {/* Бейдж всегда в разметке (opacity) — появление «изменено» не сдвигает шапку. */}
+              <Badge
+                className={cn('bg-amber-500/15 px-2 text-[10px] font-medium text-amber-300', !fileDirty && 'opacity-0')}
+                aria-hidden={!fileDirty}
+              >
+                изменено
+              </Badge>
+              <span className="text-muted-foreground ml-auto hidden text-[11px] lg:block">
+                МТU, DNS — ручная доводка · «Обновить ноду» и «Переключить» перезапишут файл
+              </span>
+            </button>
 
-                {fileDirty && <Badge className="bg-amber-500/10 px-2 text-[10px] text-amber-500">изменено</Badge>}
-
-                <span className="ml-auto flex items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 gap-1 px-2 text-xs"
-                    disabled={!fileDirty || fileSaving}
-                    onClick={resetFile}
-                  >
-                    Сбросить
-                  </Button>
-
-                  <Button
-                    size="sm"
-                    className="h-6 gap-1 px-2.5 text-xs"
-                    disabled={!fileDirty || fileSaving || !providerPath}
-                    onClick={() => void saveFile()}
-                  >
-                    {fileSaving && <IconLoader className="size-3 animate-spin" />}
-                    Сохранить
-                  </Button>
-                </span>
+            <div className={cn(!editorOpen && 'hidden')}>
+              <div className="flex items-center gap-1.5 px-3 pb-1">
+                <Button size="xs" variant="ghost" disabled={!fileDirty || fileSaving} onClick={resetFile}>
+                  Сбросить
+                </Button>
+                <Button size="xs" disabled={!fileDirty || fileSaving || !providerPath} onClick={() => void saveFile()}>
+                  {fileSaving && <IconLoader className="size-3 animate-spin" />}
+                  Сохранить
+                </Button>
               </div>
 
               {/* relative обязателен: корень CodeMirror — absolute inset-2.5 */}
@@ -1144,84 +1263,11 @@ export function AmneziaPremiumPanel({
               </div>
 
               <p className="text-muted-foreground border-border border-t px-3 py-2 text-[11px]">
-                МТU, DNS и другие параметры можно править вручную. «Обновить» и «Переключить» перезапишут файл — ручные правки после них
-                пропадут.
+                МТU, DNS и другие параметры можно править вручную. «Обновить ноду» и «Переключить» перезапишут файл — ручные правки после
+                них пропадут.
               </p>
-            </section>
-
-            <section className="border-border bg-card rounded-lg border">
-              <div className="border-border flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
-                <span className="text-xs font-semibold tracking-wider uppercase">Страны{list ? ` (${list.countries.length})` : ''}</span>
-
-                {/* Шапка постоянная (CTA живёт в закреплённой строке под шапкой) — кнопки не перемещаются. */}
-                {list && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 gap-1 px-2 text-xs"
-                    disabled={busy !== null || loading}
-                    onClick={() => void loadList(effectiveMarker.key)}
-                  >
-                    {loading ? <IconLoader className="size-3 animate-spin" /> : <IconRefresh className="size-3" />}
-                    Перезагрузить
-                  </Button>
-                )}
-              </div>
-
-              {!list ? (
-                <p className="text-muted-foreground px-3 py-4 text-xs leading-relaxed">
-                  Список стран запрашивается один раз и хранится в файле на устройстве — при повторном открытии панели gateway не
-                  нагружается. Если список не появился, нажми «Перезагрузить» (1 запрос к gateway).
-                </p>
-              ) : (
-                // value: '' (сброшенный выбор) обязан отпасть на текущую страну — ?? не ловит пустую строку.
-                // pendingPick: ключ сменён — ничего не подсвечивать, страну выбирает пользователь.
-                <CountryPicker
-                  countries={list.countries}
-                  value={pendingPick ? (switchCode ?? '') : switchCode || effectiveMarker.country || ''}
-                  onChange={(code) => {
-                    setSwitchCode(code)
-                    setPendingPick(false)
-                  }}
-                  currentCode={effectiveMarker.country}
-                  topAction={
-                    // CTA в закреплённой строке вверху секции: всегда в зоне видимости
-                    // (под списком он уходил за нижний край экрана), строка всегда
-                    // отрисована — появление кнопки не сдвигает раскладку.
-                    switchMeta && switchCode !== effectiveMarker.country ? (
-                      <div className="flex w-full items-center gap-2">
-                        <Button
-                          size="sm"
-                          className="flex-1 gap-1.5 text-xs"
-                          disabled={busy !== null || loading}
-                          onClick={() => void switchCountry()}
-                        >
-                          {busy === 'switch' ? <IconLoader className="size-3.5 animate-spin" /> : <IconArrowRight className="size-3.5" />}
-                          {busy === 'switch' ? 'Переключаю…' : `Переключить на ${switchMeta.name}`}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="shrink-0 gap-1 text-xs"
-                          disabled={busy !== null}
-                          onClick={() => setSwitchCode('')}
-                        >
-                          <IconX className="size-3.5" />
-                          Отменить
-                        </Button>
-                      </div>
-                    ) : (
-                      <span className="text-muted-foreground text-[11px]">
-                        {pendingPick
-                          ? 'Ключ сменён — выбери страну из нового списка (текущую сохранит «Обновить»).'
-                          : 'Выбери другую страну, чтобы переключить'}
-                      </span>
-                    )
-                  }
-                />
-              )}
-            </section>
-          </div>
+            </div>
+          </section>
         )}
 
         {!effectiveMarker && !list && !loading && (
