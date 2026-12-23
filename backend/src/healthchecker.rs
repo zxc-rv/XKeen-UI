@@ -142,11 +142,13 @@ pub async fn post_healthcheck(
     if !request.outbound.is_object() {
         return Json(serde_json::json!({ "success": false, "error": "Outbound не является объектом" }));
     }
+    // Тег — ключ истории и ответа: сохраняем его как есть (фронт ищет запись по точному
+    // значению `ob.tag`), а `trim` используем только для проверки на пустоту.
     let tag = request
         .outbound
         .get("tag")
         .and_then(|value| value.as_str())
-        .map(str::trim)
+        .filter(|tag| !tag.trim().is_empty())
         .unwrap_or_default()
         .to_string();
 
@@ -325,7 +327,7 @@ async fn ping_all(outbounds: &[serde_json::Value], params: PingParams) -> Result
                 outbound
                     .get("tag")
                     .and_then(|tag| tag.as_str())
-                    .map(str::trim)
+                    .filter(|tag| !tag.trim().is_empty())
                     .unwrap_or_default()
                     .to_string(),
                 outbound.clone(),
@@ -789,6 +791,7 @@ mod tests {
             serde_json::json!({ "tag": "a", "protocol": "freedom", "settings": {} }),
             serde_json::json!({ "tag": "a", "protocol": "freedom", "settings": {} }),
             serde_json::json!({ "tag": "b", "protocol": "freedom", "settings": {} }),
+            serde_json::json!({ "tag": " trailing ", "protocol": "freedom", "settings": {} }),
         ];
         let results = ping_all(
             &outbounds,
@@ -796,7 +799,9 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(results.len(), 3);
+        assert_eq!(results.len(), 4);
+        // Тег не обрезается: по нему фронт ищет историю замеров.
+        assert!(results.iter().any(|(tag, _)| tag == " trailing "));
         for (tag, result) in results {
             let reply = result.unwrap_or_else(|error| panic!("«{tag}»: {error}"));
             assert_eq!(reply.status, 204);
