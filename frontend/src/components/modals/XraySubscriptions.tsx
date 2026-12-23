@@ -12,7 +12,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Progress } from '@/components/ui/progress'
@@ -43,12 +43,13 @@ import {
   IconFilterOff,
   IconLetterCase,
   IconHeadset,
+  IconInfinity,
   IconPlus,
   IconRefresh,
   IconSettings,
   IconTrash,
 } from '@tabler/icons-react'
-import { type ComponentProps, useEffect, useRef, useState } from 'react'
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react'
 import { formatBytes } from './Providers'
 import { SubscriptionJson, XraySubscriptionDialog } from './XraySubscriptionDialog'
 
@@ -93,7 +94,7 @@ function RowAction({ label, className, children, ...props }: ComponentProps<type
   )
 }
 
-function RowStat({ label, value, className }: { label: string; value: string; className?: string }) {
+function RowStat({ label, value, className }: { label: string; value: ReactNode; className?: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <dt className="text-muted-foreground text-xs">{label}</dt>
@@ -371,7 +372,6 @@ export function XraySubscriptions({
             <DialogTitle className="flex items-center gap-2">
               <IconBellKey size={27} className="text-chart-2" /> Подписки Xray
             </DialogTitle>
-            <DialogDescription>Управление подписками Xray и их подключениями.</DialogDescription>
           </DialogHeader>
           {recoveryError && (
             <Alert variant="destructive">
@@ -439,8 +439,10 @@ export function XraySubscriptions({
                         : progress >= 70
                           ? '[&_[data-slot=progress-indicator]]:bg-amber-500'
                           : undefined
-                    const totalLabel = usage.Total > 0 ? formatBytes(usage.Total) : '∞'
-                    const expiresAt = row.usage?.expire ? row.usage.expire * 1000 : undefined
+                    const infinity = <IconInfinity className="inline-block size-4.5 align-middle" aria-label="Бесконечно" />
+                    const totalLabel = usage.Total > 0 ? formatBytes(usage.Total) : infinity
+                    const expireSeconds = row.usage?.expire
+                    const expiresAt = expireSeconds ? expireSeconds * 1000 : undefined
                     const expired = expiresAt !== undefined && expiresAt < Date.now()
                     return (
                       <li key={row.key} className="min-w-0">
@@ -455,7 +457,7 @@ export function XraySubscriptions({
                             </CardTitle>
                             <CardAction className="flex items-center gap-0.5">
                               {row.supportUrl && (
-                                <RowAction label="Поддержка" render={<a href={row.supportUrl} target="_blank" rel="noopener noreferrer" />}>
+                                <RowAction label="Контакт поддержки" render={<a href={row.supportUrl} target="_blank" rel="noopener noreferrer" />}>
                                   <IconHeadset />
                                 </RowAction>
                               )}
@@ -488,7 +490,11 @@ export function XraySubscriptions({
                               </div>
                             </div>
                             <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                              <RowStat label="Истекает" value={dateLabel(expiresAt)} className={cn(expired && 'text-destructive')} />
+                              <RowStat
+                                label="Истекает"
+                                value={expireSeconds === 0 ? infinity : dateLabel(expiresAt)}
+                                className={cn(expired && 'text-destructive')}
+                              />
                               <RowStat label="Обновлено" value={dateLabel(row.updated)} />
                               <RowStat label="Следующее обновление" value={row.nextUpdate ? dateLabel(row.nextUpdate) : 'Выключено'} />
                             </dl>
