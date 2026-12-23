@@ -16,7 +16,10 @@ export async function formatWithPrettier(content: string, language: EditorLangua
       endOfLine: 'lf',
     })
     return {
-      text: result.formatted.replace(/\n{3,}/g, '\n\n').replace(/\s+$/gm, '').replace(/\n$/, ''),
+      text: result.formatted
+        .replace(/\n{3,}/g, '\n\n')
+        .replace(/\s+$/gm, '')
+        .replace(/\n$/, ''),
       cursor: result.cursorOffset,
     }
   }

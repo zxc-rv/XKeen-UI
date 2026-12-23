@@ -34,12 +34,7 @@ function ButtonGroup({ className, orientation, ...props }: React.ComponentProps<
   )
 }
 
-function ButtonGroupText({
-  className,
-  children,
-  render,
-  ...props
-}: useRender.ComponentProps<'div'>) {
+function ButtonGroupText({ className, children, render, ...props }: useRender.ComponentProps<'div'>) {
   return useRender({
     defaultTagName: 'div',
     render,

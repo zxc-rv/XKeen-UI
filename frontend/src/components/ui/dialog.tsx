@@ -9,11 +9,7 @@ function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>)
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
 }
 
-function DialogTrigger({
-  children,
-  render,
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Trigger>) {
+function DialogTrigger({ children, render, ...props }: React.ComponentProps<typeof DialogPrimitive.Trigger>) {
   return (
     <DialogPrimitive.Trigger data-slot="dialog-trigger" render={render} {...props}>
       {children}
@@ -65,11 +61,7 @@ function DialogContent({
 
   return (
     <DialogPortal>
-      {overlayRender ? (
-        <DialogPrimitive.Backdrop render={overlayRender} />
-      ) : (
-        <DialogOverlay className={overlayClassName} />
-      )}
+      {overlayRender ? <DialogPrimitive.Backdrop render={overlayRender} /> : <DialogOverlay className={overlayClassName} />}
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
@@ -80,7 +72,16 @@ function DialogContent({
       >
         {children}
         {showCloseButton && (
-          <DialogPrimitive.Close data-slot="dialog-close" render={<Button variant="ghost" className="text-ring hover:bg-muted! absolute top-4 right-4 transition-colors hover:text-white" size="icon" />}>
+          <DialogPrimitive.Close
+            data-slot="dialog-close"
+            render={
+              <Button
+                variant="ghost"
+                className="text-ring hover:bg-muted! absolute top-4 right-4 transition-colors hover:text-white"
+                size="icon"
+              />
+            }
+          >
             <IconX className="size-6" />
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>
@@ -105,11 +106,7 @@ function DialogFooter({
   return (
     <div data-slot="dialog-footer" className={cn('flex flex-col-reverse gap-2 sm:flex-row sm:justify-end', className)} {...props}>
       {children}
-      {showCloseButton && (
-        <DialogPrimitive.Close render={<Button variant="outline" />}>
-          Close
-        </DialogPrimitive.Close>
-      )}
+      {showCloseButton && <DialogPrimitive.Close render={<Button variant="outline" />}>Close</DialogPrimitive.Close>}
     </div>
   )
 }
@@ -124,12 +121,7 @@ function DialogTitle({ className, ...props }: React.ComponentProps<typeof Dialog
   )
 }
 
-function DialogDescription({
-  className,
-  children,
-  render,
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Description>) {
+function DialogDescription({ className, children, render, ...props }: React.ComponentProps<typeof DialogPrimitive.Description>) {
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"

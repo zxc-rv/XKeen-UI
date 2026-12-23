@@ -520,10 +520,10 @@ fn api_error(error: impl Into<String>) -> Json<ApiResponse<()>> {
     })
 }
 
-struct MihomoApiCreds {
-    port: Option<u16>,
-    secret: Option<String>,
-    unix_path: Option<String>,
+pub(crate) struct MihomoApiCreds {
+    pub(crate) port: Option<u16>,
+    pub(crate) secret: Option<String>,
+    pub(crate) unix_path: Option<String>,
 }
 
 fn yaml_value_to_string(value: &yaml_rust2::Yaml) -> Option<String> {
@@ -536,7 +536,7 @@ fn yaml_value_to_string(value: &yaml_rust2::Yaml) -> Option<String> {
     }
 }
 
-fn parse_mihomo_api_creds(yaml_content: &str) -> MihomoApiCreds {
+pub(crate) fn parse_mihomo_api_creds(yaml_content: &str) -> MihomoApiCreds {
     let mut creds = MihomoApiCreds {
         port: None,
         secret: None,

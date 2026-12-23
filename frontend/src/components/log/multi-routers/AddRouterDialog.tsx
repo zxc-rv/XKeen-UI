@@ -1,12 +1,5 @@
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/components/ui/input-group'
 import { useState } from 'react'
 import { isRemoteAuthEnabled, REMOTE_AUTH_UNSUPPORTED, saveRouters } from '../../../lib/multi-routers/actions'
@@ -14,13 +7,7 @@ import { DEFAULT_ROUTER_PORT, type RemoteRouter, routerBaseUrl, routerId, router
 import { useRoutersStore } from '../../../lib/multi-routers/store'
 import { showToast } from '../../../lib/store'
 
-export function AddRouterDialog({
-  open,
-  onOpenChange,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
+export function AddRouterDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const routers = useRoutersStore((s) => s.routers)
   const [host, setHost] = useState('')
   const [port, setPort] = useState(String(DEFAULT_ROUTER_PORT))
@@ -78,8 +65,8 @@ export function AddRouterDialog({
         <DialogHeader>
           <DialogTitle>Добавить роутер</DialogTitle>
           <DialogDescription>
-            Укажите адрес панели XKeen UI (по умолчанию порт 1000). Панели с включённой авторизацией недоступны для
-            массовых операций — cookie сессии не передаётся между хостами.
+            Укажите адрес панели XKeen UI (по умолчанию порт 1000). Панели с включённой авторизацией недоступны для массовых операций —
+            cookie сессии не передаётся между хостами.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">

@@ -572,12 +572,7 @@ function collectProviderReferenceEdits(root: YAMLMap, oldName: string, newName: 
 }
 
 /** Заменяет провайдера в config.yaml новым сгенерированным блоком, опционально переименовывая ссылки на него */
-export function replaceMihomoProvider(
-  text: string,
-  oldName: string,
-  entry: string,
-  opts: { renameRefs: boolean }
-): ReplaceProxyResult {
+export function replaceMihomoProvider(text: string, oldName: string, entry: string, opts: { renameRefs: boolean }): ReplaceProxyResult {
   const doc = parseDocument(text)
   if (doc.errors.length) {
     throw new Error(`Не удалось разобрать config.yaml: ${doc.errors[0].message}`)

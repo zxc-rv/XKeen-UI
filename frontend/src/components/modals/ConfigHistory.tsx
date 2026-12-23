@@ -55,7 +55,11 @@ function formatDay(value: string) {
   yesterday.setDate(today.getDate() - 1)
   if (date.toDateString() === today.toDateString()) return 'Сегодня'
   if (date.toDateString() === yesterday.toDateString()) return 'Вчера'
-  return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric' })
+  return date.toLocaleDateString('ru-RU', {
+    day: 'numeric',
+    month: 'long',
+    year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric',
+  })
 }
 
 function formatTime(value: string) {
@@ -67,14 +71,24 @@ function getFileName(file: string) {
   return file.split(/[\\/]/).filter(Boolean).at(-1) || file
 }
 
-function DiffLine({ side, line, kind, segments }: { side: 'left' | 'right'; line?: number; kind?: 'added' | 'removed'; segments?: DiffSegment[] }) {
+function DiffLine({
+  side,
+  line,
+  kind,
+  segments,
+}: {
+  side: 'left' | 'right'
+  line?: number
+  kind?: 'added' | 'removed'
+  segments?: DiffSegment[]
+}) {
   return (
     <CodeBlockLine
       variant={kind}
       data-line={line}
       className={cn(
-        'mx-0! ps-1.5! after:start-9! before:me-5 before:inline-block before:min-w-6! before:text-end before:content-[attr(data-line)]',
-        side === 'left' && 'border-e border-border',
+        'mx-0! ps-1.5! before:me-5 before:inline-block before:min-w-6! before:text-end before:content-[attr(data-line)] after:start-9!',
+        side === 'left' && 'border-border border-e',
         !segments && 'bg-muted/30',
         segments && !kind && 'text-muted-foreground',
         kind === 'removed' && 'bg-red-500/10 text-red-800 dark:text-red-200',
@@ -82,7 +96,13 @@ function DiffLine({ side, line, kind, segments }: { side: 'left' | 'right'; line
       )}
     >
       {segments?.map((segment, index) => (
-        <span key={index} className={cn(segment.emphasized && 'rounded-sm', segment.emphasized && (kind === 'removed' ? 'bg-red-500/40' : 'bg-emerald-500/40'))}>
+        <span
+          key={index}
+          className={cn(
+            segment.emphasized && 'rounded-sm',
+            segment.emphasized && (kind === 'removed' ? 'bg-red-500/40' : 'bg-emerald-500/40')
+          )}
+        >
           {segment.text}
         </span>
       ))}
@@ -93,18 +113,18 @@ function DiffLine({ side, line, kind, segments }: { side: 'left' | 'right'; line
 function SnapshotDiff({ preview, onRestore }: { preview: DiffPreview; onRestore: (content: string, apply: boolean) => void }) {
   return (
     <div className="flex flex-col gap-3">
-      {!preview.rows.length && <p className="text-sm text-muted-foreground">Снапшот совпадает с текущим конфигом</p>}
+      {!preview.rows.length && <p className="text-muted-foreground text-sm">Снапшот совпадает с текущим конфигом</p>}
 
       {preview.rows.length > 0 && (
         <CodeBlock size="sm" className="bg-input-background!">
-          <CodeBlockHeader className="grid grid-cols-2 border-b border-border pb-2">
+          <CodeBlockHeader className="border-border grid grid-cols-2 border-b pb-2">
             <CodeBlockTitle className="text-sm!">Снапшот</CodeBlockTitle>
             <CodeBlockTitle className="text-sm!">Текущий конфиг</CodeBlockTitle>
           </CodeBlockHeader>
           <CodeBlockContent wrap className="max-h-96">
             {preview.rows.map((row, rowIndex) =>
               row.type === 'skipped' ? (
-                <div key={rowIndex} className="bg-muted/40 py-0.5 text-center text-xs text-muted-foreground">
+                <div key={rowIndex} className="bg-muted/40 text-muted-foreground py-0.5 text-center text-xs">
                   Скрыто строк: {row.count}
                 </div>
               ) : (
@@ -211,7 +231,8 @@ export function ConfigHistoryView({ file, currentContent, onClose, onRollback, o
     setLoadingId(openedId)
     try {
       const response = await apiCall<DiffResponse>('POST', 'configs/history/diff', { file, id: openedId, current_content: currentContent })
-      if (!response.success || !response.rows || response.content === undefined) throw new Error(response.error || 'Не удалось построить diff')
+      if (!response.success || !response.rows || response.content === undefined)
+        throw new Error(response.error || 'Не удалось построить diff')
       const preview: DiffPreview = { rows: response.rows, content: response.content }
       setPreviews((previous) => ({ ...previous, [openedId]: preview }))
       setExpandedIds((previous) => [...previous, openedId])
@@ -245,7 +266,7 @@ export function ConfigHistoryView({ file, currentContent, onClose, onRollback, o
 
   return (
     <motion.section
-      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-card text-foreground"
+      className="bg-card text-foreground flex h-full min-h-0 w-full flex-col overflow-hidden"
       initial={{ opacity: 0, y: 8, scale: 0.985 }}
       animate={isVisible ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0, y: 6, scale: 0.985 }}
       transition={{ duration: 0.18, ease: 'easeOut' }}
@@ -253,16 +274,16 @@ export function ConfigHistoryView({ file, currentContent, onClose, onRollback, o
         if (isClosing && !isVisible) onClose()
       }}
     >
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-3 py-3 sm:px-4">
+      <header className="border-border flex shrink-0 items-center justify-between gap-3 border-b px-3 py-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-3">
           <Button variant="outline" size="icon" aria-label="Выйти из истории изменений" onClick={closeHistory}>
             <IconArrowLeft />
           </Button>
           <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
             <h2 className="flex shrink-0 items-center gap-2.5 text-lg font-semibold">
-              <IconHistory className="size-6 shrink-0 text-chart-2" /> История изменений
+              <IconHistory className="text-chart-2 size-6 shrink-0" /> История изменений
             </h2>
-            <p className="truncate text-sm text-muted-foreground">{fileName}</p>
+            <p className="text-muted-foreground truncate text-sm">{fileName}</p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -276,7 +297,9 @@ export function ConfigHistoryView({ file, currentContent, onClose, onRollback, o
                 <PopoverDescription>История файла {fileName} будет удалена.</PopoverDescription>
               </PopoverHeader>
               <div className="flex justify-end gap-2">
-                <Button size="sm" variant="outline" disabled={!!deletingId} onClick={() => setConfirmClear(false)}>Отмена</Button>
+                <Button size="sm" variant="outline" disabled={!!deletingId} onClick={() => setConfirmClear(false)}>
+                  Отмена
+                </Button>
                 <Button size="sm" variant="destructive" disabled={!!deletingId} onClick={() => void removeHistory()}>
                   {deletingId === 'all' ? <IconLoader2 className="animate-spin" /> : <IconTrash />} Очистить
                 </Button>
@@ -293,42 +316,36 @@ export function ConfigHistoryView({ file, currentContent, onClose, onRollback, o
         </Alert>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+      <div className="min-h-0 flex-1 scrollbar-thin overflow-y-auto">
         <div className="flex min-h-full flex-col p-3 sm:p-4">
           {snapshots.length ? (
-            <Accordion
-              type="multiple"
-              value={expandedIds}
-              onValueChange={(value) => void changeExpanded(value)}
-              className="gap-3"
-            >
+            <Accordion type="multiple" value={expandedIds} onValueChange={(value) => void changeExpanded(value)} className="gap-3">
               {groups.map((group) => (
                 <Fragment key={group.day}>
-                  <h3 className="mt-2 text-xs font-medium tracking-wide text-muted-foreground uppercase first:mt-0">{group.day}</h3>
+                  <h3 className="text-muted-foreground mt-2 text-xs font-medium tracking-wide uppercase first:mt-0">{group.day}</h3>
                   {group.entries.map(({ snapshot, number }) => (
-                    <AccordionItem
-                      key={snapshot.id}
-                      value={snapshot.id}
-                      className="overflow-hidden rounded-xl border bg-background/40"
-                    >
+                    <AccordionItem key={snapshot.id} value={snapshot.id} className="bg-background/40 overflow-hidden rounded-xl border">
                       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center">
-                        <AccordionTrigger className="min-w-0 items-center gap-3 rounded-none border-0 px-3 py-3 hover:bg-input-background-hover hover:no-underline focus-visible:ring-0 sm:px-4">
+                        <AccordionTrigger className="hover:bg-input-background-hover min-w-0 items-center gap-3 rounded-none border-0 px-3 py-3 hover:no-underline focus-visible:ring-0 sm:px-4">
                           <span className="flex min-w-0 flex-1 items-center gap-3">
-                            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
+                            <span className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg">
                               <IconCamera className="size-5" />
                             </span>
                             <span className="min-w-0">
                               <span className="block text-sm font-semibold">Снапшот {number}</span>
-                              <time className="block text-xs text-muted-foreground">{formatTime(snapshot.date)}</time>
+                              <time className="text-muted-foreground block text-xs">{formatTime(snapshot.date)}</time>
                             </span>
                           </span>
-                          {loadingId === snapshot.id && <IconLoader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />}
+                          {loadingId === snapshot.id && <IconLoader2 className="text-muted-foreground size-4 shrink-0 animate-spin" />}
                         </AccordionTrigger>
-                        <Popover open={confirmDeleteId === snapshot.id} onOpenChange={(open) => setConfirmDeleteId(open ? snapshot.id : null)}>
+                        <Popover
+                          open={confirmDeleteId === snapshot.id}
+                          onOpenChange={(open) => setConfirmDeleteId(open ? snapshot.id : null)}
+                        >
                           <PopoverTrigger
                             disabled={isBusy}
                             aria-label={`Удалить снапшот ${number}`}
-                            render={<Button variant="ghost" size="icon-sm" className="mr-2 text-muted-foreground hover:text-destructive" />}
+                            render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-destructive mr-2" />}
                           >
                             <IconTrash />
                           </PopoverTrigger>
@@ -338,8 +355,15 @@ export function ConfigHistoryView({ file, currentContent, onClose, onRollback, o
                               <PopoverDescription>Запись будет удалена из истории {fileName}.</PopoverDescription>
                             </PopoverHeader>
                             <div className="flex justify-end gap-2">
-                              <Button size="sm" variant="outline" disabled={!!deletingId} onClick={() => setConfirmDeleteId(null)}>Отмена</Button>
-                              <Button size="sm" variant="destructive" disabled={!!deletingId} onClick={() => void removeHistory(snapshot.id)}>
+                              <Button size="sm" variant="outline" disabled={!!deletingId} onClick={() => setConfirmDeleteId(null)}>
+                                Отмена
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="destructive"
+                                disabled={!!deletingId}
+                                onClick={() => void removeHistory(snapshot.id)}
+                              >
                                 {deletingId === snapshot.id ? <IconLoader2 className="animate-spin" /> : <IconTrash />} Удалить
                               </Button>
                             </div>
@@ -347,7 +371,7 @@ export function ConfigHistoryView({ file, currentContent, onClose, onRollback, o
                         </Popover>
                       </div>
 
-                      <AccordionContent className="border-t border-border px-3 pt-3 sm:px-4">
+                      <AccordionContent className="border-border border-t px-3 pt-3 sm:px-4">
                         {previews[snapshot.id] && <SnapshotDiff preview={previews[snapshot.id]} onRestore={restore} />}
                       </AccordionContent>
                     </AccordionItem>
@@ -359,7 +383,7 @@ export function ConfigHistoryView({ file, currentContent, onClose, onRollback, o
             <Empty className="min-h-64 flex-1 rounded-xl border border-dashed">
               <EmptyHeader>
                 <EmptyMedia variant={isLoading ? 'default' : 'icon'}>
-                  {isLoading ? <IconLoader2 className="size-5 animate-spin text-muted-foreground" /> : <IconHistory />}
+                  {isLoading ? <IconLoader2 className="text-muted-foreground size-5 animate-spin" /> : <IconHistory />}
                 </EmptyMedia>
                 <EmptyTitle className="font-medium">{isLoading ? 'Загружаю историю…' : error || 'Снапшотов пока нет'}</EmptyTitle>
                 {!isLoading && !error && <EmptyDescription>Новые записи появятся после сохранения файла.</EmptyDescription>}

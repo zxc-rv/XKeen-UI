@@ -14,8 +14,7 @@ const buttonVariants = cva(
         secondary:
           'bg-secondary text-secondary-foreground hover:bg-secondary/80 aria-expanded:bg-secondary aria-expanded:text-secondary-foreground',
         ghost: 'hover:bg-muted hover:text-foreground dark:hover:bg-muted/50 aria-expanded:bg-muted aria-expanded:text-foreground',
-        amber:
-          'bg-amber-500/14 text-amber-700 hover:bg-amber-500/22 dark:bg-amber-500/18 dark:text-amber-300 dark:hover:bg-amber-500/26',
+        amber: 'bg-amber-500/14 text-amber-700 hover:bg-amber-500/22 dark:bg-amber-500/18 dark:text-amber-300 dark:hover:bg-amber-500/26',
         destructive:
           'bg-destructive/10 hover:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/20 text-destructive focus-visible:border-destructive/40 dark:hover:bg-destructive/30',
         link: 'text-primary underline-offset-4 hover:underline',

@@ -16,7 +16,16 @@ import {
   TraceLine,
   TraceTitle,
 } from '@/components/ui/trace'
-import { IconAlertCircle, IconCancel, IconCircleCheck, IconDownload, IconLogs, IconPlaylistX, IconRefresh, IconWorldShare } from '@tabler/icons-react'
+import {
+  IconAlertCircle,
+  IconCancel,
+  IconCircleCheck,
+  IconDownload,
+  IconLogs,
+  IconPlaylistX,
+  IconRefresh,
+  IconWorldShare,
+} from '@tabler/icons-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'

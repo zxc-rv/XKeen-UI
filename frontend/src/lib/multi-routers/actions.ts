@@ -34,9 +34,7 @@ export async function isRemoteAuthEnabled(baseUrl: string | null): Promise<boole
   }
 }
 
-export async function filterAuthBlockedTargets(
-  targetIds: string[]
-): Promise<{ allowed: string[]; blocked: string[] }> {
+export async function filterAuthBlockedTargets(targetIds: string[]): Promise<{ allowed: string[]; blocked: string[] }> {
   const allowed: string[] = []
   const blocked: string[] = []
   await Promise.all(
