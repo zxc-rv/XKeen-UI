@@ -69,6 +69,8 @@ struct Saved {
     retry_attempts: u32,
     last_error: Option<String>,
     usage: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    support_url: Option<String>,
 }
 
 fn files(id: &str) -> SubscriptionFiles {
@@ -404,6 +406,7 @@ async fn add(State(state): State<AppState>, Json(mut settings): Json<Settings>) 
         retry_attempts: 0,
         last_error: None,
         usage: None,
+        support_url: None,
     };
     reply(update(Some(&state), saved, &mut 300).await.map(|record| json!(record)))
 }
@@ -1358,6 +1361,7 @@ where
         saved.retry_attempts = 0;
         saved.last_error = None;
         saved.usage = response.get("usage").cloned();
+        saved.support_url = response.get("support_url").and_then(Value::as_str).map(str::to_owned);
         write_atomic(
             &paths.metadata,
             &serde_json::to_string(&saved).map_err(|_| "Ошибка сохранения")?,
@@ -1962,6 +1966,7 @@ mod tests {
             retry_attempts: 0,
             last_error: None,
             usage: None,
+            support_url: None,
         };
         let records = [saved];
 
@@ -2092,6 +2097,7 @@ mod tests {
             retry_attempts: 0,
             last_error: None,
             usage: None,
+            support_url: None,
         };
         let opened_revision = edit_revision(&saved);
         saved.success_ts = Some(now());
@@ -2184,6 +2190,7 @@ mod tests {
             retry_attempts: 0,
             last_error: None,
             usage: None,
+            support_url: None,
         };
         write_atomic(&paths.metadata, &serde_json::to_string(&saved).unwrap())
             .await
@@ -2247,6 +2254,7 @@ mod tests {
             retry_attempts: 0,
             last_error: None,
             usage: None,
+            support_url: None,
         };
         let attempted: Vec<_> = due_ids(
             vec![
@@ -2309,10 +2317,11 @@ mod tests {
             retry_attempts: 0,
             last_error: None,
             usage: None,
+            support_url: None,
         };
         let first = json!({"nodes":[{"tag":"node","protocol":"socks","settings":{
             "servers":[{"address":"127.0.0.1","port":1080}]
-        }}]});
+        }}],"support_url":"https://example.test/support"});
         let saved = apply_downloaded(
             None,
             saved,
@@ -2326,6 +2335,7 @@ mod tests {
         .unwrap();
         let before_config = fs::read_to_string(&paths.config).await.unwrap();
         assert_eq!(saved.settings.headers.get("x-hwid").map(String::as_str), Some("fixed"));
+        assert_eq!(saved.support_url.as_deref(), Some("https://example.test/support"));
         assert!(saved.settings.preview_revision.is_none());
         assert!(saved.next_update > now());
 

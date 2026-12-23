@@ -26,6 +26,7 @@ import {
   isSubscriptionProxy,
   MANAGED_XRAY_SUBSCRIPTIONS_CHANGED,
   type ManagedSubscription,
+  normalizeSupportUrl,
   parseSubscriptionFilter,
   readSubscriptions,
   readXrayOutbounds,
@@ -41,6 +42,7 @@ import {
   IconFilter,
   IconFilterOff,
   IconLetterCase,
+  IconHeadset,
   IconPlus,
   IconRefresh,
   IconSettings,
@@ -254,6 +256,7 @@ export function XraySubscriptions({
         nodes,
         json: managedConfig?.savedContent,
         usage: record.usage,
+        supportUrl: normalizeSupportUrl(record.support_url),
         updated: record.success_ts ? record.success_ts * 1000 : undefined,
         nextUpdate: record.settings.interval_seconds > 0 ? record.next_update * 1000 : undefined,
         lastError: record.last_error,
@@ -273,6 +276,7 @@ export function XraySubscriptions({
         nodes: outbounds.filter(isSubscriptionProxy).map(({ tag }) => String(tag)),
         json: JSON.stringify({ outbounds }, null, 2),
         usage: subscription.usage,
+        supportUrl: normalizeSupportUrl(subscription.supportUrl),
         updated: subscription.refreshedAt,
         nextUpdate:
           subscription.intervalSeconds && subscription.intervalSeconds > 0 && subscription.refreshedAt
@@ -450,6 +454,11 @@ export function XraySubscriptions({
                               {expired && <Badge variant="rose">Истекла</Badge>}
                             </CardTitle>
                             <CardAction className="flex items-center gap-0.5">
+                              {row.supportUrl && (
+                                <RowAction label="Поддержка" render={<a href={row.supportUrl} target="_blank" rel="noopener noreferrer" />}>
+                                  <IconHeadset />
+                                </RowAction>
+                              )}
                               <RowAction label="Показать JSON" aria-haspopup="dialog" onClick={() => setViewing(row.key)}>
                                 <IconEye />
                               </RowAction>

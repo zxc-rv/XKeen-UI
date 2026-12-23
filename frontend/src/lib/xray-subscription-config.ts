@@ -141,7 +141,20 @@ export type SubscriptionResponse = {
   usage?: SubscriptionUsage
   managed?: boolean
   profile_title?: string
+  support_url?: string
   preview_revision?: string
+}
+
+export function normalizeSupportUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const url = value.trim()
+  if (!url || url.length > 1024 || !URL.canParse(url)) return null
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'http:' || protocol === 'https:' ? url : null
+  } catch {
+    return null
+  }
 }
 
 export function applyXraySubscriptionFingerprint<T extends Record<string, any>>(node: T, fingerprint: string): T {
@@ -163,6 +176,7 @@ export type SavedSubscription = {
   intervalSeconds?: number
   refreshedAt?: number
   usage?: SubscriptionUsage
+  supportUrl?: string
   previewRevision?: string
   excludeRegex?: string
   excludeTags?: string[]
@@ -252,6 +266,7 @@ export type ManagedSubscription = {
   next_update: number
   last_error: string | null
   usage?: SubscriptionUsage
+  support_url?: string
   tags: Record<string, string>
 }
 

@@ -48,7 +48,13 @@ import {
   type ThemeMode,
 } from './lib/types'
 import { cn, parseClashApiCredentials } from './lib/utils'
-import { parseXraySubscriptionResponse, planXraySubscription, readSubscriptions, updateXrayOutbounds } from './lib/xray-subscription-config'
+import {
+  normalizeSupportUrl,
+  parseXraySubscriptionResponse,
+  planXraySubscription,
+  readSubscriptions,
+  updateXrayOutbounds,
+} from './lib/xray-subscription-config'
 import { parse as parseJsonc } from 'jsonc-parser'
 
 function useThemeMode(theme: ThemeMode) {
@@ -625,7 +631,13 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
                 JSON.stringify(
                   saved.map((entry) =>
                     entry.url === subscription.url
-                      ? { ...entry, nodes, usage: result.usage ?? entry.usage, refreshedAt: Date.now() }
+                      ? {
+                          ...entry,
+                          nodes,
+                          usage: result.usage ?? entry.usage,
+                          supportUrl: normalizeSupportUrl(result.support_url) ?? entry.supportUrl,
+                          refreshedAt: Date.now(),
+                        }
                       : entry
                   )
                 )

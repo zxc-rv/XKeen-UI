@@ -22,6 +22,7 @@ import {
   selectSubscriptionOutbounds,
   MANAGED_XRAY_SUBSCRIPTIONS_CHANGED,
   type ManagedSubscription,
+  normalizeSupportUrl,
   planXraySubscription,
   readSubscriptions,
   type SavedSubscription,
@@ -248,6 +249,7 @@ export function XraySubscriptionDialog({
         ...source,
         previewRevision: result.preview_revision,
         usage: result.usage ?? source.usage,
+        supportUrl: normalizeSupportUrl(result.support_url) ?? source.supportUrl,
       })
     } catch {
       setSubscriptionError('Не удалось загрузить подписку')
@@ -713,7 +715,7 @@ export function XraySubscriptionDialog({
                             items={[
                               { value: 'inherit', label: 'Наследовать от провайдера' },
                               ...CLIENT_FINGERPRINTS.map((value) => ({ value, label: value })),
-                              ]}
+                            ]}
                             value={fingerprint}
                             onValueChange={setFingerprint}
                           >
