@@ -130,6 +130,21 @@ function delayColor(delay: number | null): string {
   return 'text-red-400'
 }
 
+function isPingDisabled(outbound: Outbound): boolean {
+  const protocol = outbound?.protocol
+  if (protocol === 'blackhole' || protocol === 'dns' || protocol === 'loopback') return true
+  if (protocol !== 'freedom') return false
+  const firewall = outbound?.settings?.firewall
+  return (
+    Array.isArray(firewall) &&
+    firewall.length === 1 &&
+    firewall[0]?.action === 'block' &&
+    !firewall[0].network &&
+    !firewall[0].port &&
+    !firewall[0].ip
+  )
+}
+
 function formatEntryTime(time: string): string {
   const date = new Date(time)
   if (isNaN(date.getTime())) return time
@@ -270,14 +285,7 @@ export function GuiOutbounds({ editorRef, configs, activeConfigIndex }: Props) {
   )
 
   const handlePingAll = useCallback(async () => {
-    const targets = outboundsRef.current.filter(
-      (outbound) =>
-        outbound.protocol !== 'blackhole' &&
-        outbound.protocol !== 'dns' &&
-        outbound.protocol !== 'loopback' &&
-        typeof outbound.tag === 'string' &&
-        outbound.tag
-    )
+    const targets = outboundsRef.current.filter((outbound) => !isPingDisabled(outbound) && typeof outbound.tag === 'string' && outbound.tag)
     if (targets.length === 0) return
     setIsPingingAll(true)
     setTesting((prev) => {
@@ -693,7 +701,7 @@ const OutboundCard = memo(function OutboundCard({
               </div>
             </PopoverContent>
           </Popover>
-          {meta.protocol !== 'blackhole' && meta.protocol !== 'dns' && meta.protocol !== 'loopback' && (
+          {!isPingDisabled(outbound) && (
             <Tooltip>
               <TooltipTrigger
                 render={
