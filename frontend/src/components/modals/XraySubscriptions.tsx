@@ -43,7 +43,7 @@ import {
   IconFilterOff,
   IconLetterCase,
   IconHeadset,
-  IconInfinity,
+  IconInfinity2,
   IconPlus,
   IconRefresh,
   IconSettings,
@@ -439,7 +439,7 @@ export function XraySubscriptions({
                         : progress >= 70
                           ? '[&_[data-slot=progress-indicator]]:bg-amber-500'
                           : undefined
-                    const infinity = <IconInfinity className="inline-block size-4.5 align-middle" aria-label="Бесконечно" />
+                    const infinity = <IconInfinity2 className="inline-block size-4.5 align-middle" aria-label="Бесконечно" />
                     const totalLabel = usage.Total > 0 ? formatBytes(usage.Total) : infinity
                     const expireSeconds = row.usage?.expire
                     const expiresAt = expireSeconds ? expireSeconds * 1000 : undefined
