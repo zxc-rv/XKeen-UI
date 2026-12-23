@@ -91,8 +91,9 @@ function extractMeta(ob: Outbound): OutboundMeta {
   const fpDefault = security === 'tls' || security === 'reality' ? 'chrome' : undefined
   const fingerprint = tls.fingerprint ?? reality.fingerprint ?? fpDefault
 
-  // mux: поле аутбаунда
-  const muxObj = ob.mux ?? (s.muxEnabled != null ? { enabled: s.muxEnabled } : undefined)
+  // mux: для VLESS/VMess в актуальном Xray включается через settings.multiplex.maxInnerConns > 0;
+  // legacy-поле mux (enabled/concurrency) оставляем для совместимости
+  const supportsMultiplex = ob.protocol === 'vless' || ob.protocol === 'vmess'
 
   // freedom: доменная стратегия может задаваться и в settings, и в streamSettings.sockopt
   const isFreedom = ob.protocol === 'freedom'
@@ -118,7 +119,7 @@ function extractMeta(ob: Outbound): OutboundMeta {
     domainStrategy,
     sockoptDomainStrategy,
     alpn: alpn as string[] | undefined,
-    muxEnabled: muxObj?.enabled === true,
+    muxEnabled: ob.mux?.enabled === true || (supportsMultiplex && Number(s.multiplex?.maxInnerConns) > 0),
     congestion,
   }
 }
