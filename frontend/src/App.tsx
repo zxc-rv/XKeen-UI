@@ -327,7 +327,6 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
             hideUnavailableProxiesCounter: data.clash_api?.hide_unavailable_proxies_counter ?? 3,
             proxySortOrder: data.clash_api?.proxy_sort_order ?? 'default',
             autoDns: data.clash_api?.auto_dns ?? 'disabled',
-            timezone: data.log.timezone,
             authEnabled: !!data.auth?.enabled,
             multiRouter: data.plugins?.multi_router ?? false,
             hiddenConfigFiles: data.ui?.hidden_files ?? [],
@@ -339,9 +338,21 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
       }
     }
 
+    const loadTimezone = async () => {
+      try {
+        const data = await apiCall<any>('GET', 'timezone')
+        if (data.success && typeof data.timezone === 'number') {
+          dispatch({ type: 'SET_SETTINGS', settings: { timezone: data.timezone } })
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
     const init = async () => {
       try {
         await loadSettings()
+        await loadTimezone()
         const currentCore = await checkStatus()
         if (currentCore) loadConfigs(currentCore)
         checkVersion(true)

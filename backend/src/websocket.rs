@@ -174,7 +174,7 @@ async fn run_log_socket(socket: WebSocket, state: AppState, file: Option<String>
     let mut log_rx = state.log_tx.subscribe();
     let mut path = log_path(file.as_deref());
     let mut query = String::new();
-    let tz = state.settings.read().unwrap().log.timezone;
+    let tz = *state.timezone.read().unwrap();
 
     let p_clone = path.clone();
     let q_clone = query.clone();
@@ -197,7 +197,7 @@ async fn run_log_socket(socket: WebSocket, state: AppState, file: Option<String>
                 match msg {
                     Some(Ok(Message::Text(txt))) => {
                         let v: serde_json::Value = serde_json::from_str(&txt).unwrap_or_default();
-                        let tz = state.settings.read().unwrap().log.timezone;
+                        let tz = *state.timezone.read().unwrap();
                         match v["type"].as_str() {
                             Some("switchFile") => {
                                 path = log_path(v["file"].as_str());
@@ -240,7 +240,7 @@ async fn run_log_socket(socket: WebSocket, state: AppState, file: Option<String>
                     Err(_) => break,
                 };
                 if changed_path == path {
-                    let tz = state.settings.read().unwrap().log.timezone;
+                    let tz = *state.timezone.read().unwrap();
                     let p = path.clone();
                     let q = query.clone();
                     let off_curr = offset;

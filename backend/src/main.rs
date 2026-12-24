@@ -465,7 +465,12 @@ async fn main() {
         app_config_lock: Arc::new(tokio::sync::Mutex::new(())),
         debug: cli.debug,
         rci_token,
+        timezone: Arc::new(RwLock::new(0)),
     };
+
+    if let Ok(timezone) = system::fetch_rci_timezone(&state).await {
+        *state.timezone.write().unwrap() = timezone;
+    }
 
     if let Some(ref _token) = state.rci_token {
         log("INFO", "RCI токен успешно загружен".into());
@@ -531,6 +536,7 @@ async fn main() {
         .route("/api/version", get(version::version_handler))
         .route("/api/version/check", get(version::check_updates_handler))
         .route("/api/system", get(system::get_system_stats))
+        .route("/api/timezone", get(system::get_timezone))
         .route(
             "/api/rule-providers",
             get(provider_inspector::get_rule_providers_content).put(provider_inspector::put_rule_providers_content),

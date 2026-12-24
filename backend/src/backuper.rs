@@ -107,7 +107,7 @@ async fn run_blocking<T: Serialize>(
 }
 
 pub async fn get_backups(State(state): State<AppState>) -> impl IntoResponse {
-    let tz = state.settings.read().unwrap().log.timezone;
+    let tz = *state.timezone.read().unwrap();
     run_blocking(
         tokio::task::spawn_blocking(move || list_backups_sync(tz).map(|backups| Some(BackupListData { backups }))),
         "Не удалось получить список бэкапов",
@@ -116,7 +116,7 @@ pub async fn get_backups(State(state): State<AppState>) -> impl IntoResponse {
 }
 
 pub async fn put_backup(State(state): State<AppState>) -> impl IntoResponse {
-    let tz = state.settings.read().unwrap().log.timezone;
+    let tz = *state.timezone.read().unwrap();
     run_blocking(
         tokio::task::spawn_blocking(move || create_backup_sync(tz).map(|backup| Some(BackupData { backup }))),
         "Не удалось создать бэкап",

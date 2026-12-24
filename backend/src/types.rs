@@ -114,6 +114,8 @@ pub struct AppState {
     pub app_config_lock: Arc<Mutex<()>>,
     pub debug: bool,
     pub rci_token: Option<String>,
+    /// Текущий сдвиг часового пояса в часах, полученный из RCI.
+    pub timezone: Arc<RwLock<i32>>,
 }
 
 #[derive(Clone, Default)]
@@ -364,18 +366,6 @@ impl Default for UpdaterSettings {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct LogSettings {
-    pub timezone: i32,
-}
-
-impl Default for LogSettings {
-    fn default() -> Self {
-        Self { timezone: 3 }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PingMode {
@@ -473,7 +463,6 @@ pub struct PluginsSettings {
 pub struct AppSettings {
     pub gui: GuiSettings,
     pub updater: UpdaterSettings,
-    pub log: LogSettings,
     pub clash_api: ClashApiSettings,
     pub append_config_paths: AppendConfigPaths,
     pub auth: AuthSettings,
@@ -494,8 +483,6 @@ impl<'de> Deserialize<'de> for AppSettings {
             #[serde(default)]
             updater: UpdaterSettings,
             #[serde(default)]
-            log: LogSettings,
-            #[serde(default)]
             clash_api: ClashApiSettings,
             #[serde(default)]
             append_config_paths: AppendConfigPaths,
@@ -507,17 +494,11 @@ impl<'de> Deserialize<'de> for AppSettings {
             ui: UiSettings,
             #[serde(default)]
             config_history: ConfigHistorySettings,
-            #[serde(rename = "timezoneOffset")]
-            legacy_tz: Option<i32>,
         }
-        let mut raw = RawConfig::deserialize(deserializer)?;
-        if let Some(tz) = raw.legacy_tz {
-            raw.log.timezone = tz;
-        }
+        let raw = RawConfig::deserialize(deserializer)?;
         Ok(Self {
             gui: raw.gui,
             updater: raw.updater,
-            log: raw.log,
             clash_api: raw.clash_api,
             append_config_paths: raw.append_config_paths,
             auth: raw.auth,
