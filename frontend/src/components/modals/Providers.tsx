@@ -21,6 +21,7 @@ import {
   IconEye,
   IconFilter,
   IconFilterOff,
+  IconInfinity2,
   IconLetterCase,
   IconPencil,
   IconPlus,
@@ -289,7 +290,7 @@ function CardRowAction({
   )
 }
 
-function CardStat({ label, value, title, className }: { label: string; value: string; title?: string; className?: string }) {
+function CardStat({ label, value, title, className }: { label: string; value: ReactNode; title?: string; className?: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <dt className="text-muted-foreground text-xs">{label}</dt>
@@ -564,7 +565,8 @@ export function ProvidersModal({ open, kind, clashApiPort, clashApiSecret, clash
                             : progress >= 70
                               ? '[&_[data-slot=progress-indicator]]:bg-amber-500'
                               : undefined
-                        const totalLabel = total > 0 ? formatBytes(total) : '∞'
+                        const infinity = <IconInfinity2 className="inline-block size-4.5 align-middle" aria-label="Бесконечно" />
+                        const totalLabel = total > 0 ? formatBytes(total) : infinity
                         const expiresDate = parseDate(info?.Expire)
                         const expired = expiresDate !== null && expiresDate.getTime() < Date.now()
                         const count = provider.proxies?.length ?? 0
@@ -623,7 +625,7 @@ export function ProvidersModal({ open, kind, clashApiPort, clashApiSecret, clash
                                 <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                                   <CardStat
                                     label="Истекает"
-                                    value={expiresDate ? formatDateTime(info?.Expire) : 'Нет данных'}
+                                    value={info?.Expire === 0 ? infinity : expiresDate ? formatDateTime(info?.Expire) : 'Нет данных'}
                                     className={cn(expired && 'text-destructive')}
                                   />
                                   <CardStat
@@ -635,7 +637,11 @@ export function ProvidersModal({ open, kind, clashApiPort, clashApiSecret, clash
                                           ? 'Не обновлялось'
                                           : formatRelativeTime(provider.updatedAt)
                                     }
-                                    title={isUpdatable(provider) && parseDate(provider.updatedAt) ? formatDateTime(provider.updatedAt) : undefined}
+                                    title={
+                                      isUpdatable(provider) && parseDate(provider.updatedAt)
+                                        ? formatDateTime(provider.updatedAt)
+                                        : undefined
+                                    }
                                     className={cn(neverUpdated && 'text-destructive')}
                                   />
                                 </dl>
