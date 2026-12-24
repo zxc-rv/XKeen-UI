@@ -109,8 +109,7 @@ const describeError = (error: unknown) => (error instanceof Error ? error.messag
 const countLines = (text: string) => text.split('\n').filter(Boolean).length
 
 function formatVehicleType(value?: string) {
-  const normalized = normalizeVehicleType(value)
-  return normalized ? normalized[0] + normalized.slice(1).toLowerCase() : '—'
+  return value || '—'
 }
 
 function parseDate(value?: string | number) {
@@ -579,20 +578,22 @@ export function ProvidersModal({ open, kind, clashApiPort, clashApiSecret, clash
                                   <span className="truncate" title={provider.name}>
                                     {provider.name}
                                   </span>
-                                  <Tooltip>
-                                    <TooltipTrigger
-                                      render={
-                                        <Badge variant="sky" className="shrink-0 cursor-default tabular-nums">
-                                          {count}
-                                        </Badge>
-                                      }
-                                    />
-                                    <TooltipContent>Подключений: {count}</TooltipContent>
-                                  </Tooltip>
-                                  <ProviderBadge tone={VEHICLE_TONES[normalizeVehicleType(provider.vehicleType)]}>
-                                    {formatVehicleType(provider.vehicleType)}
-                                  </ProviderBadge>
-                                  {expired && <Badge variant="rose">Истекла</Badge>}
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    <ProviderBadge tone={VEHICLE_TONES[normalizeVehicleType(provider.vehicleType)]}>
+                                      {formatVehicleType(provider.vehicleType)}
+                                    </ProviderBadge>
+                                    <Tooltip>
+                                      <TooltipTrigger
+                                        render={
+                                          <Badge variant="sky" className="shrink-0 cursor-default tabular-nums">
+                                            {count}
+                                          </Badge>
+                                        }
+                                      />
+                                      <TooltipContent>Подключений: {count}</TooltipContent>
+                                    </Tooltip>
+                                    {expired && <Badge variant="rose">Истекла</Badge>}
+                                  </div>
                                 </CardTitle>
                                 <CardAction className="flex items-center gap-0.5">
                                   <CardRowAction
