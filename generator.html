@@ -663,7 +663,7 @@
               const config = {
                 outbounds: [
                   ...results,
-                  { tag: "direct", protocol: "freedom" },
+                  { tag: "direct", protocol: "freedom", streamSettings: { sockopt: { mark: 255 } } },
                   { tag: "block", protocol: "blackhole" },
                 ],
               };
@@ -732,7 +732,7 @@
             const config = {
               outbounds: [
                 ...outbounds,
-                { tag: "direct", protocol: "freedom" },
+                { tag: "direct", protocol: "freedom", streamSettings: { sockopt: { mark: 255 } } },
                 { tag: "block", protocol: "blackhole" },
               ],
             };
