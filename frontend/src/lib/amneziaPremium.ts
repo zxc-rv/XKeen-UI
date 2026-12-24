@@ -275,7 +275,11 @@ export async function fetchPremiumList(key: string, captcha?: CaptchaSolution): 
     }
   }
 
-  return postJson<PremiumListResult>('/api/amnezia-premium/list', withCaptcha({ vpn_key: key }, captcha))
+  const list = await postJson<PremiumListResult>('/api/amnezia-premium/list', withCaptcha({ vpn_key: key }, captcha))
+  // Защита от кривого 200 (неожиданная схема): лучше понятная ошибка, чем падение панели на countries.
+  if (!Array.isArray(list?.countries)) throw new Error('Неожиданный формат ответа списка стран.')
+
+  return list
 }
 
 /** Конфиг (INI wireguard) одной страны со свежей WG-парой. Ровно 1 POST gateway. */
@@ -297,7 +301,13 @@ export async function fetchPremiumConfig(key: string, countryCode: string, captc
     }
   }
 
-  return postJson<PremiumConfigResult>('/api/amnezia-premium/config', withCaptcha({ vpn_key: key, country_code: countryCode }, captcha))
+  const conf = await postJson<PremiumConfigResult>(
+    '/api/amnezia-premium/config',
+    withCaptcha({ vpn_key: key, country_code: countryCode }, captcha)
+  )
+  if (!conf?.country || typeof conf.country.ini !== 'string') throw new Error('Неожиданный формат ответа конфига ноды.')
+
+  return conf
 }
 
 export function findConfigText(): string {
