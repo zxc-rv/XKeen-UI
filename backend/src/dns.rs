@@ -24,7 +24,7 @@ fn default_true() -> bool {
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DnsStatusFields {
-    pub dns_override: bool,
+    pub dns_override: Option<bool>,
     pub dns_mihomo: bool,
     pub has_provider_nameservers: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -43,9 +43,11 @@ fn check_dns_mihomo() -> bool {
     })
 }
 
-fn parse_dns_status(output: &str, has_provider_nameservers: bool, port_listener: Option<String>) -> DnsStatusFields {
+fn parse_dns_status(
+    dns_override: Option<bool>, has_provider_nameservers: bool, port_listener: Option<String>,
+) -> DnsStatusFields {
     DnsStatusFields {
-        dns_override: output.contains("opkg dns-override"),
+        dns_override,
         dns_mihomo: check_dns_mihomo(),
         has_provider_nameservers,
         port_listener,
@@ -277,35 +279,40 @@ fn port_53_listener() -> Option<String> {
 
 pub async fn get_dns(State(state): State<AppState>) -> impl IntoResponse {
     let (running, name_servers) = tokio::join!(fetch_running_config(&state), fetch_rci(&state, "ip/name-server"));
-    match running {
-        Ok(output) => {
-            let has_provider_nameservers = match &name_servers {
-                Ok(data) => has_dhcp_nameserver(data),
-                Err(e) => {
-                    log("WARN", format!("Не удалось получить ip name-server: {e}"));
-                    true
-                }
-            };
-            let mut port_listener = tokio::task::spawn_blocking(port_53_listener).await.ok().flatten();
-            for delay_ms in [1000, 2000] {
-                if port_listener.is_some() {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(delay_ms)).await;
-                port_listener = tokio::task::spawn_blocking(port_53_listener).await.ok().flatten();
-            }
-            Json(DnsResponse {
-                success: true,
-                error: None,
-                status: Some(parse_dns_status(&output, has_provider_nameservers, port_listener)),
-            })
+    let dns_override = match &running {
+        Ok(output) => Some(output.contains("opkg dns-override")),
+        Err(e) => {
+            log(
+                "WARN",
+                format!("Не удалось получить running-config RCI для статуса DNS: {e}"),
+            );
+            None
         }
-        Err(e) => Json(DnsResponse {
-            success: false,
-            error: Some(e),
-            status: None,
-        }),
+    };
+    let has_provider_nameservers = match &name_servers {
+        Ok(data) => has_dhcp_nameserver(data),
+        Err(e) => {
+            if dns_override.is_some() {
+                log("WARN", format!("Не удалось получить ip name-server: {e}"));
+                true
+            } else {
+                false
+            }
+        }
+    };
+    let mut port_listener = tokio::task::spawn_blocking(port_53_listener).await.ok().flatten();
+    for delay_ms in [1000, 2000] {
+        if port_listener.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        port_listener = tokio::task::spawn_blocking(port_53_listener).await.ok().flatten();
     }
+    Json(DnsResponse {
+        success: true,
+        error: None,
+        status: Some(parse_dns_status(dns_override, has_provider_nameservers, port_listener)),
+    })
 }
 
 pub async fn post_dns(State(state): State<AppState>, Json(req): Json<DnsEnableReq>) -> impl IntoResponse {

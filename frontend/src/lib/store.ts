@@ -578,7 +578,7 @@ export function syncClashApiPort(delayMs = 0): void {
 // ─── Глобальный кеш DNS-статуса ──────────────────────────────────────────────
 
 export interface DnsStatus {
-  dnsOverride: boolean
+  dnsOverride: boolean | null
   dnsMihomo: boolean
   hasProviderNameservers: boolean
   portListener?: string

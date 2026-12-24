@@ -339,7 +339,7 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
     }
   }, [dispatch])
 
-  const isAllActive = useMemo(() => !!dnsStatus && dnsStatus.dnsOverride && dnsStatus.dnsMihomo, [dnsStatus])
+  const isAllActive = useMemo(() => dnsStatus?.dnsOverride === true && dnsStatus.dnsMihomo, [dnsStatus])
 
   const showMihomoSettings = useMemo(() => !!dnsStatus && dnsStatus.dnsMihomo, [dnsStatus])
 
@@ -352,6 +352,9 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
   const portListener = dnsStatus?.portListener
   const isMihomoListeningPort = !!portListener?.toLowerCase().includes('mihomo')
   const portListenerLabel = dnsStatus ? formatPortListener(portListener ?? 'Нет слушателя') : 'Неизвестно'
+  const dnsOverrideLabel = dnsStatus?.dnsOverride == null ? 'Неизвестно' : dnsStatus.dnsOverride ? 'Активно' : 'Неактивно'
+  const dnsOverrideVariant = dnsStatus?.dnsOverride == null ? 'secondary' : dnsStatus.dnsOverride ? 'emerald' : 'rose'
+  const isDnsOverrideKnown = dnsStatus?.dnsOverride != null
 
   const fetchStatus = useCallback(async () => {
     try {
@@ -633,7 +636,7 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
             <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <Label className="text-sm">DNS Override</Label>
-                <Badge variant={dnsStatus?.dnsOverride ? 'emerald' : 'rose'}>{dnsStatus?.dnsOverride ? 'Активно' : 'Неактивно'}</Badge>
+                <Badge variant={dnsOverrideVariant}>{dnsOverrideLabel}</Badge>
               </div>
               <div className="flex items-center justify-between">
                 <Label className="text-sm">DNS Mihomo</Label>
@@ -653,7 +656,12 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
                   </Label>
                   <p className="text-muted-foreground text-xs">Передача управления DNS от KeeneticOS к Mihomo</p>
                 </div>
-                <Switch id="dns-toggle" checked={isAllActive} onCheckedChange={handleToggleEnable} disabled={isToggling || isLoading} />
+                <Switch
+                  id="dns-toggle"
+                  checked={isAllActive}
+                  onCheckedChange={handleToggleEnable}
+                  disabled={isToggling || isLoading || !isDnsOverrideKnown}
+                />
               </div>
             </div>
           </div>
