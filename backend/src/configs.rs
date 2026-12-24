@@ -34,11 +34,57 @@ pub struct RenameReq {
     new_file: String,
 }
 
+/// Обходит директорию mihomo со спуском в подкаталоги (итеративно: рекурсия в
+/// `async fn` потребовала бы boxing). Файлы нод могут лежать в подкаталогах
+/// (например, `profiles/` — файлы провайдеров Amnezia Premium), и они должны
+/// оставаться доступны в редакторе после перезагрузки страницы.
+async fn collect_mihomo_dir(path: &Path, results: &mut Vec<ConfigItem>) {
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let mut entries = match tokio::fs::read_dir(&current).await {
+            Ok(entries) => entries,
+            Err(e) => {
+                log(
+                    "ERROR",
+                    format!("Не удалось открыть директорию {}: {}", current.display(), e),
+                );
+                continue;
+            }
+        };
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let entry_path = entry.path();
+            if entry_path.is_dir() {
+                stack.push(entry_path);
+                continue;
+            }
+            if !entry_path.extension().is_some_and(|e| e == "yaml" || e == "yml") {
+                continue;
+            }
+            match tokio::fs::read_to_string(&entry_path).await {
+                Ok(content) => results.push(ConfigItem {
+                    file: entry_path.to_string_lossy().into(),
+                    content,
+                }),
+                Err(e) => {
+                    log(
+                        "ERROR",
+                        format!("Не удалось прочитать файл {}: {}", entry_path.display(), e),
+                    );
+                }
+            }
+        }
+    }
+}
+
 async fn collect_configs(paths: &[String], is_mihomo: bool) -> Vec<ConfigItem> {
     let mut results = Vec::new();
     for path_str in paths {
         let path = Path::new(path_str);
         if path.is_dir() {
+            if is_mihomo {
+                collect_mihomo_dir(path, &mut results).await;
+                continue;
+            }
             match tokio::fs::read_dir(path).await {
                 Err(e) => {
                     log("ERROR", format!("Не удалось открыть директорию {}: {}", path_str, e));
@@ -46,11 +92,7 @@ async fn collect_configs(paths: &[String], is_mihomo: bool) -> Vec<ConfigItem> {
                 Ok(mut entries) => {
                     while let Ok(Some(entry)) = entries.next_entry().await {
                         let entry_path = entry.path();
-                        let matches = if is_mihomo {
-                            entry_path.extension().is_some_and(|e| e == "yaml" || e == "yml")
-                        } else {
-                            entry_path.extension().is_some_and(|e| e == "json")
-                        };
+                        let matches = entry_path.extension().is_some_and(|e| e == "json");
                         if matches {
                             match tokio::fs::read_to_string(&entry_path).await {
                                 Ok(content) => results.push(ConfigItem {
@@ -178,7 +220,7 @@ pub(crate) fn check_access(file: &str, state: &AppState) -> Result<bool, &'stati
     let is_xkeen = file.ends_with(".lst") || (file.ends_with(".json") && file.starts_with(XKEEN_CONF_DIR));
     let prefixes = get_allowed_prefixes(state, is_xkeen);
     if !is_path_allowed(file, &prefixes) {
-        return Err("Path not allowed");
+        return Err("Path not allowed: путь должен находиться в каталоге mihomo (или в доп. каталоге из настроек)");
     }
     Ok(file.ends_with(".lst"))
 }
@@ -278,6 +320,12 @@ pub async fn post_config(State(state): State<AppState>, Json(req): Json<ConfigRe
     } else {
         req.content
     };
+    if let Some(parent) = Path::new(&req.file).parent()
+        && !parent.as_os_str().is_empty()
+        && fs::create_dir_all(parent).is_err()
+    {
+        return api_error("Write error");
+    }
     if fs::write(&req.file, content).is_err() {
         return api_error("Write error");
     }
