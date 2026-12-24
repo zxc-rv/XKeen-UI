@@ -26,6 +26,8 @@ import {
   IconRestore,
   IconSearch,
   IconShieldQuestion,
+  IconStar,
+  IconStarFilled,
   IconX,
 } from '@tabler/icons-react'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -91,6 +93,27 @@ const DEFAULT_FILE_PATH = '/opt/etc/mihomo/profiles/amnezia-premium.yaml'
 
 const EGRESS_NOTE = 'Адрес сервера в конфиге может меняться без уведомления — если нода перестала работать, нажми «Обновить».'
 
+/** Избранные страны — только localStorage браузера (коды стран, порядок не важен: сортировка — по порядку API). */
+const LS_FAVORITES = 'amnezia-premium-favorites'
+
+function readFavorites(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(LS_FAVORITES) ?? '[]')
+
+    return Array.isArray(parsed) ? parsed.filter((c): c is string => typeof c === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function writeFavorites(favorites: string[]) {
+  try {
+    localStorage.setItem(LS_FAVORITES, JSON.stringify(favorites))
+  } catch {
+    // приватный режим — избранное живёт до перезагрузки вкладки
+  }
+}
+
 /** Список стран: поиск + собственный скролл. Строка действий (topAction) закреплена вверху секции над списком. */
 function CountryPicker({
   countries,
@@ -107,7 +130,16 @@ function CountryPicker({
   topAction?: ReactNode
 }) {
   const [query, setQuery] = useState('')
+  const [favorites, setFavorites] = useState<string[]>(() => readFavorites())
   const searchRef = useRef<HTMLInputElement>(null)
+
+  const toggleFavorite = (code: string) => {
+    setFavorites((prev) => (prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]))
+  }
+
+  useEffect(() => {
+    writeFavorites(favorites)
+  }, [favorites])
 
   // После успешного переключения сменилась текущая страна (обновился маркер) —
   // сбрасываем фильтр: список снова полный, бейдж «текущая» виден на новом месте.
@@ -117,9 +149,12 @@ function CountryPicker({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (!q) return countries
-    return countries.filter((c) => c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q))
-  }, [countries, query])
+    const base = !q ? countries : countries.filter((c) => c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q))
+    // Избранные — первыми, стабильно: порядок API внутри каждой группы.
+    const favSet = new Set(favorites)
+
+    return [...base.filter((c) => favSet.has(c.code)), ...base.filter((c) => !favSet.has(c.code))]
+  }, [countries, query, favorites])
 
   return (
     <>
@@ -205,6 +240,24 @@ function CountryPicker({
                 <span className="text-lg leading-none">{flag || '🌐'}</span>
 
                 <span className={cn('flex-1 truncate text-sm', isCurrent && 'font-semibold')}>{c.name}</span>
+
+                {/* Звезда — всегда справа после имени, до бейджей. Клик не выбирает/не отменяет страну. */}
+                <button
+                  type="button"
+                  className={cn(
+                    'shrink-0 cursor-pointer',
+                    favorites.includes(c.code) ? 'text-amber-400 hover:text-amber-300' : 'text-muted-foreground hover:text-amber-300'
+                  )}
+                  aria-label={favorites.includes(c.code) ? `Убрать из избранного: ${c.name}` : `В избранное: ${c.name}`}
+                  aria-pressed={favorites.includes(c.code)}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    toggleFavorite(c.code)
+                  }}
+                >
+                  {favorites.includes(c.code) ? <IconStarFilled className="size-4" /> : <IconStar className="size-4" />}
+                </button>
 
                 {c.is_default && !isCurrent && (
                   <Badge variant="secondary" className="px-2 text-[10px]">
