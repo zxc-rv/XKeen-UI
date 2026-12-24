@@ -207,7 +207,7 @@ export function StatusBar({
         bumpDnsRefresh()
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)
-        showToast(`XKeen запущен, но авто-включение DNS не удалось: ${msg}`, 'error')
+        showToast(`Не удалось включить управление DNS: ${msg}`, 'error')
       }
     }
     dispatch({ type: 'SET_SERVICE_STATUS', status: 'running' })

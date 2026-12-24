@@ -149,9 +149,7 @@ async fn post_rci_batch(state: &AppState, commands: &[serde_json::Value]) -> Res
     let response = req.send().await.map_err(|e| format!("Ошибка POST RCI batch: {e}"))?;
 
     if !response.status().is_success() {
-        let status = response.status();
-        let err = response.text().await.unwrap_or_default();
-        return Err(format!("RCI batch вернул {status}, ответ: {err}"));
+        return Err(format!("Ошибка RCI: {}", response.status()));
     }
 
     response

@@ -472,8 +472,28 @@ async fn main() {
         *state.timezone.write().unwrap() = timezone;
     }
 
-    if let Some(ref _token) = state.rci_token {
-        log("INFO", "RCI токен успешно загружен".into());
+    if let Some(ref token) = state.rci_token {
+        match state
+            .http_client
+            .get("http://127.0.0.1:79/rci/show/version")
+            .header("X-Ndma-Tkn", token)
+            .timeout(std::time::Duration::from_secs(5))
+            .send()
+            .await
+        {
+            Ok(resp) if resp.status() == StatusCode::FORBIDDEN => {
+                log(
+                    "ERROR",
+                    "RCI недоступен. Проверьте валидность токена в xkeen.json и перезапустите панель.".into(),
+                );
+            }
+            Ok(resp) if resp.status().is_success() => {
+                log("INFO", "RCI токен успешно загружен".into());
+            }
+            _ => {
+                log("WARN", "Не удалось проверить доступность RCI".into());
+            }
+        }
     } else {
         match state
             .http_client
