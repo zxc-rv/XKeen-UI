@@ -1,4 +1,5 @@
 import { useMobileNavStyle } from '@/lib/mobile-nav-style'
+import { useHolidayDecorations } from '@/lib/holiday-decorations'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ClearIcon } from '@/components/ui/clear-icon'
@@ -855,6 +856,7 @@ export function SettingsModal() {
   const setCollapseMobileNav = useMobileNavStyle((s) => s.setCollapseMobileNav)
   const selectorsStatusBar = useMobileNavStyle((s) => s.selectorsStatusBar)
   const setSelectorsStatusBar = useMobileNavStyle((s) => s.setSelectorsStatusBar)
+  const { enabled: holidayDecorations, setEnabled: setHolidayDecorations } = useHolidayDecorations()
   const { state, dispatch, showToast } = useAppContext({ includeSettings: true })
   const { modals } = useModalContext()
   const { settings } = state
@@ -1168,6 +1170,14 @@ export function SettingsModal() {
                       <FieldDescription className="text-[13px]">Сворачивать мобильную панель вкладок при прокрутке вниз</FieldDescription>
                     </FieldContent>
                     <Switch id="mobile-collapse-nav" checked={collapseMobileNav} onCheckedChange={setCollapseMobileNav} />
+                  </Field>
+                  <Separator className="my-0" />
+                  <Field orientation="horizontal" className="px-0 py-3">
+                    <FieldContent>
+                      <FieldLabel htmlFor="holiday-decorations">Новогодние декорации</FieldLabel>
+                      <FieldDescription className="text-[13px]">Гирлянда на логотипе и снег на фоне страницы</FieldDescription>
+                    </FieldContent>
+                    <Switch id="holiday-decorations" checked={holidayDecorations} onCheckedChange={setHolidayDecorations} />
                   </Field>
                   <Separator className="my-0" />
                   <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Редактор</p>

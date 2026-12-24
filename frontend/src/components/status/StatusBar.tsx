@@ -26,6 +26,7 @@ import {
   IconAlertCircle,
 } from '@tabler/icons-react'
 import { CoreLogo } from '../ui/core-logo'
+import { useHolidayDecorations } from '../../lib/holiday-decorations'
 import { useEffect, useRef, useState } from 'react'
 import { apiCall, capitalize, clashFetch } from '../../lib/api'
 import { saveConfigRevision } from '../../lib/config-history'
@@ -48,6 +49,38 @@ function usageColorClass(percent: number) {
 
 function truncateCoreVersion(version: string) {
   return version.length > 9 ? `${version.slice(0, 8)}…` : version
+}
+
+const garlandColors = ['text-red-500', 'text-amber-400', 'text-emerald-400', 'text-sky-400']
+
+function Garland() {
+  return (
+    <svg viewBox="0 0 120 14" aria-hidden className="pointer-events-none absolute -top-1.5 -left-1 w-[calc(100%+0.5rem)] overflow-visible">
+      <path d={`M2 2${'q14.5 9 29 0'.repeat(4)}`} fill="none" className="stroke-emerald-700" />
+      {Array.from({ length: 8 }, (_, index) => (
+        <g key={index} transform={`translate(${9.25 + index * 14.5} 5.4) rotate(${index % 2 ? -15 : 15})`}>
+          <rect x="-1.25" width="2.5" height="2" className="fill-zinc-500" />
+          <ellipse
+            cy="4.5"
+            rx="2.25"
+            ry="3"
+            className={cn('animate-pulse fill-current drop-shadow-[0_0_3px_currentColor] motion-reduce:animate-none', garlandColors[index % 4])}
+            style={{ animationDelay: `${(index % 4) * -0.5}s` }}
+          />
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+function SantaHat() {
+  return (
+    <svg viewBox="0 0 24 21" aria-hidden className="pointer-events-none absolute -top-2 -left-2.5 w-6 -rotate-12">
+      <path d="M3 12C4 3 15 0 21 15L8 17C8 11 6 9 3 12Z" className="fill-red-800" />
+      <rect x="6.5" y="13.5" width="16" height="5" rx="2.5" transform="rotate(-8 14.5 16)" className="fill-slate-300" />
+      <circle cx="3.5" cy="13" r="2.75" className="fill-slate-300" />
+    </svg>
+  )
 }
 
 async function applyAutoDns(setupFilter: boolean) {
@@ -93,6 +126,7 @@ export function StatusBar({
   const { state, dispatch, showToast } = useAppContext({ includeSettings: true })
   const { serviceStatus, pendingText, currentCore, coreVersions, isConfigsLoading, version, isOutdatedUI, isOutdatedCore, settings } = state
   const authEnabled = settings.authEnabled
+  const holidayDecorations = useHolidayDecorations((s) => s.enabled)
 
   const isRunning = serviceStatus === 'running'
   const isPending = serviceStatus === 'pending' || serviceStatus === 'loading'
@@ -448,7 +482,7 @@ export function StatusBar({
                 href="https://github.com/zxc-rv/XKeen-UI"
                 target="_blank"
                 rel="noreferrer"
-                className="rounded-md transition-opacity hover:opacity-85"
+                className="relative rounded-md transition-opacity hover:opacity-85"
               >
                 <span
                   className={cn(
@@ -458,6 +492,12 @@ export function StatusBar({
                 >
                   XKeen UI
                 </span>
+                {holidayDecorations && (
+                  <>
+                    <Garland />
+                    <SantaHat />
+                  </>
+                )}
               </a>
             </div>
 

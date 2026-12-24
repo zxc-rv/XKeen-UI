@@ -17,6 +17,8 @@ import { SettingsModal } from './components/modals/Settings'
 import { TemplateModal } from './components/modals/Templates'
 import { UpdateModal } from './components/modals/Update'
 import { StatusBar } from './components/status/StatusBar'
+import { Snow } from './components/ui/snow'
+import { useHolidayDecorations } from './lib/holiday-decorations'
 import { Toaster } from './components/ui/toast'
 import { apiCall, capitalize } from './lib/api'
 import { useMobileNavStyle } from './lib/mobile-nav-style'
@@ -139,6 +141,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const activeCore = useCurrentCore()
   const serviceStatus = useServiceStatus()
   const selectorsStatusBar = useMobileNavStyle((s) => s.selectorsStatusBar)
+  const holidayDecorations = useHolidayDecorations((s) => s.enabled)
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false)
   const mountSubscriptions = useLazyMount(subscriptionsOpen)
   const [activePanel, setActivePanel] = useState<PanelTab>('selectors')
@@ -730,7 +733,8 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
       )}
     >
       <div aria-hidden="true" className="status-bar-tint" />
-      <main className="flex min-h-0 flex-1 flex-col md:min-h-[auto]">
+      <main className="isolate flex min-h-0 flex-1 flex-col md:min-h-[auto]">
+        {holidayDecorations && <Snow />}
         <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-2 pt-0 pb-0 md:min-h-[auto] md:gap-3 md:py-3 md:pr-[max(0.75rem,env(safe-area-inset-right))] md:pl-[max(0.75rem,env(safe-area-inset-left))]">
           <StatusBar
             onOpenCoreManage={() => openModal('showCoreManageModal')}
