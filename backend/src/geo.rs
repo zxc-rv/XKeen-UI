@@ -196,11 +196,19 @@ pub(crate) fn parse_domain_and_match(mut buf: &[u8], dom_low: &str) -> bool {
 
 fn detect_geo_file_type(data: &[u8]) -> (bool, bool) {
     let mut buf = data;
-    let Ok((1, WireType::LengthDelimited)) = decode_key(&mut buf) else {
-        return (false, false);
-    };
-    let Some(mut entry) = read_len_delim(&mut buf) else {
-        return (false, false);
+    let mut entry = loop {
+        let Ok((tag, wt)) = decode_key(&mut buf) else {
+            return (false, false);
+        };
+        if tag == 1 && wt == WireType::LengthDelimited {
+            let Some(entry) = read_len_delim(&mut buf) else {
+                return (false, false);
+            };
+            break entry;
+        }
+        if skip_field(wt, tag, &mut buf, DecodeContext::default()).is_err() {
+            return (false, false);
+        }
     };
     while entry.has_remaining() {
         let Ok((tag, wt)) = decode_key(&mut entry) else {
