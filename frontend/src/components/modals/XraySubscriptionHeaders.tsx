@@ -10,8 +10,11 @@ import { useState } from 'react'
 export type SubscriptionHeaders = Record<string, string>
 
 const normalizeHeaderName = (name: string) => name.trim().toLowerCase()
-const DEFAULT_USER_AGENT_PATTERN = /^XKeen-UI(\/|$)/i
-const isDefaultUserAgent = (value: string) => DEFAULT_USER_AGENT_PATTERN.test(value.trim())
+const LEGACY_DEFAULT_USER_AGENT_PATTERN = /^XKeen-UI(\/|$)/i
+const isDefaultUserAgent = (value: string) => {
+  const trimmed = value.trim()
+  return trimmed.toLowerCase() === DEFAULT_XRAY_USER_AGENT || LEGACY_DEFAULT_USER_AGENT_PATTERN.test(trimmed)
+}
 
 export function generateXrayHwid(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(6)), (byte) => byte.toString(16).padStart(2, '0'))
@@ -64,7 +67,12 @@ export function withSubscriptionHwid(headers: SubscriptionHeaders, value: string
 }
 
 export function subscriptionRequestHeaders(headers: SubscriptionHeaders, fallbackHwid: string): SubscriptionHeaders {
-  return withSubscriptionHwid(headers, subscriptionHwid(headers, fallbackHwid) || fallbackHwid)
+  const next = withSubscriptionHwid(headers, subscriptionHwid(headers, fallbackHwid) || fallbackHwid)
+  const userAgent = headerValue(next, 'user-agent')?.trim()
+  if (!userAgent || isDefaultUserAgent(userAgent)) {
+    return withHeader(next, 'User-Agent', DEFAULT_XRAY_USER_AGENT)
+  }
+  return next
 }
 
 export function XraySubscriptionHeaders({
@@ -120,7 +128,7 @@ export function XraySubscriptionHeaders({
             onValueChange={(value) => {
               if (!value) return
               setCustomAgent(value === 'custom')
-              if (value !== 'custom') updateHeader('User-Agent', value === DEFAULT_XRAY_USER_AGENT ? '' : value)
+              if (value !== 'custom') updateHeader('User-Agent', value)
             }}
           >
             <SelectTrigger size="sm" className="h-8 w-full text-xs" aria-label="User-Agent">

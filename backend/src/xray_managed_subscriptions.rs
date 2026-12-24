@@ -877,7 +877,7 @@ fn validate_headers(headers: &BTreeMap<String, String>) -> Result<(), String> {
     Ok(())
 }
 
-/// Keeps only the headers supplied by the frontend (adding default User-Agent if absent).
+/// Keeps only the headers supplied by the frontend (adding the `default` User-Agent if absent).
 fn normalize_headers(headers: &mut BTreeMap<String, String>) -> Result<(), String> {
     if headers
         .keys()
@@ -890,7 +890,7 @@ fn normalize_headers(headers: &mut BTreeMap<String, String>) -> Result<(), Strin
     if !headers.keys().any(|name| name.eq_ignore_ascii_case("user-agent")) {
         headers.insert(
             "User-Agent".into(),
-            crate::xray_subscriptions::DEFAULT_USER_AGENT.to_owned(),
+            crate::xray_subscriptions::DEFAULT_USER_AGENT_VALUE.to_owned(),
         );
     }
     if let Some(key) = headers.keys().find(|name| name.eq_ignore_ascii_case("x-hwid")).cloned() {
@@ -2138,6 +2138,13 @@ mod tests {
         let mut without_hwid = BTreeMap::from([("User-Agent".to_owned(), "test".to_owned())]);
         normalize_headers(&mut without_hwid).unwrap();
         assert!(!without_hwid.contains_key("x-hwid"));
+
+        let mut defaults = BTreeMap::new();
+        normalize_headers(&mut defaults).unwrap();
+        assert_eq!(
+            defaults.get("User-Agent").map(String::as_str),
+            Some(crate::xray_subscriptions::DEFAULT_USER_AGENT_VALUE)
+        );
 
         let mut empty = BTreeMap::from([("x-hwid".to_owned(), String::new())]);
         assert!(normalize_headers(&mut empty).is_err());

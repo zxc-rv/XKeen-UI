@@ -1,4 +1,4 @@
-export const DEFAULT_XRAY_USER_AGENT = 'XKeen-UI'
+export const DEFAULT_XRAY_USER_AGENT = 'default'
 
 export const XRAY_USER_AGENTS = [
   DEFAULT_XRAY_USER_AGENT,
@@ -11,5 +11,6 @@ export const XRAY_USER_AGENTS = [
 export const USER_AGENTS = [
   'ClashMeta/1.19.30; mihomo/1.19.30',
   'ClashMetaForAndroid/2.11.33.Meta',
-  ...XRAY_USER_AGENTS.filter((ua) => !ua.startsWith('INCY/')),
+  'XKeen-UI',
+  ...XRAY_USER_AGENTS.filter((ua) => !ua.startsWith('INCY/') && ua !== DEFAULT_XRAY_USER_AGENT),
 ]
