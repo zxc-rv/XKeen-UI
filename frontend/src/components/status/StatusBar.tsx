@@ -144,23 +144,27 @@ export function StatusBar({
     const refreshSystemStats = async () => {
       if (stopped) return
       try {
-        const result = await apiCall<{ success: boolean } & SystemStats>('GET', 'system')
+        const result = await apiCall<{ success: boolean; status?: number } & SystemStats>('GET', 'system')
         if (!mounted || stopped) return
         if (result.success) {
           setSystemStats(result)
           return
         }
-        stopPolling()
-        setSystemStats(null)
-        showToast(
-          {
-            title: 'Предупреждение',
-            body: 'RCI недоступен. Некоторые функции отключены.',
-            persistent: true,
-            id: 'rci-unavailable',
-          },
-          'warning'
-        )
+        if (result.status === 403 || result.status === 404) {
+          stopPolling()
+          setSystemStats(null)
+          if (result.status === 403) {
+            showToast(
+              {
+                title: 'Предупреждение',
+                body: 'RCI недоступен. Некоторые функции отключены.',
+                persistent: true,
+                id: 'rci-unavailable',
+              },
+              'warning'
+            )
+          }
+        }
       } catch {
         // The status panel remains usable if system statistics are unavailable.
       }

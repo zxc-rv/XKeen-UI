@@ -129,6 +129,7 @@ interface DeviceListHost {
 
 interface DeviceListResponse {
   success?: boolean
+  status?: number
   host?: DeviceListHost[]
 }
 
@@ -310,21 +311,27 @@ async function refreshSourceNames(sourceIps: string[]) {
       const retryAt = Date.now() + SOURCE_NAME_MISS_RETRY_MS
       const data = await apiCall<DeviceListResponse>('GET', 'device-list')
       if (!data.success) {
-        sourceNameUnsupported = true
-        sourceNameRetryAt.clear()
-        if (sourceNameRetryTimer) {
-          clearTimeout(sourceNameRetryTimer)
-          sourceNameRetryTimer = null
+        if (data.status === 403 || data.status === 404) {
+          sourceNameUnsupported = true
+          sourceNameRetryAt.clear()
+          if (sourceNameRetryTimer) {
+            clearTimeout(sourceNameRetryTimer)
+            sourceNameRetryTimer = null
+          }
+          if (data.status === 403) {
+            showToast(
+              {
+                title: 'Предупреждение',
+                body: 'RCI недоступен. Некоторые функции отключены.',
+                persistent: true,
+                id: 'rci-unavailable',
+              },
+              'warning'
+            )
+          }
+          return
         }
-        showToast(
-          {
-            title: 'Предупреждение',
-            body: 'RCI недоступен. Некоторые функции отключены.',
-            persistent: true,
-            id: 'rci-unavailable',
-          },
-          'warning'
-        )
+        changed = cacheSourceNameMisses(missingIps, retryAt) || changed
         return
       }
 

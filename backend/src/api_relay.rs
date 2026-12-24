@@ -52,6 +52,7 @@ pub async fn get_device_list(State(state): State<AppState>) -> impl IntoResponse
         let status = response.status();
         return Json(serde_json::json!({
             "success": false,
+            "status": status.as_u16(),
             "error": format!("Ошибка RCI: {status}"),
         }));
     }

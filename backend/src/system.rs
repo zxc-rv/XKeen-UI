@@ -110,9 +110,11 @@ pub async fn get_system_stats(State(state): State<AppState>) -> Json<serde_json:
     let response = match request.send().await {
         Ok(response) if response.status().is_success() => response,
         Ok(response) => {
+            let status = response.status();
             return Json(serde_json::json!({
                 "success": false,
-                "error": format!("RCI вернул {}", response.status()),
+                "status": status.as_u16(),
+                "error": format!("RCI вернул {status}"),
             }));
         }
         Err(error) => return Json(serde_json::json!({ "success": false, "error": error.to_string() })),
