@@ -202,7 +202,10 @@ function ConfigTab({
   const isTouchDevice = typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches
   const isCoreMihomo = currentCore === 'mihomo'
   const fileName = config.file.split('/').pop() ?? config.file
-  const tabLabel = subscription?.settings.name.trim() || fileName.replace(/\.[^.]+$/, '')
+  const subscriptionName = subscription?.settings.name.trim()
+  const tabLabel =
+    (subscriptionName ? (subscriptionName.length > 20 ? `${subscriptionName.slice(0, 19)}…` : subscriptionName) : '') ||
+    fileName.replace(/\.[^.]+$/, '')
   const isMainMihomoConfig = fileName.toLowerCase() === 'config.yaml'
   const availableSections = useMemo(
     () => (isCoreMihomo && isMainMihomoConfig && !isXkeenFile(config.file) ? getMihomoSections(config.content) : []),
