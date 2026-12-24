@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::http::StatusCode;
 use reqwest::cookie::Jar;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue, LOCATION};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, LOCATION, USER_AGENT};
 use reqwest::{RequestBuilder, Url};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const MAX_BYTES: usize = 1024 * 1024;
+pub(crate) const DEFAULT_USER_AGENT_VALUE: &str = "default";
 pub(crate) const DEFAULT_USER_AGENT: &str = concat!("XKeen-UI/v", env!("CARGO_PKG_VERSION"));
 type FetchError = (StatusCode, Json<Value>);
 
@@ -174,7 +175,12 @@ pub(crate) fn parse_request_headers(raw: &str) -> Result<HeaderMap, &'static str
         ) {
             return Err("Этот заголовок нельзя установить вручную");
         }
-        let value = HeaderValue::from_str(value.trim()).map_err(|_| "Некорректное значение заголовка")?;
+        let value = value.trim();
+        let value = if key == USER_AGENT && value.eq_ignore_ascii_case(DEFAULT_USER_AGENT_VALUE) {
+            HeaderValue::from_static(DEFAULT_USER_AGENT)
+        } else {
+            HeaderValue::from_str(value).map_err(|_| "Некорректное значение заголовка")?
+        };
         if key.as_str() == "x-hwid" && headers.get(&key).is_some_and(|previous| previous != value) {
             return Err("Указаны конфликтующие значения x-hwid");
         }
@@ -694,10 +700,29 @@ mod tests {
     }
 
     #[test]
+    fn default_user_agent_header_resolves_to_the_panel_version() {
+        let headers = parse_request_headers("User-Agent: default").unwrap();
+        assert_eq!(
+            headers.get(USER_AGENT).and_then(|value| value.to_str().ok()),
+            Some(DEFAULT_USER_AGENT)
+        );
+
+        let headers = parse_request_headers("User-Agent: custom").unwrap();
+        assert_eq!(
+            headers.get(USER_AGENT).and_then(|value| value.to_str().ok()),
+            Some("custom")
+        );
+    }
+
+    #[test]
     fn preview_revision_uses_the_effective_request_headers() {
         let revision = |headers| subscription_revision("https://example.test/sub", headers, &Value::Null);
         let default_headers = format!("user-agent: {DEFAULT_USER_AGENT}\nx-hwid : test ");
         assert_eq!(revision("X-HWID: test"), revision(&default_headers));
+        assert_eq!(
+            revision("User-Agent: default\nX-HWID: test"),
+            revision(&default_headers)
+        );
         assert_eq!(
             revision("User-Agent: custom\nX-HWID: test"),
             revision("x-hwid:test\nuser-agent:custom")

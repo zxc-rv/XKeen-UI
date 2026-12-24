@@ -38,7 +38,7 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { apiCall, clashFetch } from '../../../lib/api'
-import { getConnections, subscribeConnections, useNowStore, useProxiesStore, useSettings } from '../../../lib/store'
+import { getConnections, showToast, subscribeConnections, useNowStore, useProxiesStore, useSettings } from '../../../lib/store'
 interface ConnectionMetadata {
   network: string
   type: string
@@ -129,7 +129,6 @@ interface DeviceListHost {
 
 interface DeviceListResponse {
   success?: boolean
-  unsupported?: boolean
   host?: DeviceListHost[]
 }
 
@@ -311,16 +310,21 @@ async function refreshSourceNames(sourceIps: string[]) {
       const retryAt = Date.now() + SOURCE_NAME_MISS_RETRY_MS
       const data = await apiCall<DeviceListResponse>('GET', 'device-list')
       if (!data.success) {
-        if (data.unsupported) {
-          sourceNameUnsupported = true
-          sourceNameRetryAt.clear()
-          if (sourceNameRetryTimer) {
-            clearTimeout(sourceNameRetryTimer)
-            sourceNameRetryTimer = null
-          }
-          return
+        sourceNameUnsupported = true
+        sourceNameRetryAt.clear()
+        if (sourceNameRetryTimer) {
+          clearTimeout(sourceNameRetryTimer)
+          sourceNameRetryTimer = null
         }
-        changed = cacheSourceNameMisses(missingIps, retryAt)
+        showToast(
+          {
+            title: 'Предупреждение',
+            body: 'RCI недоступен. Некоторые функции отключены.',
+            persistent: true,
+            id: 'rci-unavailable',
+          },
+          'warning'
+        )
         return
       }
 

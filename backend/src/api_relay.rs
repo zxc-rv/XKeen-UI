@@ -50,13 +50,8 @@ pub async fn get_device_list(State(state): State<AppState>) -> impl IntoResponse
 
     if !response.status().is_success() {
         let status = response.status();
-        let unsupported = matches!(
-            status,
-            StatusCode::NOT_FOUND | StatusCode::BAD_REQUEST | StatusCode::NOT_IMPLEMENTED
-        );
         return Json(serde_json::json!({
             "success": false,
-            "unsupported": unsupported,
             "error": format!("Ошибка RCI: {status}"),
         }));
     }

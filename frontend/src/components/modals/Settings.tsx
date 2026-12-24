@@ -1066,15 +1066,6 @@ export function SettingsModal({ onStripAmneziaBlocks }: { onStripAmneziaBlocks: 
     [dispatch, saveSetting]
   )
 
-  const setTimezone = useCallback(
-    async (value: string) => {
-      const offset = parseInt(value, 10)
-      const ok = await saveSetting('log.timezone', offset)
-      if (ok) dispatch({ type: 'SET_SETTINGS', settings: { timezone: offset } })
-    },
-    [dispatch, saveSetting]
-  )
-
   const savePingTestSettings = useCallback(
     async (url: string, timeout: number) => {
       const ok = await saveSetting('clash_api', { ping_url: url, ping_timeout: timeout })
@@ -1254,38 +1245,6 @@ export function SettingsModal({ onStripAmneziaBlocks }: { onStripAmneziaBlocks: 
                     <Separator className="my-0" />
                     <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Авторизация</p>
                     <AuthSettingsField authEnabled={settings.authEnabled} onToggle={toggleAuth} showToast={showToast} />
-                    <Separator className="my-0" />
-                    <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Журнал</p>
-                    <Field orientation="horizontal" className="px-0 py-3">
-                      <FieldContent>
-                        <FieldLabel htmlFor="timezone">Часовой пояс</FieldLabel>
-                        <FieldDescription className="text-[13px]">Сдвиг времени для записей в журнале</FieldDescription>
-                      </FieldContent>
-                      <Select
-                        value={String(settings.timezone)}
-                        items={Object.fromEntries(
-                          Array.from({ length: 27 }, (_, i) => {
-                            const v = String(i - 12)
-                            return [v, `UTC${i - 12 >= 0 ? '+' : ''}${v}`]
-                          })
-                        )}
-                        onValueChange={setTimezone}
-                      >
-                        <SelectTrigger id="timezone" className="w-30">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            {Array.from({ length: 27 }, (_, i) => i - 12).map((offset) => (
-                              <SelectItem key={offset} value={String(offset)}>
-                                UTC{offset >= 0 ? '+' : ''}
-                                {offset}
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                    </Field>
                     <Separator className="my-0" />
                     <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">Тест подключений</p>
                     <PingTestSettingsField

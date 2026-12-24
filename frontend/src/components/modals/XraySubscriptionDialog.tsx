@@ -640,7 +640,7 @@ export function XraySubscriptionDialog({
               <div className="border-border bg-muted/10 flex w-full shrink-0 border-t p-2">
                 <Button
                   size="sm"
-                  className="min-w-0 flex-1 gap-1.5 text-xs"
+                  className="min-w-0 flex-1 gap-1.5"
                   disabled={
                     subscriptionLoading ||
                     Boolean(parsedExcludeRegex.error) ||
@@ -768,7 +768,7 @@ export function XraySubscriptionDialog({
                               htmlFor="subscription-prefix"
                               tooltip="Добавляется в начало outboundTag каждого подключения подписки. Например: Германия -> prefix-Германия"
                             >
-                              Префикс тега подключений
+                              Префикс тега
                             </SubscriptionSettingLabel>
                             <Input
                               id="subscription-prefix"
@@ -785,7 +785,7 @@ export function XraySubscriptionDialog({
                               htmlFor="subscription-suffix"
                               tooltip="Добавляется в конец outboundTag каждого подключения подписки. Например: Германия -> Германия-suffix"
                             >
-                              Суффикс тега подключений
+                              Суффикс тега
                             </SubscriptionSettingLabel>
                             <Input
                               id="subscription-suffix"
@@ -856,14 +856,13 @@ export function XraySubscriptionDialog({
                           </div>
                         </div>
                         {subscriptionPreview.skipped > 0 && <p>Пропущено строк: {subscriptionPreview.skipped}</p>}
-                        <ul className="border-border bg-input-background max-h-56 divide-y overflow-auto rounded-md border">
+                        <ul className="border-border bg-input-background max-h-64 divide-y overflow-auto rounded-md border">
                           {visibleNodes.map((node) => (
-                            <li key={String(node.tag)} className="flex items-center gap-2 pr-2">
-                              <label className="hover:bg-muted/40 flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1">
+                            <li key={String(node.tag)} className="flex items-center gap-1 pr-1">
+                              <label className="hover:bg-muted/40 flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-2 py-2">
                                 <Checkbox
                                   checked={!excludedTags.has(node.tag)}
                                   aria-label={String(node.tag)}
-                                  className="size-3.5"
                                   onCheckedChange={(checked) => {
                                     setExcludedTags((previous) => {
                                       const next = new Set(previous)
@@ -879,10 +878,10 @@ export function XraySubscriptionDialog({
                               </label>
                               <Input
                                 value={customTags[String(node.tag)] ?? ''}
-                                placeholder="Тег (опционально)"
+                                placeholder="Тег"
                                 aria-label={`Тег для ${node.tag}`}
                                 disabled={subscriptionLoading || excludedTags.has(String(node.tag))}
-                                className="my-0.5 h-6.5 w-32 shrink-0 px-2 text-xs sm:w-40"
+                                className="my-0.5 h-6 w-16 shrink-0 px-1.5 text-xs sm:w-32"
                                 onChange={(event) => {
                                   const key = String(node.tag)
                                   const value = event.target.value
@@ -895,7 +894,7 @@ export function XraySubscriptionDialog({
                                     <Button
                                       variant="outline"
                                       size="icon-xs"
-                                      className="my-0.5 min-w-6 text-[11px] tabular-nums"
+                                      className="min-w-6 text-[11px] tabular-nums"
                                       aria-label={`Проверить подключение ${node.tag}`}
                                       disabled={pinging || testingTag !== null}
                                       onClick={() => void pingNode(node)}
@@ -955,7 +954,7 @@ export function XraySubscriptionDialog({
                   <Button
                     size="sm"
                     variant="outline"
-                    className="flex-1 text-xs"
+                    className="flex-1"
                     disabled={subscriptionLoading || !name.trim() || !metadataChanged}
                     onClick={saveMetadata}
                   >
@@ -976,7 +975,7 @@ export function XraySubscriptionDialog({
                 {(!managedRecord || subscriptionPreview) && (
                   <Button
                     size="sm"
-                    className="min-w-0 flex-1 shrink gap-1.5 px-1.5 text-xs sm:px-2.5 max-sm:[&_svg]:hidden"
+                    className="min-w-0 flex-1 shrink gap-1.5 px-1.5  sm:px-2.5 max-sm:[&_svg]:hidden"
                     variant="outline"
                     disabled={
                       subscriptionLoading ||

@@ -130,21 +130,48 @@ export function StatusBar({
 
   useEffect(() => {
     let mounted = true
+    let stopped = false
+    let interval: ReturnType<typeof setInterval> | undefined
+
+    const stopPolling = () => {
+      stopped = true
+      if (interval !== undefined) {
+        clearInterval(interval)
+        interval = undefined
+      }
+    }
+
     const refreshSystemStats = async () => {
+      if (stopped) return
       try {
         const result = await apiCall<{ success: boolean } & SystemStats>('GET', 'system')
-        if (mounted && result.success) setSystemStats(result)
+        if (!mounted || stopped) return
+        if (result.success) {
+          setSystemStats(result)
+          return
+        }
+        stopPolling()
+        setSystemStats(null)
+        showToast(
+          {
+            title: 'Предупреждение',
+            body: 'RCI недоступен. Некоторые функции отключены.',
+            persistent: true,
+            id: 'rci-unavailable',
+          },
+          'warning'
+        )
       } catch {
         // The status panel remains usable if system statistics are unavailable.
       }
     }
-    refreshSystemStats()
-    const interval = setInterval(refreshSystemStats, 3000)
+    void refreshSystemStats()
+    interval = setInterval(() => void refreshSystemStats(), 3000)
     return () => {
       mounted = false
-      clearInterval(interval)
+      stopPolling()
     }
-  }, [])
+  }, [showToast])
 
   function setPending(text: string) {
     dispatch({
@@ -180,7 +207,7 @@ export function StatusBar({
         bumpDnsRefresh()
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)
-        showToast(`XKeen запущен, но авто-включение DNS не удалось: ${msg}`, 'error')
+        showToast(`Не удалось включить управление DNS: ${msg}`, 'error')
       }
     }
     dispatch({ type: 'SET_SERVICE_STATUS', status: 'running' })

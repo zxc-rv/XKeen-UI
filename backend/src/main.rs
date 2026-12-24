@@ -466,10 +466,35 @@ async fn main() {
         app_config_lock: Arc::new(tokio::sync::Mutex::new(())),
         debug: cli.debug,
         rci_token,
+        timezone: Arc::new(RwLock::new(0)),
     };
 
-    if let Some(ref _token) = state.rci_token {
-        log("INFO", "RCI токен успешно загружен".into());
+    if let Ok(timezone) = system::fetch_rci_timezone(&state).await {
+        *state.timezone.write().unwrap() = timezone;
+    }
+
+    if let Some(ref token) = state.rci_token {
+        match state
+            .http_client
+            .get("http://127.0.0.1:79/rci/show/version")
+            .header("X-Ndma-Tkn", token)
+            .timeout(std::time::Duration::from_secs(5))
+            .send()
+            .await
+        {
+            Ok(resp) if resp.status() == StatusCode::FORBIDDEN => {
+                log(
+                    "ERROR",
+                    "RCI недоступен. Проверьте валидность токена в xkeen.json и перезапустите панель.".into(),
+                );
+            }
+            Ok(resp) if resp.status().is_success() => {
+                log("INFO", "RCI токен успешно загружен".into());
+            }
+            _ => {
+                log("WARN", "Не удалось проверить доступность RCI".into());
+            }
+        }
     } else {
         match state
             .http_client
@@ -532,6 +557,7 @@ async fn main() {
         .route("/api/version", get(version::version_handler))
         .route("/api/version/check", get(version::check_updates_handler))
         .route("/api/system", get(system::get_system_stats))
+        .route("/api/timezone", get(system::get_timezone))
         .route(
             "/api/rule-providers",
             get(provider_inspector::get_rule_providers_content).put(provider_inspector::put_rule_providers_content),

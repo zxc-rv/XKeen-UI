@@ -977,7 +977,7 @@ const RuleCard = memo(
       const cur = getBadges(rule[f])
       let next = cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]
       const optionsOrder = (cfg as any)?.options as string[] | undefined
-      if (optionsOrder) next = optionsOrder.filter((o) => next.includes(o))
+      if (optionsOrder) next = [...optionsOrder.filter((o) => next.includes(o)), ...next.filter((x) => !optionsOrder.includes(x))]
       updateField(f, (cfg as any)?.isString ? next.join(',') : next)
     }
 
@@ -1137,8 +1137,15 @@ const RuleCard = memo(
               <div className="min-w-0 flex-1">
                 {cfg?.type === 'buttons' || fieldName === 'inboundTag' ? (
                   <div className="border-border bg-input-background flex min-h-9 cursor-pointer flex-wrap items-center gap-1 rounded-md border px-1 py-1 pr-1">
-                    {((fieldName === 'inboundTag' ? available.inbounds : (cfg as any).options) ?? []).map((opt: string) => {
+                    {(() => {
+                      const options: string[] = (fieldName === 'inboundTag' ? available.inbounds : (cfg as any).options) ?? []
+                      const badges = getBadges(rule[fieldName])
+                      const unknownOptions = fieldName === 'protocol' ? badges.filter((v) => !options.includes(v)) : []
+                      return [...options, ...unknownOptions]
+                    })().map((opt: string) => {
+                      const options: string[] = (fieldName === 'inboundTag' ? available.inbounds : (cfg as any).options) ?? []
                       const active = getBadges(rule[fieldName]).includes(opt)
+                      const isUnknown = fieldName === 'protocol' && !options.includes(opt)
                       const colors: Record<string, { a: string; i: string }> = {
                         inboundTag: {
                           a: 'text-green-400 bg-green-400/15 border-none rounded-sm',
@@ -1161,7 +1168,7 @@ const RuleCard = memo(
                       return (
                         <button
                           key={opt}
-                          onClick={() => toggleBtn(fieldName, opt)}
+                          onClick={() => (isUnknown ? removeBadge(fieldName, opt) : toggleBtn(fieldName, opt))}
                           className={cn(
                             'cursor-pointer rounded border px-3 py-0.75 text-xs font-medium transition-colors',
                             active ? c.a : c.i

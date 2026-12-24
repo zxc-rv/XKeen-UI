@@ -84,6 +84,7 @@ curl https://raw.githubusercontent.com/zxc-rv/XKeen-UI/main/setup.sh | sh -s -- 
 ## Ссылки
 
 - [Руководство](Guide) — пошаговая настройка _(в разработке)_
+- [Подписки Xray](Xray-подписки) — добавление, автообновление и настройка подписок
 - [FAQ](FAQ) — Часто задаваемые вопросы
 - [Outbound Generator (web)](https://zxc-rv.github.io/XKeen-UI/Outbound_Generator/)
 - [Релизы](https://github.com/zxc-rv/XKeen-UI/releases)

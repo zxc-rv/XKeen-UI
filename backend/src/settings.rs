@@ -5,7 +5,7 @@ use axum::response::{IntoResponse, Json};
 pub async fn get_settings(State(state): State<AppState>) -> impl IntoResponse {
     let s = state.settings.read().unwrap();
     Json(
-        serde_json::json!({ "success": true, "gui": s.gui, "updater": s.updater, "log": s.log, "clash_api": s.clash_api, "auth": { "enabled": s.auth.enabled }, "plugins": s.plugins, "ui": s.ui, "config_history": s.config_history }),
+        serde_json::json!({ "success": true, "gui": s.gui, "updater": s.updater, "clash_api": s.clash_api, "auth": { "enabled": s.auth.enabled }, "plugins": s.plugins, "ui": s.ui, "config_history": s.config_history }),
     )
 }
 
@@ -17,26 +17,13 @@ pub async fn patch_settings(State(state): State<AppState>, Json(patch): Json<ser
         .and_then(|c| serde_json::from_str(&c).ok())
         .unwrap_or(serde_json::json!({}));
 
-    let patch_sets_tz = patch.get("log").and_then(|l| l.get("timezone")).is_some();
-
     json_merge(&mut file_json, patch);
-
-    if let serde_json::Value::Object(ref mut map) = file_json
-        && let Some(legacy) = map.remove("timezoneOffset")
-        && !patch_sets_tz
-        && let Some(log) = map.entry("log").or_insert(serde_json::json!({})).as_object_mut()
-    {
-        log.insert("timezone".into(), legacy);
-    }
 
     let mut settings: AppSettings = match serde_json::from_value(file_json.clone()) {
         Ok(s) => s,
         Err(e) => return Json(serde_json::json!({"success": false, "error": e.to_string()})),
     };
 
-    if settings.log.timezone < -12 || settings.log.timezone > 14 {
-        return Json(serde_json::json!({"success": false, "error": "Неверный часовой пояс"}));
-    }
     if settings.config_history.max_snapshots > MAX_CONFIG_HISTORY_SNAPSHOTS {
         return Json(serde_json::json!({"success": false, "error": "Количество снимков должно быть от 0 до 100"}));
     }

@@ -555,7 +555,7 @@ async fn run_update_inner(state: &AppState, req: &UpdateReq) -> Result<(), Updat
         let bk = format!(
             "/opt/sbin/core-backup/{}-{}",
             req.core,
-            (chrono::Utc::now() + chrono::Duration::hours(state.settings.read().unwrap().log.timezone as i64))
+            (chrono::Utc::now() + chrono::Duration::hours(*state.timezone.read().unwrap() as i64))
                 .format("%Y%m%d-%H%M%S")
         );
         _ = fs::create_dir_all("/opt/sbin/core-backup").await;
