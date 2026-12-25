@@ -27,7 +27,7 @@ import { apiCall } from '../../lib/api'
 import { saveStatusBarStyle, type StatusBarStyle } from '../../lib/status-bar-style'
 import { applyEmojiFont } from '../../lib/theme'
 import { saveProxyLabelStyle, type ProxyLabelStyle } from '../../lib/proxy-label-style'
-import { useAppContext, useModalContext } from '../../lib/store'
+import { useAppContext, useCurrentCore, useModalContext } from '../../lib/store'
 import type { AppSettings, AutoDnsMode, EmojiFont, PingMode, ProxySortOrder, ThemeMode } from '../../lib/types'
 
 type BooleanSettingKey = {
@@ -143,6 +143,13 @@ const pluginSettings: ToggleSetting[] = [
     path: 'plugins.multi_router',
     title: 'Несколько роутеров',
     description: 'Сохранение, применение и бэкап конфигов на выбранные роутеры',
+  },
+  {
+    id: 'amnezia',
+    key: 'amnezia',
+    path: 'plugins.amnezia',
+    title: 'Amnezia Premium',
+    description: 'Вкладка Amnezia Premium: подключение и переключение локаций (работает только с ядром mihomo)',
   },
 ]
 
@@ -860,6 +867,7 @@ export function SettingsModal() {
   const { state, dispatch, showToast } = useAppContext({ includeSettings: true })
   const { modals } = useModalContext()
   const { settings } = state
+  const activeCore = useCurrentCore()
 
   const close = useCallback(() => dispatch({ type: 'SHOW_MODAL', modal: 'showSettingsModal', show: false }), [dispatch])
 
@@ -886,10 +894,14 @@ export function SettingsModal() {
 
   const toggleSetting = useCallback(
     async (item: ToggleSetting, value: boolean) => {
+      if (item.id === 'amnezia' && value && activeCore !== 'mihomo') {
+        showToast('Amnezia Premium работает только с ядром mihomo', 'error')
+        return
+      }
       const ok = await saveSetting(item.path, value)
       if (ok) dispatch({ type: 'SET_SETTINGS', settings: { [item.key]: value } as Partial<AppSettings> })
     },
-    [dispatch, saveSetting]
+    [activeCore, dispatch, saveSetting, showToast]
   )
 
   const setCheckInterval = useCallback(
