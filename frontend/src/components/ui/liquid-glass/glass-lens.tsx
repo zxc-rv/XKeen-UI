@@ -195,6 +195,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
 
     let target: Box | null = null
     let active = false
+    let arrived = false
     let vertical = false
     let pressed = false
     /** The one pointer a press follows: a second finger on the options changes nothing. */
@@ -295,6 +296,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
     }
     const stop = () => {
       active = false
+      arrived = false
       press.x = press.v = 0
       apart = leaving = false
       bud.x = 1
@@ -314,6 +316,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
     const start = () => {
       if (active || !target) return
       place(target)
+      arrived = false
       active = true
     }
 
@@ -345,7 +348,11 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
         const d = stepSpring(mh, goal.h, spring, dt)
         const f = goal.r !== null && stepSpring(mr, goal.r, spring, dt)
         // The lens stays clear until it is within 6 % of an option's size along its axis from its target.
-        const traveling = !dragging && Math.hypot(mx.x - goal.x, my.x - goal.y) > (vertical ? target.h : target.w) * 0.06
+        // Latch `arrived` once reached so a high-velocity spring overshoot across multiple tabs
+        // cannot flip `traveling` back to true and cause a double blink.
+        if (dragging || pressed || apart) arrived = false
+        else if (!arrived && Math.hypot(mx.x - goal.x, my.x - goal.y) <= (vertical ? target.h : target.w) * 0.06) arrived = true
+        const traveling = !dragging && !arrived
         // Local change (XKeen UI): the brief landing light is disabled — the tinted pill flashed
         // bright for a moment before settling into the tab colour.
         // Glass apart from the selection stays clear, on its way out too.
@@ -543,6 +550,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       const el = root.querySelector('[data-glass-highlight]')?.parentElement
       if (el) selectedColor = getComputedStyle(el).color
       start()
+      arrived = false
       target = next
       engine.wake()
     }
