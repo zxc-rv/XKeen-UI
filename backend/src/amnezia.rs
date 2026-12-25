@@ -642,7 +642,7 @@ fn aes_cbc_decrypt(payload: &[u8], key: &[u8], iv32: &[u8], _salt: &[u8]) -> Res
 async fn fetch_config(state: &AppState, st: &AmneziaState, link: &AmneziaLink) -> Result<(Value, String), String> {
     let protocol = if st.protocol == "vless" { "vless" } else { "awg" };
     let (payload_public_key, awg_private) = match protocol {
-        "vless" => (new_uuid_v4().replace('-', ""), None),
+        "vless" => (new_uuid_v4(), None),
         _ => {
             let (priv_b64, pub_b64) = generate_x25519_keypair();
             (pub_b64, Some(priv_b64))
