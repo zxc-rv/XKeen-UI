@@ -214,6 +214,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
     /** The selected highlight, faded out while the glass is apart from it. */
     let fade: Animation | null = null
     let color: Rgb = [0, 0, 0]
+    let colorAlpha = 1
     let surface: Rgb = [1, 1, 1]
     let selectedColor = 'white'
     /** The track the options sit on, as the clear lens shows it. */
@@ -423,6 +424,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
           shadowOffset: 22 * OPTICS * lerp(0.5, 1, pc),
           strength: pc,
           color,
+          colorAlpha,
           surface,
           edgeClear: 0,
           refraction: {
@@ -493,10 +495,11 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       const c = engine.resolveColor(getComputedStyle(hl).backgroundColor)
       const s = engine.resolveColor(surfaceColorOf(root.parentElement))
       surface = [s[0], s[1], s[2]]
-      // Local change (XKeen UI): the lens is painted opaque, so a translucent highlight would
-      // flash brighter while travelling than the flat pill that settles. Composite the highlight
-      // over the surface it rests on, matching what the browser shows at rest.
-      color = [lerp(s[0], c[0], c[3]), lerp(s[1], c[1], c[3]), lerp(s[2], c[2], c[3])]
+      // Local change (XKeen UI): pass the highlight's true RGB + alpha so the frosted lens
+      // settles with the exact translucent colour of `[data-glass-highlight]` over the live
+      // backdrop without snapping colours on handoff.
+      color = [c[0], c[1], c[2]]
+      colorAlpha = c[3]
       const t = engine.resolveColor(getComputedStyle(root).backgroundColor)
       track = [lerp(s[0], t[0], t[3]), lerp(s[1], t[1], t[3]), lerp(s[2], t[2], t[3])]
       const st = getComputedStyle(el)
