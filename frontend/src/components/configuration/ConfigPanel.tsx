@@ -1993,12 +1993,18 @@ export function ConfigPanel({
 
           {isMobile && isLogPanel && (
             <div className="relative min-h-0 flex-1">
-              <fieldset className="border-border absolute inset-x-2.5 top-1.5 bottom-[var(--mobile-panel-content-clearance)] rounded-xl border px-4">
-                {!multiRouter && <legend className="px-1 text-sm font-medium">Журнал</legend>}
-                <div className="absolute inset-0">
+              <section
+                aria-label="Журнал"
+                className={cn(
+                  'border-border absolute inset-x-2.5 bottom-[var(--mobile-panel-content-clearance)] rounded-xl border',
+                  multiRouter ? 'top-1.5' : 'top-4'
+                )}
+              >
+                {!multiRouter && <span className="bg-card absolute -top-2.5 left-4 px-1 text-sm font-medium">Журнал</span>}
+                <div className={cn('absolute inset-x-0 bottom-0', multiRouter ? 'top-0' : 'top-2.5')}>
                   <LogPanel embedded />
                 </div>
-              </fieldset>
+              </section>
             </div>
           )}
 
