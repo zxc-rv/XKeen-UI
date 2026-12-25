@@ -89,6 +89,8 @@ export type GlassLens = {
   /** 0 = flat liquid (no light or shadow), 1 = full glass lighting. */
   strength: number
   color: Rgb
+  /** Opacity of the frosted resting highlight (0–1, default 1). */
+  colorAlpha?: number
   surface: Rgb
   /** How much the rim thins towards the surface colour (tinted glass). */
   edgeClear: number
@@ -919,6 +921,7 @@ uniform float uRim, uCaustic, uInner, uTopRefl, uTopBase, uRimWidth, uFresnel;
 uniform float uShadow, uShadowSoft, uShadowOffset, uShadowFlush;
 uniform float uLightMix, uEdgeClear;
 uniform vec3 uSurface, uColor, uBorder;
+uniform float uColorAlpha;
 uniform float uBorderWidth, uBorderAlpha;
 // An outline (GlassLens.outline): its colour and opacity, and its width.
 uniform vec4 uOutline;
@@ -1596,7 +1599,8 @@ void main() {
   }
   // ...and the line of a blob with its own glass, in its own shade.
   glass = mix(glass, vec3(uBlobLine.w), smoothstep(-uBlobLine.x - aa, -uBlobLine.x + aa, dist) * uBlobLine.y * own);
-  vec4 col = mix(outsideCol, vec4(clamp(glass, 0.0, 1.0), 1.0), mask * cover);
+  float bodyAlpha = mix(1.0, uColorAlpha, frostCover * step(0.5, uTextured));
+  vec4 col = mix(outsideCol, vec4(clamp(glass, 0.0, 1.0) * bodyAlpha, bodyAlpha), mask * cover);
   // Front layer (selected labels) sits on the frosted pill and fades as the lens clears.
   vec4 fg = texture(uFront, gl_FragCoord.xy / uSize) * mask * cover * uFrost * step(0.5, uTextured);
   outColor = fg + col * (1.0 - fg.a);
@@ -2650,6 +2654,7 @@ async function createEngine(): Promise<GlassEngine | null> {
     set('uShadowFlush', m.shadowFlush ? 1 : 0)
     set('uSurface', ...m.surface)
     set('uColor', ...m.color)
+    set('uColorAlpha', clamp(m.colorAlpha ?? 1))
     set('uEdgeClear', m.edgeClear)
     set('uBorder', ...(m.border ?? m.color))
     // Under an outline the border line is as much wider as the outline covers of it.
