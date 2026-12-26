@@ -181,6 +181,60 @@ function trimFlowSeqPadding(text: string): string {
   return text.replace(/\[[ \t]+/g, '[').replace(/[ \t]+\]/g, ']')
 }
 
+function parseIPv4Octets(ip: string): number[] | null {
+  const parts = ip.split('.')
+  if (parts.length !== 4) return null
+
+  const octets: number[] = []
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null
+    const value = Number(part)
+    if (value > 255) return null
+    octets.push(value)
+  }
+  return octets
+}
+
+function ipToPtrName(ip: string): string | null {
+  const octets = parseIPv4Octets(ip)
+  if (octets) return `${[...octets].reverse().join('.')}.in-addr.arpa`
+  if (!ip.includes(':') || ip.includes('%')) return null
+
+  let normalized = ip
+  const lastColon = normalized.lastIndexOf(':')
+  if (lastColon !== -1 && normalized.slice(lastColon + 1).includes('.')) {
+    const tail = parseIPv4Octets(normalized.slice(lastColon + 1))
+    if (!tail) return null
+    const high = ((tail[0] << 8) | tail[1]).toString(16)
+    const low = ((tail[2] << 8) | tail[3]).toString(16)
+    normalized = `${normalized.slice(0, lastColon + 1)}${high}:${low}`
+  }
+
+  const halves = normalized.split('::')
+  if (halves.length > 2) return null
+  const parseGroups = (part: string) => (part ? part.split(':') : [])
+  const left = parseGroups(halves[0])
+  const right = halves.length === 2 ? parseGroups(halves[1]) : []
+  const all = [...left, ...right]
+  if (all.some((group) => !/^[0-9a-fA-F]{1,4}$/.test(group))) return null
+
+  let groups: string[]
+  if (halves.length === 2) {
+    if (all.length >= 8) return null
+    groups = [...left, ...Array(8 - left.length - right.length).fill('0'), ...right]
+  } else {
+    if (all.length !== 8) return null
+    groups = left
+  }
+
+  const nibbles = groups
+    .map((group) => group.padStart(4, '0'))
+    .join('')
+    .split('')
+    .reverse()
+  return `${nibbles.join('.')}.ip6.arpa`
+}
+
 function parseList(text: string): string[] {
   const trimmed = text.trim()
   if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
@@ -590,8 +644,10 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
   )
 
   const handleDnsQuery = useCallback(async () => {
-    const name = dnsQueryName.trim()
-    if (!name) return
+    const rawName = dnsQueryName.trim()
+    if (!rawName) return
+
+    const name = dnsQueryType === 'PTR' ? (ipToPtrName(rawName) ?? rawName) : rawName
 
     setIsQueryingDns(true)
     setDnsQueryError(null)
