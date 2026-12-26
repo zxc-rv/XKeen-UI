@@ -34,7 +34,7 @@ import type { Config } from '../../../lib/types'
 const SETUP_FILTER_STORAGE_KEY = 'dnsSetupFilter'
 const FAKE_IP_WARNING_STORAGE_KEY = 'dnsFakeIpFilterWarningDismissed'
 
-const DNS_QUERY_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'HTTPS', 'CAA', 'PTR', 'SOA'] as const
+const DNS_QUERY_TYPES = ['A/AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'HTTPS', 'CAA', 'PTR', 'SOA'] as const
 const DNS_QUERY_TYPE_ITEMS = Object.fromEntries(DNS_QUERY_TYPES.map((type) => [type, type]))
 
 const DNS_RECORD_TYPE_NAMES: Record<number, string> = {
@@ -235,6 +235,17 @@ function ipToPtrName(ip: string): string | null {
   return `${nibbles.join('.')}.ip6.arpa`
 }
 
+function mergeDnsQueryResponses(responses: DnsQueryResponse[]): DnsQueryResponse {
+  const answer = responses.flatMap((response) => response.Answer ?? [])
+  const errorStatus = responses.find((response) => response.Status !== 0)?.Status
+  return {
+    Status: answer.length > 0 ? 0 : (errorStatus ?? 0),
+    Answer: answer,
+    Authority: responses.flatMap((response) => response.Authority ?? []),
+    Additional: responses.flatMap((response) => response.Additional ?? []),
+  }
+}
+
 function parseList(text: string): string[] {
   const trimmed = text.trim()
   if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
@@ -379,7 +390,7 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
   const [flushingCache, setFlushingCache] = useState<'fakeip' | 'dns' | null>(null)
   const [confirmFlush, setConfirmFlush] = useState<'fakeip' | 'dns' | null>(null)
   const [dnsQueryName, setDnsQueryName] = useState('')
-  const [dnsQueryType, setDnsQueryType] = useState<string>('A')
+  const [dnsQueryType, setDnsQueryType] = useState<string>('A/AAAA')
   const [isQueryingDns, setIsQueryingDns] = useState(false)
   const [dnsQueryResult, setDnsQueryResult] = useState<DnsQueryResponse | null>(null)
   const [dnsQueryError, setDnsQueryError] = useState<string | null>(null)
@@ -648,16 +659,21 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
     if (!rawName) return
 
     const name = dnsQueryType === 'PTR' ? (ipToPtrName(rawName) ?? rawName) : rawName
+    const queryTypes = dnsQueryType === 'A/AAAA' ? ['A', 'AAAA'] : [dnsQueryType]
 
     setIsQueryingDns(true)
     setDnsQueryError(null)
     try {
-      const data = await clashFetch<DnsQueryResponse>(
-        clashApiPort ?? '',
-        `dns/query?name=${encodeURIComponent(name)}&type=${encodeURIComponent(dnsQueryType)}`,
-        { secret: clashApiSecret, unix: clashApiUnix ?? null, retry: false }
+      const responses = await Promise.all(
+        queryTypes.map((type) =>
+          clashFetch<DnsQueryResponse>(
+            clashApiPort ?? '',
+            `dns/query?name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`,
+            { secret: clashApiSecret, unix: clashApiUnix ?? null, retry: false }
+          )
+        )
       )
-      setDnsQueryResult(data)
+      setDnsQueryResult(responses.length > 1 ? mergeDnsQueryResponses(responses) : responses[0])
     } catch (e) {
       setDnsQueryResult(null)
       setDnsQueryError(e instanceof Error ? e.message : String(e))
