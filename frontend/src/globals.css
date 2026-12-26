@@ -167,6 +167,20 @@
   --log-badge-warn-color: #f8fafc;
   --log-badge-error-bg: #ef4444;
   --log-badge-error-color: #fff;
+  --log-badge-tcp-bg: rgba(34, 197, 94, 0.12);
+  --log-badge-tcp-color: #16a34a;
+  --log-badge-udp-bg: rgba(59, 130, 246, 0.12);
+  --log-badge-udp-color: #2563eb;
+  --log-badge-dns-bg: rgba(139, 92, 246, 0.12);
+  --log-badge-dns-color: #7c3aed;
+  --log-badge-rule-bg: rgba(245, 158, 11, 0.12);
+  --log-badge-rule-color: #d97706;
+  --log-badge-sniffer-bg: rgba(6, 182, 212, 0.12);
+  --log-badge-sniffer-color: #0891b2;
+  --log-badge-inbound-bg: rgba(99, 102, 241, 0.12);
+  --log-badge-inbound-color: #4f46e5;
+  --log-badge-tag-bg: rgba(100, 116, 139, 0.12);
+  --log-badge-tag-color: #475569;
 }
 
 .dark {
@@ -235,6 +249,20 @@
   --log-badge-warn-color: #0f172a;
   --log-badge-error-bg: #7f1d1d;
   --log-badge-error-color: #fff;
+  --log-badge-tcp-bg: rgba(34, 197, 94, 0.12);
+  --log-badge-tcp-color: #4ade80;
+  --log-badge-udp-bg: rgba(59, 130, 246, 0.12);
+  --log-badge-udp-color: #60a5fa;
+  --log-badge-dns-bg: rgba(139, 92, 246, 0.12);
+  --log-badge-dns-color: #a78bfa;
+  --log-badge-rule-bg: rgba(245, 158, 11, 0.12);
+  --log-badge-rule-color: #fbbf24;
+  --log-badge-sniffer-bg: rgba(6, 182, 212, 0.12);
+  --log-badge-sniffer-color: #22d3ee;
+  --log-badge-inbound-bg: rgba(99, 102, 241, 0.12);
+  --log-badge-inbound-color: #818cf8;
+  --log-badge-tag-bg: rgba(148, 163, 184, 0.12);
+  --log-badge-tag-color: #cbd5e1;
 }
 
 @theme inline {
@@ -474,6 +502,46 @@
 .log-badge-fatal {
   background: var(--log-badge-error-bg);
   color: var(--log-badge-error-color);
+}
+.log-badge-tcp,
+.log-badge-udp,
+.log-badge-dns,
+.log-badge-rule,
+.log-badge-sniffer,
+.log-badge-inbound,
+.log-badge-tag {
+  width: auto;
+  padding: 4px 8px 3px 8px;
+  font-weight: 500;
+  border: none;
+}
+.log-badge-tcp {
+  background: var(--log-badge-tcp-bg);
+  color: var(--log-badge-tcp-color);
+}
+.log-badge-udp {
+  background: var(--log-badge-udp-bg);
+  color: var(--log-badge-udp-color);
+}
+.log-badge-dns {
+  background: var(--log-badge-dns-bg);
+  color: var(--log-badge-dns-color);
+}
+.log-badge-rule {
+  background: var(--log-badge-rule-bg);
+  color: var(--log-badge-rule-color);
+}
+.log-badge-sniffer {
+  background: var(--log-badge-sniffer-bg);
+  color: var(--log-badge-sniffer-color);
+}
+.log-badge-inbound {
+  background: var(--log-badge-inbound-bg);
+  color: var(--log-badge-inbound-color);
+}
+.log-badge-tag {
+  background: var(--log-badge-tag-bg);
+  color: var(--log-badge-tag-color);
 }
 
 .status-badge-custom {

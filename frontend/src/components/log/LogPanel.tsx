@@ -9,19 +9,118 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { LOCAL_ROUTER_ID, isRouterSelectable, routerId } from '../../lib/multi-routers/model'
 import { useRoutersStore } from '../../lib/multi-routers/store'
-import { useSettings } from '../../lib/store'
+import { useAppContext, useSettings } from '../../lib/store'
 import { cn } from '../../lib/utils'
 import type { WsMessage } from '../../lib/websocket'
-import { useWebSocket } from '../../lib/websocket'
+import { clashWsUrl, useWebSocket } from '../../lib/websocket'
 import { AddRouterDialog } from './multi-routers/AddRouterDialog'
 import { RoutersListPanel } from './multi-routers/RoutersListPanel'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '../ui/input-group'
 import { ClearIcon } from '../ui/clear-icon'
 
 const LOG_FILES = ['error.log', 'access.log']
+const MIHOMO_LOG_LEVELS = {
+  'Mihomo (Debug)': 'debug',
+  'Mihomo (Info)': 'info',
+  'Mihomo (Warning)': 'warning',
+  'Mihomo (Error)': 'error',
+} as const
+const MIHOMO_LOG_FILES = Object.keys(MIHOMO_LOG_LEVELS) as (keyof typeof MIHOMO_LOG_LEVELS)[]
 const MAX_LINES = 1000
 
+interface MihomoLogMessage {
+  type?: string
+  payload?: string
+  time?: string
+  level?: string
+  message?: string
+  fields?: unknown[]
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
+function formatMihomoTime(rawTime: string | undefined, tzOffsetHours: number): string {
+  if (rawTime) return rawTime
+  const now = new Date(Date.now() + tzOffsetHours * 3600_000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`
+}
+
+const MIHOMO_TAG_BADGES: Record<string, string> = {
+  tcp: 'tcp',
+  udp: 'udp',
+  dns: 'dns',
+  fakeip: 'dns',
+  rule: 'rule',
+  rules: 'rule',
+  sniffer: 'sniffer',
+  tun: 'inbound',
+  tproxy: 'inbound',
+  redir: 'inbound',
+  mixed: 'inbound',
+  http: 'inbound',
+  https: 'inbound',
+  socks: 'inbound',
+  inbound: 'inbound',
+  api: 'tag',
+  provider: 'tag',
+  proxy: 'tag',
+  config: 'tag',
+  ntp: 'tag',
+  tls: 'tag',
+  quic: 'tag',
+  icmp: 'tag',
+  mitm: 'tag',
+  dhcp: 'tag',
+  geo: 'tag',
+  geoip: 'tag',
+  geosite: 'tag',
+  smart: 'tag',
+  healthcheck: 'tag',
+}
+const MIHOMO_TAG_RE = /\[([A-Za-z]+)\]/g
+
+function formatMihomoLogLine(data: MihomoLogMessage, tzOffsetHours: number): { html: string; plain: string } | null {
+  const rawLevel = (data.level ?? data.type ?? '').toLowerCase()
+  const rawMessage = data.message ?? data.payload
+  if (!rawLevel || rawMessage == null) return null
+
+  const cls =
+    rawLevel === 'warning' || rawLevel === 'warn'
+      ? 'warn'
+      : rawLevel === 'debug' || rawLevel === 'info' || rawLevel === 'error' || rawLevel === 'fatal'
+        ? rawLevel
+        : 'info'
+  const label = cls.toUpperCase()
+  const time = formatMihomoTime(data.time, tzOffsetHours)
+  const extraFields =
+    Array.isArray(data.fields) && data.fields.length > 0
+      ? ` ${data.fields.map((f) => (typeof f === 'string' ? f : JSON.stringify(f))).join(' ')}`
+      : ''
+  const fullMessage = `${rawMessage}${extraFields}`
+  const escaped = escapeHtml(fullMessage).replace(MIHOMO_TAG_RE, (match, tag: string) => {
+    const badgeCls = MIHOMO_TAG_BADGES[tag.toLowerCase()]
+    if (!badgeCls) return match
+    return `<span class="log-badge log-badge-${badgeCls}" data-filter="${tag}">${tag}</span>`
+  })
+
+  const html = `<div class="log-line">${escapeHtml(time)} <span class="log-badge log-badge-${cls}" data-filter="${label}">${label}</span> ${escaped}</div>`
+  const plain = `${time} ${label} ${fullMessage}`.toLowerCase()
+  return { html, plain }
+}
+
 export function LogPanel({ embedded = false }: { embedded?: boolean }) {
+  const {
+    state: { currentCore, serviceStatus, clashApiPort, clashApiSecret, clashApiUnix },
+  } = useAppContext()
+  const isMihomoCore = currentCore === 'mihomo'
   const timezone = useSettings((s) => s.timezone)
   const multiRouter = useSettings((s) => s.multiRouter)
   const routers = useRoutersStore((s) => s.routers)
@@ -41,6 +140,7 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
   const showRoutersToolbar = multiRouter && panelTab === 'routers'
   const [filter, setFilter] = useState('')
   const [currentFile, setCurrentFile] = useState('error.log')
+  const mihomoLevel = currentFile in MIHOMO_LOG_LEVELS ? MIHOMO_LOG_LEVELS[currentFile as keyof typeof MIHOMO_LOG_LEVELS] : null
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [showScrollBtn, setShowScrollBtn] = useState(false)
   const [isAnimating, setIsAnimating] = useState(false)
@@ -52,6 +152,10 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
   const isFullscreenRef = useRef(false)
   const isAnimatingRef = useRef(false)
   const filterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const filterRef = useRef('')
+  const timezoneRef = useRef(timezone)
+  timezoneRef.current = timezone
+  const mihomoEntriesRef = useRef<{ html: string; plain: string }[]>([])
   const autoScrollRef = useRef(true)
   const linesRef = useRef<string[]>([])
   const scrollTickingRef = useRef(false)
@@ -135,24 +239,94 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
     [renderAll, appendLines]
   )
 
-  const ws = useWebSocket(handleMessage)
+  const ws = useWebSocket(handleMessage, !mihomoLevel)
+
+  const applyMihomoFilter = useCallback(
+    (query: string) => {
+      const q = query.trim().toLowerCase()
+      filterRef.current = q
+      const filtered = q ? mihomoEntriesRef.current.filter((e) => e.plain.includes(q)) : mihomoEntriesRef.current
+      renderAll(filtered.map((e) => e.html))
+    },
+    [renderAll]
+  )
 
   useEffect(() => {
-    ws.reload(filter)
+    if (!isMihomoCore && mihomoLevel) {
+      mihomoEntriesRef.current = []
+      setCurrentFile('error.log')
+      renderAll([])
+      ws.switchFile('error.log')
+    }
+  }, [isMihomoCore, mihomoLevel, renderAll, ws])
+
+  useEffect(() => {
+    if (!mihomoLevel || !isMihomoCore || serviceStatus !== 'running' || (!clashApiPort && !clashApiUnix)) return
+
+    let disposed = false
+    let socket: WebSocket | null = null
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined
+
+    const connect = () => {
+      const url = clashWsUrl(clashApiPort ?? '', 'logs', clashApiSecret, clashApiUnix, { level: mihomoLevel })
+      socket = new WebSocket(url)
+
+      socket.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data) as MihomoLogMessage
+          const entry = formatMihomoLogLine(data, timezoneRef.current)
+          if (!entry) return
+          mihomoEntriesRef.current.push(entry)
+          if (mihomoEntriesRef.current.length > MAX_LINES) {
+            mihomoEntriesRef.current.splice(0, mihomoEntriesRef.current.length - MAX_LINES)
+          }
+          const q = filterRef.current
+          if (!q || entry.plain.includes(q)) {
+            appendLines([entry.html])
+          }
+        } catch {
+          return
+        }
+      }
+
+      socket.onclose = () => {
+        if (disposed) return
+        reconnectTimer = setTimeout(connect, 1500)
+      }
+
+      socket.onerror = () => socket?.close()
+    }
+
+    connect()
+    return () => {
+      disposed = true
+      clearTimeout(reconnectTimer)
+      socket?.close()
+    }
+  }, [mihomoLevel, isMihomoCore, serviceStatus, clashApiPort, clashApiSecret, clashApiUnix, appendLines])
+
+  useEffect(() => {
+    if (!mihomoLevel) ws.reload(filter)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timezone])
 
   function switchFile(filename: string) {
     if (filename === currentFile) return
     setCurrentFile(filename)
+    mihomoEntriesRef.current = []
     renderAll([])
-    ws.switchFile(filename)
+    if (!(filename in MIHOMO_LOG_LEVELS)) {
+      ws.switchFile(filename)
+    }
   }
 
   function handleFilterChange(value: string) {
     setFilter(value)
     if (filterTimerRef.current) clearTimeout(filterTimerRef.current)
-    filterTimerRef.current = setTimeout(() => ws.applyFilter(value), 100)
+    filterTimerRef.current = setTimeout(() => {
+      if (mihomoLevel) applyMihomoFilter(value)
+      else ws.applyFilter(value)
+    }, 100)
   }
 
   const checkScrollPosition = useCallback(() => {
@@ -187,7 +361,8 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
     const level = badge.textContent
     if (filterTimerRef.current) clearTimeout(filterTimerRef.current)
     setFilter(level)
-    ws.applyFilter(level)
+    if (mihomoLevel) applyMihomoFilter(level)
+    else ws.applyFilter(level)
   }
 
   const toggleFullscreen = useCallback(() => {
@@ -373,7 +548,8 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
                             onClick={() => {
                               if (filterTimerRef.current) clearTimeout(filterTimerRef.current)
                               setFilter('')
-                              ws.applyFilter('')
+                              if (mihomoLevel) applyMihomoFilter('')
+                              else ws.applyFilter('')
                             }}
                             className="text-muted-foreground hover:text-destructive hover:bg-transparent!"
                           >
@@ -384,17 +560,23 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
                     </InputGroup>
                   </div>
                   <Select value={currentFile} onValueChange={switchFile}>
-                    <SelectTrigger className="min-w-0 flex-1 md:w-33 md:flex-none">
+                    <SelectTrigger popper className={cn('min-w-0 flex-1 md:flex-none', isMihomoCore ? 'md:w-42' : 'md:w-33')}>
                       <SelectValue />
                     </SelectTrigger>
 
-                    <SelectContent>
+                    <SelectContent position="popper" align="start" className="overflow-x-hidden">
                       <SelectGroup>
                         {LOG_FILES.map((f) => (
                           <SelectItem key={f} value={f} className="text-sm">
                             {f}
                           </SelectItem>
                         ))}
+                        {isMihomoCore &&
+                          MIHOMO_LOG_FILES.map((label) => (
+                            <SelectItem key={label} value={label} className="text-sm">
+                              {label}
+                            </SelectItem>
+                          ))}
                       </SelectGroup>
                     </SelectContent>
                   </Select>
@@ -402,7 +584,19 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
                     <Tooltip>
                       <TooltipTrigger
                         render={
-                          <Button variant="outline" size="icon" className="hover:text-destructive" onClick={() => ws.clearLog()}>
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            className="hover:text-destructive"
+                            onClick={() => {
+                              if (mihomoLevel) {
+                                mihomoEntriesRef.current = []
+                                renderAll([])
+                              } else {
+                                ws.clearLog()
+                              }
+                            }}
+                          >
                             <IconTrash />
                           </Button>
                         }

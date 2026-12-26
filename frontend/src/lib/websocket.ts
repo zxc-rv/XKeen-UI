@@ -5,13 +5,24 @@ const RECONNECT_DELAY_MS = 1000
 
 const socketUrl = (path: string) => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`
 
-export function clashWsUrl(port: string, path: string, secret?: string | null, unix?: string | null) {
+export function clashWsUrl(
+  port: string,
+  path: string,
+  secret?: string | null,
+  unix?: string | null,
+  extraParams?: Record<string, string>
+) {
   const normalizedPath = path.replace(/^\/+/, '')
   const params = new URLSearchParams()
   const useUnix = !!unix
   if (!useUnix && port) params.set('port', port)
   if (!useUnix && secret) params.set('secret', secret)
   if (useUnix && unix) params.set('unix', unix)
+  if (extraParams) {
+    for (const [key, value] of Object.entries(extraParams)) {
+      if (value) params.set(key, value)
+    }
+  }
   const qs = params.toString()
   return `${socketUrl(`/clash-ws/${normalizedPath}`)}${qs ? `?${qs}` : ''}`
 }
@@ -100,9 +111,9 @@ function useReconnectingSocket(getPath: () => string, onMessage: WsMessageHandle
   return socketRef
 }
 
-export function useWebSocket(onMessage: WsMessageHandler) {
+export function useWebSocket(onMessage: WsMessageHandler, enabled = true) {
   const currentFileRef = useRef('error.log')
-  const socketRef = useReconnectingSocket(() => `/ws/log?file=${currentFileRef.current}`, onMessage)
+  const socketRef = useReconnectingSocket(() => `/ws/log?file=${currentFileRef.current}`, onMessage, enabled)
 
   const send = useCallback(
     (data: object) => {
