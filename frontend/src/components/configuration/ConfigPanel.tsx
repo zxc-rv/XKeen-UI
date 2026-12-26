@@ -85,6 +85,7 @@ const loadConnections = () => import('./mihomo/Connections')
 const ConnectionsPanel = lazyLoad(loadConnections, 'ConnectionsPanel')
 const SelectorsPanel = lazyLoad(() => import('./mihomo/Selectors'), 'SelectorsPanel')
 const GlassLens = lazyLoad(() => import('../ui/liquid-glass/glass-lens'), 'GlassLens')
+import { AmneziaPanel } from './amnezia/AmneziaPanel'
 import { DnsPanel } from './mihomo/DnsPanel'
 import { getMihomoSectionHeaderLine, getMihomoSections, type MihomoSectionKey } from './mihomo/sectionNavigation'
 import { DISPLAY_EVENT, readSelectorDisplay, SelectorDisplaySettings } from './mihomo/SelectorDisplaySettings'
@@ -103,7 +104,7 @@ const BackupsModalContainer = memo(function BackupsModalContainer({ onRefreshCon
 })
 
 type ClashMode = 'rule' | 'global' | 'direct'
-export type PanelTab = 'selectors' | 'connections' | 'config' | 'dns' | 'log'
+export type PanelTab = 'selectors' | 'connections' | 'config' | 'dns' | 'log' | 'amnezia'
 type ApiResult = { success: boolean; error?: string }
 
 const HOT_RELOAD_UNAVAILABLE = 'Hot reload unavailable'
@@ -644,6 +645,7 @@ export function ConfigPanel({
   const guiLog = useSettings((s) => s.guiLog)
   const guiOutbounds = useSettings((s) => s.guiOutbounds)
   const multiRouter = useSettings((s) => s.multiRouter)
+  const amneziaEnabled = useSettings((s) => s.amnezia)
   const closeConnsOnApply = useSettings((s) => s.closeConnectionsOnApply)
   const hiddenConfigFiles = useSettings((s) => s.hiddenConfigFiles)
   const [configHistoryFile, setConfigHistoryFile] = useState<string | null>(null)
@@ -842,6 +844,10 @@ export function ConfigPanel({
       document.removeEventListener('touchmove', releaseLock, { capture: true })
     }
   }, [isNavCollapsible, currentPanel])
+
+  useEffect(() => {
+    if (!amneziaEnabled && activePanel === 'amnezia') changePanel('config')
+  }, [amneziaEnabled, activePanel, changePanel])
 
   useEffect(() => {
     if (currentPanel === 'config' && isEditorMounted) editorRef.current?.layout()
@@ -1506,6 +1512,7 @@ export function ConfigPanel({
         { value: 'connections', label: 'Соединения', icon: IconArrowsExchange, disabled: !isRunning },
         { value: 'dns', label: 'DNS', icon: IconWorld },
         { value: 'config', label: 'Конфиг', icon: IconFileCode },
+        ...(amneziaEnabled ? [{ value: 'amnezia' as const, label: 'Amnezia Premium', icon: IconGlobe }] : []),
         { value: 'log', label: logOnlyNav ? 'Журнал' : 'Статус', icon: IconTerminal2 },
       ]
     : [
@@ -1707,6 +1714,11 @@ export function ConfigPanel({
                       <TabsTrigger value="config" className="p-0 text-sm font-semibold md:text-lg">
                         Конфигурация
                       </TabsTrigger>
+                      {amneziaEnabled && (
+                        <TabsTrigger value="amnezia" className="p-0 text-sm font-semibold md:text-lg">
+                          Amnezia Premium
+                        </TabsTrigger>
+                      )}
                     </TabsList>
                   </Tabs>
                 </div>
@@ -1922,6 +1934,20 @@ export function ConfigPanel({
                     <LazyBoundary>
                       <DnsPanel active={currentPanel === 'dns'} />
                     </LazyBoundary>
+                  </div>
+                )}
+                {mountedPanels.has('amnezia') && (
+                  <div
+                    ref={(el) => {
+                      panelScrollRefs.current.amnezia = el
+                    }}
+                    className={cn(currentPanel !== 'amnezia' && 'hidden')}
+                  >
+                    <Suspense fallback={null}>
+                      <LazyBoundary>
+                        <AmneziaPanel active={currentPanel === 'amnezia'} />
+                      </LazyBoundary>
+                    </Suspense>
                   </div>
                 )}
               </>

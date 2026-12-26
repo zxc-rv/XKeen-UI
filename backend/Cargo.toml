@@ -4,13 +4,17 @@ version = "0.0.0"
 edition = "2024"
 
 [dependencies]
+aes = "0.8"
 argon2 = { version = "0.6" }
 axum = { version = "0.8", features = ["ws"] }
+base64 = "0.22"
+cbc = { version = "0.1", features = ["alloc"] }
 chrono = "0.4"
 clap = { version = "4", features = ["derive"] }
 colored = "3"
 dns-lookup = "4"
 flate2 = "1.1"
+getrandom = "0.2"
 futures-util = "0.3"
 http = "1.4.0"
 maxminddb = { version = "0.32.0", default-features = false, features = ["mmap"] }
@@ -27,6 +31,7 @@ nix = { version = "0.31", default-features = false, features = [
 notify = "8"
 prost = "0.14"
 regex-lite = "0.1.9"
+rand = "0.8"
 reqwest = { version = "0.12", default-features = false, features = [
   "json",
   "rustls-tls",
@@ -35,7 +40,9 @@ reqwest = { version = "0.12", default-features = false, features = [
   "cookies",
 ] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rsa = { version = "0.9", features = ["sha2", "std"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+sha2 = "0.10"
 webpki-roots = "1"
 rust-embed = { version = "8", features = ["axum"] }
 rustix = { version = "1.1", features = ["fs"] }
@@ -55,6 +62,7 @@ tokio-tungstenite = "0.30"
 tower-http = { version = "0.7", features = ["fs", "cors", "set-header"] }
 urlencoding = "2.1"
 uuid = { version = "1", features = ["v4"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
 yaml-rust2 = { version = "0.13", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 semver = "1.0.28"

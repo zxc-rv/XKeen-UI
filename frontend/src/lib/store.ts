@@ -50,6 +50,7 @@ const initialSettings: AppSettings = {
   timezone: 0,
   authEnabled: false,
   multiRouter: false,
+  amnezia: false,
   hiddenConfigFiles: [],
   configHistoryMaxSnapshots: 0,
   emojiFont: getStoredEmojiFont(),

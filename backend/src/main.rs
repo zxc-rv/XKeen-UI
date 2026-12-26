@@ -1,3 +1,4 @@
+mod amnezia;
 mod api_relay;
 mod auth;
 mod backuper;
@@ -515,10 +516,24 @@ async fn main() {
     #[cfg(any(target_arch = "aarch64", target_arch = "mips"))]
     tokio::spawn(xray_managed_subscriptions::scheduler(state.clone()));
 
+    tokio::spawn(amnezia::startup_check(state.clone()));
+
     let secure_api = Router::new()
         .route("/api/xray/subscriptions/fetch", post(xray_subscriptions::fetch))
         .merge(xray_subscriptions::preview_routes())
         .merge(xray_subscriptions::managed_routes())
+        .route("/api/amnezia/status", get(amnezia::get_status))
+        .route("/api/amnezia/account", get(amnezia::get_account))
+        .route("/api/amnezia/activate", post(amnezia::activate))
+        .route("/api/amnezia/select", post(amnezia::select_country))
+        .route("/api/amnezia/refresh", post(amnezia::refresh_config))
+        .route("/api/amnezia/protocol", post(amnezia::set_protocol))
+        .route("/api/amnezia/config", get(amnezia::get_config))
+        .route("/api/amnezia/delete", post(amnezia::delete))
+        .route(
+            "/api/amnezia/favorites",
+            get(amnezia::get_favorites).put(amnezia::put_favorites),
+        )
         .route(
             "/api/control",
             get(controller::get_control).post(controller::post_control),
