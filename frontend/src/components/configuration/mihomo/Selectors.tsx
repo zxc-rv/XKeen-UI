@@ -1917,7 +1917,7 @@ const SelectorRow = memo(function SelectorRow({
               collapsed ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
             )}
           >
-            <div className={cn('min-h-0', collapsed ? 'overflow-visible' : 'overflow-hidden')}>
+            <div className={cn('min-h-0 min-w-0', collapsed ? 'overflow-visible' : 'overflow-hidden')}>
               {mountCombobox ? (
                 <SelectorCombobox
                   key={selectorName}
@@ -1951,7 +1951,7 @@ const SelectorRow = memo(function SelectorRow({
               collapsed ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
             )}
           >
-            <div className={cn('min-h-0', collapsed ? 'overflow-visible' : 'overflow-hidden')}>
+            <div className={cn('min-h-0 min-w-0', collapsed ? 'overflow-visible' : 'overflow-hidden')}>
               {mountCombobox ? (
                 <SelectorCombobox
                   key={selectorName}
