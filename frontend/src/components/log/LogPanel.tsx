@@ -654,7 +654,7 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
                     <EmptyMedia variant="icon" className="size-8.5">
                       <IconFile className="text-muted-foreground size-5" />
                     </EmptyMedia>
-                    <EmptyTitle className="text-ring font-mono text-[13px] tracking-normal">Журнал пуст</EmptyTitle>
+                    <EmptyTitle className="text-ring text-sm tracking-wide">Журнал пуст</EmptyTitle>
                   </Empty>
                 )}
                 <div
