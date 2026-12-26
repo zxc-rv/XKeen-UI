@@ -709,7 +709,7 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
                     </InputGroupAddon>
                   </InputGroup>
                   <Select value={dnsQueryType} items={DNS_QUERY_TYPE_ITEMS} onValueChange={(v) => setDnsQueryType(v)}>
-                    <SelectTrigger popper className="w-32 shrink-0">
+                    <SelectTrigger popper className="w-28 shrink-0">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent position="popper">
