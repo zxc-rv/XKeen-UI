@@ -167,6 +167,27 @@
   --log-badge-warn-color: #f8fafc;
   --log-badge-error-bg: #ef4444;
   --log-badge-error-color: #fff;
+  --log-badge-tcp-bg: #ecfdf5;
+  --log-badge-tcp-color: #059669;
+  --log-badge-tcp-border: #a7f3d0;
+  --log-badge-udp-bg: #eff6ff;
+  --log-badge-udp-color: #2563eb;
+  --log-badge-udp-border: #bfdbfe;
+  --log-badge-dns-bg: #f5f3ff;
+  --log-badge-dns-color: #7c3aed;
+  --log-badge-dns-border: #ddd6fe;
+  --log-badge-rule-bg: #fffbeb;
+  --log-badge-rule-color: #d97706;
+  --log-badge-rule-border: #fde68a;
+  --log-badge-sniffer-bg: #ecfeff;
+  --log-badge-sniffer-color: #0891b2;
+  --log-badge-sniffer-border: #a5f3fc;
+  --log-badge-inbound-bg: #eef2ff;
+  --log-badge-inbound-color: #4f46e5;
+  --log-badge-inbound-border: #c7d2fe;
+  --log-badge-tag-bg: #f1f5f9;
+  --log-badge-tag-color: #475569;
+  --log-badge-tag-border: #cbd5e1;
 }
 
 .dark {
@@ -235,6 +256,27 @@
   --log-badge-warn-color: #0f172a;
   --log-badge-error-bg: #7f1d1d;
   --log-badge-error-color: #fff;
+  --log-badge-tcp-bg: rgba(16, 185, 129, 0.16);
+  --log-badge-tcp-color: #34d399;
+  --log-badge-tcp-border: rgba(16, 185, 129, 0.35);
+  --log-badge-udp-bg: rgba(59, 130, 246, 0.18);
+  --log-badge-udp-color: #60a5fa;
+  --log-badge-udp-border: rgba(59, 130, 246, 0.35);
+  --log-badge-dns-bg: rgba(139, 92, 246, 0.18);
+  --log-badge-dns-color: #a78bfa;
+  --log-badge-dns-border: rgba(139, 92, 246, 0.35);
+  --log-badge-rule-bg: rgba(245, 158, 11, 0.16);
+  --log-badge-rule-color: #fbbf24;
+  --log-badge-rule-border: rgba(245, 158, 11, 0.35);
+  --log-badge-sniffer-bg: rgba(6, 182, 212, 0.16);
+  --log-badge-sniffer-color: #22d3ee;
+  --log-badge-sniffer-border: rgba(6, 182, 212, 0.35);
+  --log-badge-inbound-bg: rgba(99, 102, 241, 0.18);
+  --log-badge-inbound-color: #818cf8;
+  --log-badge-inbound-border: rgba(99, 102, 241, 0.35);
+  --log-badge-tag-bg: rgba(148, 163, 184, 0.14);
+  --log-badge-tag-color: #cbd5e1;
+  --log-badge-tag-border: rgba(148, 163, 184, 0.3);
 }
 
 @theme inline {
@@ -474,6 +516,51 @@
 .log-badge-fatal {
   background: var(--log-badge-error-bg);
   color: var(--log-badge-error-color);
+}
+.log-badge-tcp,
+.log-badge-udp,
+.log-badge-dns,
+.log-badge-rule,
+.log-badge-sniffer,
+.log-badge-inbound,
+.log-badge-tag {
+  width: auto;
+  padding: 3px 7px;
+}
+.log-badge-tcp {
+  background: var(--log-badge-tcp-bg);
+  color: var(--log-badge-tcp-color);
+  border: 1px solid var(--log-badge-tcp-border);
+}
+.log-badge-udp {
+  background: var(--log-badge-udp-bg);
+  color: var(--log-badge-udp-color);
+  border: 1px solid var(--log-badge-udp-border);
+}
+.log-badge-dns {
+  background: var(--log-badge-dns-bg);
+  color: var(--log-badge-dns-color);
+  border: 1px solid var(--log-badge-dns-border);
+}
+.log-badge-rule {
+  background: var(--log-badge-rule-bg);
+  color: var(--log-badge-rule-color);
+  border: 1px solid var(--log-badge-rule-border);
+}
+.log-badge-sniffer {
+  background: var(--log-badge-sniffer-bg);
+  color: var(--log-badge-sniffer-color);
+  border: 1px solid var(--log-badge-sniffer-border);
+}
+.log-badge-inbound {
+  background: var(--log-badge-inbound-bg);
+  color: var(--log-badge-inbound-color);
+  border: 1px solid var(--log-badge-inbound-border);
+}
+.log-badge-tag {
+  background: var(--log-badge-tag-bg);
+  color: var(--log-badge-tag-color);
+  border: 1px solid var(--log-badge-tag-border);
 }
 
 .status-badge-custom {
