@@ -26,7 +26,7 @@ import { IconAlertCircle, IconDeviceFloppy, IconInfoCircle, IconSearch, IconTras
 import * as jsyaml from 'js-yaml'
 import { isMap, isNode, isSeq, parseDocument, YAMLMap, type Document } from 'yaml'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { fetchAsn, getCachedAsn } from '@/lib/utils'
+import { copyText, fetchAsn, getCachedAsn } from '@/lib/utils'
 import { apiCall, clashFetch } from '../../../lib/api'
 import { useAppContext, useDnsStatusStore, fetchDnsStatus } from '../../../lib/store'
 import type { Config } from '../../../lib/types'
@@ -755,27 +755,47 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {dnsQueryResult.Answer.map((record, index) => (
-                            <TableRow key={`${record.name ?? ''}-${record.type ?? ''}-${index}`} className="hover:bg-transparent">
-                              <TableCell className="px-2.5 py-1.5">
-                                <Badge variant="outline" className="h-4.5 rounded-full px-1.5 text-xs font-normal tracking-wider">
-                                  {formatDnsRecordType(record.type)}
-                                </Badge>
-                              </TableCell>
-                              <TableCell className="w-full px-2.5 py-1.5 whitespace-normal">
-                                <div className="flex min-w-0 items-center gap-1.5">
-                                  <span className={record.type === 1 ? 'shrink-0' : 'min-w-0 break-all'}>{record.data ?? '—'}</span>
-                                  {(record.type === 1 || record.type === 28) && record.data && (
-                                    <AsnLookup key={record.data} ip={record.data} />
+                          {dnsQueryResult.Answer.map((record, index) => {
+                            const recordKey = `${record.name ?? ''}-${record.type ?? ''}-${index}`
+                            const isAddress = (record.type === 1 || record.type === 28) && !!record.data
+                            return (
+                              <TableRow key={recordKey} className="hover:bg-transparent">
+                                <TableCell className="px-2.5 py-1.5">
+                                  <Badge variant="outline" className="h-4.5 rounded-full px-1.5 text-xs font-normal tracking-wider">
+                                    {formatDnsRecordType(record.type)}
+                                  </Badge>
+                                </TableCell>
+                                <TableCell className="w-full px-2.5 py-1.5 whitespace-normal">
+                                  <div className="flex min-w-0 items-center gap-1.5">
+                                    {isAddress ? (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void copyText(record.data!).then((ok) =>
+                                            ok ? showToast('Скопировано') : showToast('Ошибка копирования', 'error')
+                                          )
+                                        }
+                                        className={`w-fit max-w-full cursor-pointer text-left hover:text-blue-400 ${record.type === 1 ? 'shrink-0' : 'min-w-0 break-all'}`}
+                                      >
+                                        {record.data}
+                                      </button>
+                                    ) : (
+                                      <span className="min-w-0 break-all">{record.data ?? '—'}</span>
+                                    )}
+                                    {(record.type === 1 || record.type === 28) && record.data && (
+                                      <AsnLookup key={record.data} ip={record.data} />
+                                    )}
+                                  </div>
+                                  {record.name && (
+                                    <span className="text-muted-foreground mt-0.5 block truncate text-xs">{record.name}</span>
                                   )}
-                                </div>
-                                {record.name && <span className="text-muted-foreground mt-0.5 block truncate text-xs">{record.name}</span>}
-                              </TableCell>
-                              <TableCell className="text-muted-foreground px-2.5 py-1.5 text-right tabular-nums">
-                                {record.TTL ?? '—'}
-                              </TableCell>
-                            </TableRow>
-                          ))}
+                                </TableCell>
+                                <TableCell className="text-muted-foreground px-2.5 py-1.5 text-right tabular-nums">
+                                  {record.TTL ?? '—'}
+                                </TableCell>
+                              </TableRow>
+                            )
+                          })}
                         </TableBody>
                       </Table>
                     ) : (
