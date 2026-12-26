@@ -2295,7 +2295,7 @@ export function SelectorsPanel({ clashApiPort, mode, clashApiSecret, clashApiUni
 
   if (loading) {
     return (
-      <div className="text-muted-foreground absolute inset-x-2.5 top-1.5 bottom-4 flex items-center justify-center text-sm md:inset-4">
+      <div className="text-muted-foreground absolute inset-x-2.5 top-2.5 bottom-4 flex items-center justify-center text-sm md:inset-4">
         <Spinner className="mr-2 size-5" /> Загрузка...
       </div>
     )
@@ -2303,7 +2303,7 @@ export function SelectorsPanel({ clashApiPort, mode, clashApiSecret, clashApiUni
 
   if (error || selectorNames.length === 0) {
     return (
-      <div className="absolute inset-x-2.5 top-1.5 bottom-4 md:inset-4">
+      <div className="absolute inset-x-2.5 top-2.5 bottom-4 md:inset-4">
         <Empty className="text-muted-foreground border-border absolute inset-0 gap-3 rounded-xl border border-dashed">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -2332,7 +2332,7 @@ export function SelectorsPanel({ clashApiPort, mode, clashApiSecret, clashApiUni
       <TooltipProvider delayDuration={500}>
         <div
           data-panel-scroll
-          className="absolute inset-x-0 top-1.5 bottom-0 scrollbar-thin overflow-y-auto px-2.5 pb-[var(--mobile-panel-content-clearance)] md:inset-y-4 md:[scrollbar-gutter:stable] md:pr-2 md:pb-0 md:pl-4 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+          className="absolute inset-x-0 top-2.5 bottom-0 scrollbar-thin overflow-y-auto px-2.5 pb-[var(--mobile-panel-content-clearance)] md:inset-y-4 md:[scrollbar-gutter:stable] md:pr-2 md:pb-0 md:pl-4 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
         >
           {display === 'double_column' || display === 'triple_column' ? (
             <div className="flex items-start gap-4">
