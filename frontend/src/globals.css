@@ -404,7 +404,24 @@
  * indicator.
  */
 .mobile-panel-nav {
+  --mobile-nav-track-width: calc(100vw - 3.375rem - 2px);
   bottom: 0.5rem;
+}
+
+@layer components {
+  .mobile-panel-nav[data-nav-motion='collapsed'] :is([data-nav-fade], [data-glass-host] > canvas) {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .mobile-panel-nav[data-nav-motion] :is([data-nav-fade], [data-glass-host] > canvas) {
+      transition: opacity 120ms ease-out;
+    }
+
+    .mobile-panel-nav[data-nav-motion='expanded'] :is([data-nav-fade], [data-glass-host] > canvas) {
+      transition: opacity 190ms ease-out 105ms;
+    }
+  }
 }
 
 @media (max-width: 767px) {
