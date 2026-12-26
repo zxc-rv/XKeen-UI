@@ -805,7 +805,8 @@ export function ConfigPanel({
       }
     }
   }, [serviceStatus, selectorsStatusBar, isCoreMihomo, isMobile, changePanel])
-  const isNavCollapsible = isMobile && collapseMobileNav && COLLAPSIBLE_NAV_PANELS.includes(currentPanel)
+  const animateMobileNav = isMobile && collapseMobileNav
+  const isNavCollapsible = animateMobileNav && COLLAPSIBLE_NAV_PANELS.includes(currentPanel)
   const isNavCollapsed = navCollapsed && isNavCollapsible
   useEffect(() => {
     if (!isNavCollapsible) {
@@ -1551,7 +1552,7 @@ export function ConfigPanel({
         className={cn(
           navSurface,
           isNavCollapsed ? 'pointer-events-auto size-13' : cn(navWidth, 'h-15'),
-          'transition-[width,height] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none'
+          animateMobileNav && 'transition-[width,height] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none'
         )}
       >
         <button
@@ -1563,8 +1564,9 @@ export function ConfigPanel({
             setNavCollapsed(false)
           }}
           className={cn(
-            'absolute inset-0 z-30 flex touch-manipulation items-center justify-center rounded-full text-[#0085F5] transition-opacity ease-out focus:outline-none dark:text-[#3399FF]',
-            isNavCollapsed ? 'opacity-100 delay-100 duration-200' : 'pointer-events-none opacity-0 duration-75'
+            'absolute inset-y-0 left-0 z-30 flex w-12.5 touch-manipulation items-center justify-center rounded-full text-[#0085F5] focus:outline-none dark:text-[#3399FF]',
+            animateMobileNav ? 'transition-opacity ease-out motion-reduce:transition-none' : 'transition-none',
+            isNavCollapsed ? 'opacity-100 delay-25 duration-145' : 'pointer-events-none opacity-0 delay-65 duration-125'
           )}
         >
           <ActiveNavIcon className="size-5.5" stroke={2.2} />
@@ -1574,9 +1576,10 @@ export function ConfigPanel({
           onValueChange={(value) => changePanel(value as PanelTab)}
           inert={isNavCollapsed}
           className={cn(
-            'gap-0 transition-opacity ease-out',
+            'gap-0',
             compactNav ? navWidth : 'w-[calc(100vw-3.375rem-2px)] shrink-0',
-            isNavCollapsed ? 'opacity-0 duration-100' : 'opacity-100 delay-100 duration-200'
+            animateMobileNav ? 'transition-opacity motion-reduce:transition-none' : 'transition-none',
+            isNavCollapsed ? 'opacity-0 duration-110 ease-out' : 'opacity-100 delay-55 duration-190 ease-linear'
           )}
         >
           <TabsList
