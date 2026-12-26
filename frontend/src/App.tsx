@@ -16,6 +16,7 @@ import { RouteTesterModal } from './components/modals/RouteTester'
 import { SettingsModal } from './components/modals/Settings'
 import { TemplateModal } from './components/modals/Templates'
 import { UpdateModal } from './components/modals/Update'
+import { XkeenCommandsModal } from './components/modals/XkeenCommands'
 import { StatusBar } from './components/status/StatusBar'
 import { Snow } from './components/ui/snow'
 import { useHolidayDecorations } from './lib/holiday-decorations'
@@ -144,6 +145,8 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const holidayDecorations = useHolidayDecorations((s) => s.enabled)
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false)
   const mountSubscriptions = useLazyMount(subscriptionsOpen)
+  const [xkeenCommandsOpen, setXkeenCommandsOpen] = useState(false)
+  const mountXkeenCommands = useLazyMount(xkeenCommandsOpen)
   const [activePanel, setActivePanel] = useState<PanelTab>('selectors')
   const statusBarVisible =
     selectorsStatusBar && activeCore === 'mihomo'
@@ -241,10 +244,10 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
 
         let isOutdatedCore = false
         const coreVersions: Record<string, string> = {}
-        for (const core of ['mihomo', 'xray']) {
+        for (const core of ['mihomo', 'xray', 'xkeen']) {
           if (data[core]?.version) {
             coreVersions[core] = data[core].version
-            if (data[core].outdated) isOutdatedCore = true
+            if (core !== 'xkeen' && data[core].outdated) isOutdatedCore = true
           }
         }
 
@@ -737,6 +740,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
         {holidayDecorations && <Snow />}
         <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-2 pt-0 pb-0 md:min-h-[auto] md:gap-3 md:py-3 md:pr-[max(0.75rem,env(safe-area-inset-right))] md:pl-[max(0.75rem,env(safe-area-inset-left))]">
           <StatusBar
+            onOpenXkeenCommands={() => setXkeenCommandsOpen(true)}
             onOpenCoreManage={() => openModal('showCoreManageModal')}
             onOpenSettings={() => openModal('showSettingsModal')}
             onRefreshStatus={() => void checkStatus()}
@@ -767,6 +771,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
       {activeCore === 'xray' && mountSubscriptions && (
         <XraySubscriptions open={subscriptionsOpen} onClose={() => setSubscriptionsOpen(false)} onImport={importXraySubscription} />
       )}
+      {mountXkeenCommands && <XkeenCommandsModal open={xkeenCommandsOpen} onOpenChange={setXkeenCommandsOpen} />}
       <ModalManager
         onSwitchCore={switchCore}
         onInstalled={onInstalled}
