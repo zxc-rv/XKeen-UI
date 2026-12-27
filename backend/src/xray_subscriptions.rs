@@ -272,8 +272,31 @@ fn prepare_subscription_addresses(
         .collect())
 }
 
+fn subscription_host(url: &Url) -> Result<&str, FetchError> {
+    match url.host_str() {
+        Some(host) if !host.is_empty() => Ok(host),
+        _ => Err(error("Укажите адрес подписки")),
+    }
+}
+
+fn parse_public_ip_host(host: &str) -> Result<Option<IpAddr>, FetchError> {
+    let raw = host.strip_prefix('[').and_then(|s| s.strip_suffix(']')).unwrap_or(host);
+    let Ok(ip) = raw.parse::<IpAddr>() else {
+        return Ok(None);
+    };
+    if !public_address(ip) {
+        return Err(error("Адрес подписки должен быть публичным"));
+    }
+    Ok(Some(ip))
+}
+
 async fn download(url: Url, headers: HeaderMap) -> Result<Downloaded, FetchError> {
     download_with_client(url, headers, async |host, port, cookies| {
+        if parse_public_ip_host(host)?.is_some() {
+            return subscription_client(cookies)
+                .build()
+                .map_err(|_| error("Не удалось создать запрос"));
+        }
         let resolved = crate::resolver::lookup_addresses(host, false).await;
         let addresses = prepare_subscription_addresses(host, port, resolved)?;
         subscription_client(cookies)
@@ -299,10 +322,7 @@ async fn download_with_client(
     let initial = url.clone();
     let cookies = Arc::new(Jar::default());
     for _ in 0..=4 {
-        let host = match url.domain() {
-            Some(host) if !host.is_empty() => host,
-            _ => return Err(error("Укажите доменное имя подписки")),
-        };
+        let host = subscription_host(&url)?;
         if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
             return Err(error("Нужен HTTPS URL без логина и пароля"));
         }
@@ -925,5 +945,49 @@ mod tests {
         let dns_msg = dns_err["error"].as_str().unwrap();
         assert!(dns_msg.contains("Не удалось разрешить домен sub.example"), "{dns_msg}");
         assert!(dns_msg.contains("IPv4: timeout; IPv6: nxdomain"), "{dns_msg}");
+    }
+
+    #[test]
+    fn subscription_host_accepts_domains_and_ip_literals() {
+        assert_eq!(
+            subscription_host(&Url::parse("https://sub.example.com/path").unwrap()).unwrap(),
+            "sub.example.com"
+        );
+        assert_eq!(
+            subscription_host(&Url::parse("https://1.2.3.4:8443/sub").unwrap()).unwrap(),
+            "1.2.3.4"
+        );
+        assert_eq!(
+            subscription_host(&Url::parse("https://[2606:4700:4700::1111]:8443/sub").unwrap()).unwrap(),
+            "[2606:4700:4700::1111]"
+        );
+        assert!(subscription_host(&Url::parse("mailto:user@example.com").unwrap()).is_err());
+    }
+
+    #[test]
+    fn parse_public_ip_host_distinguishes_domains_public_ips_and_private_ips() {
+        assert_eq!(parse_public_ip_host("sub.example.com").unwrap(), None);
+        assert_eq!(
+            parse_public_ip_host("1.1.1.1").unwrap(),
+            Some("1.1.1.1".parse().unwrap())
+        );
+        assert_eq!(
+            parse_public_ip_host("[2606:4700:4700::1111]").unwrap(),
+            Some("2606:4700:4700::1111".parse().unwrap())
+        );
+
+        for private in ["127.0.0.1", "192.168.1.1", "10.0.0.1", "[::1]", "[fc00::1]"] {
+            let (_, Json(err)) = parse_public_ip_host(private).unwrap_err();
+            assert_eq!(err["error"], "Адрес подписки должен быть публичным", "{private}");
+        }
+    }
+
+    #[tokio::test]
+    async fn download_rejects_private_ip_as_non_public_instead_of_requiring_domain() {
+        let url = Url::parse("https://127.0.0.1:8443/sub").unwrap();
+        let Err((_, Json(err))) = download(url, HeaderMap::new()).await else {
+            panic!("expected private IP error");
+        };
+        assert_eq!(err["error"], "Адрес подписки должен быть публичным");
     }
 }
