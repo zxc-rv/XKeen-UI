@@ -323,8 +323,8 @@ async fn download_with_client(
     let cookies = Arc::new(Jar::default());
     for _ in 0..=4 {
         let host = subscription_host(&url)?;
-        if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
-            return Err(error("Нужен HTTPS URL без логина и пароля"));
+        if url.scheme() != "https" {
+            return Err(error("URL должен начинаться с https://"));
         }
         let client = client_for(host, url.port_or_known_default().unwrap_or(443), cookies.clone()).await?;
         let request = || {
