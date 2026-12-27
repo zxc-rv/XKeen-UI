@@ -96,13 +96,13 @@ const AsnLookup = memo(function AsnLookup({ ip }: { ip: string }) {
   if (asnText !== undefined) {
     if (!asnText) {
       return (
-        <Badge variant="secondary" className="h-4.5 shrink-0 py-0 leading-none">
+        <Badge variant="secondary" className="py-0">
           Нет данных
         </Badge>
       )
     }
     return (
-      <Badge variant="sky" className="h-4.5 max-w-full min-w-0 shrink py-0 leading-none tabular-nums">
+      <Badge variant="sky" className="max-w-full min-w-0 shrink py-0 tabular-nums">
         <span className="truncate">{asnText}</span>
       </Badge>
     )
