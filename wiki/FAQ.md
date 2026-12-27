@@ -16,8 +16,8 @@ opkg print-architecture
 | Архитектура | Бинарник |
 |---|---|
 | `aarch64-3.10` | `xkeen-ui-arm64-v8a` |
-| `mipsel-3.4` | `xkeen-ui-mips32` |
-| `mips-3.4` | `xkeen-ui-mips32le` |
+| `mipsel-3.4` | `xkeen-ui-mips32le` |
+| `mips-3.4` | `xkeen-ui-mips32` |
 
 **2. Скачайте нужный файл из релиза, переименуйте и поместите его по пути `/opt/sbin/xkeen-ui`**
 
