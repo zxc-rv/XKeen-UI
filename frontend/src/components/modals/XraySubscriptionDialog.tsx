@@ -180,6 +180,18 @@ export function XraySubscriptionDialog({
   const subscriptionJson = JSON.stringify({ outbounds: selectedNodes }, null, 2)
   const visibleSelectedCount = visibleNodes.filter((node) => !excludedTags.has(String(node.tag))).length
   const showAddForm = addMode && !subscriptionPreview
+  const normalizedSubscriptionUrl = subscriptionUrl.trim().toLowerCase()
+  const subscriptionUrlMissingHttps =
+    normalizedSubscriptionUrl.length > 0 &&
+    !'https://'.startsWith(normalizedSubscriptionUrl) &&
+    !normalizedSubscriptionUrl.startsWith('https://')
+  const canLoadSubscription =
+    !subscriptionLoading &&
+    !pinging &&
+    !parsedExcludeRegex.error &&
+    !subscriptionPreview?.source &&
+    URL.canParse(subscriptionUrl.trim()) &&
+    new URL(subscriptionUrl.trim()).protocol === 'https:'
 
   function changeExcludeRegex(value: string) {
     setExcludeRegex(value)
@@ -266,9 +278,9 @@ export function XraySubscriptionDialog({
     if (!parsed.ok) {
       setSubscriptionPreview(null)
       const status = parsed.error.match(/\bHTTP\s+(\d{3})\b/i)?.[1]
-      const userAgentHint = status && status !== '429' ? ' Попробуйте выбрать другой User-Agent.' : ''
+      const userAgentHint = status && status !== '429' ? '\nПопробуйте выбрать другой User-Agent' : ''
       setSubscriptionError(parsed.error + userAgentHint)
-      if (userAgentHint) showToast(`Ответ провайдера HTTP ${status}. Попробуйте выбрать другой User-Agent.`, 'error')
+      if (userAgentHint) showToast(`Ответ провайдера HTTP ${status}. Попробуйте выбрать другой User-Agent`, 'error')
       return
     }
 
@@ -550,11 +562,12 @@ export function XraySubscriptionDialog({
                       <InputGroup>
                         <InputGroupInput
                           aria-label="URL подписки"
+                          aria-invalid={subscriptionUrlMissingHttps ? true : undefined}
                           placeholder="https://…"
                           value={subscriptionUrl}
                           disabled={subscriptionLoading}
                           onKeyDown={(event) => {
-                            if (event.key === 'Enter') void loadSubscription()
+                            if (event.key === 'Enter' && canLoadSubscription) void loadSubscription()
                           }}
                           onChange={(event) => {
                             const url = event.target.value
@@ -588,6 +601,12 @@ export function XraySubscriptionDialog({
                           </InputGroupAddon>
                         )}
                       </InputGroup>
+                      {subscriptionUrlMissingHttps && <p className="text-destructive text-sm">URL должен начинаться с https://</p>}
+                      {subscriptionError && (
+                        <p role="alert" className="text-destructive text-sm whitespace-pre-line">
+                          {subscriptionError}
+                        </p>
+                      )}
                     </div>
                   </fieldset>
 
@@ -629,24 +648,13 @@ export function XraySubscriptionDialog({
                       {parsedExcludeRegex.error && <p className="text-destructive text-xs">{parsedExcludeRegex.error}</p>}
                     </div>
                   </fieldset>
-
-                  {subscriptionError && (
-                    <p role="alert" className="text-destructive text-sm">
-                      {subscriptionError}
-                    </p>
-                  )}
                 </div>
               </div>
               <div className="border-border bg-muted/10 flex w-full shrink-0 border-t p-2">
                 <Button
                   size="sm"
                   className="min-w-0 flex-1 gap-1.5"
-                  disabled={
-                    subscriptionLoading ||
-                    Boolean(parsedExcludeRegex.error) ||
-                    !URL.canParse(subscriptionUrl.trim()) ||
-                    new URL(subscriptionUrl.trim()).protocol !== 'https:'
-                  }
+                  disabled={!canLoadSubscription}
                   onClick={() => void loadSubscription()}
                 >
                   {subscriptionLoading && <Spinner data-icon="inline-start" />}
@@ -800,11 +808,6 @@ export function XraySubscriptionDialog({
                         </FieldGroup>
                       )}
                     </fieldset>
-                    {subscriptionError && (
-                      <p role="alert" className="text-destructive text-sm">
-                        {subscriptionError}
-                      </p>
-                    )}
                     {subscriptionPreview && (
                       <fieldset className="border-border flex min-w-0 flex-col gap-2 rounded-lg border px-4 pt-1.5 pb-4">
                         <legend className="px-1 text-sm font-medium">Подключения</legend>
@@ -975,7 +978,7 @@ export function XraySubscriptionDialog({
                 {(!managedRecord || subscriptionPreview) && (
                   <Button
                     size="sm"
-                    className="min-w-0 flex-1 shrink gap-1.5 px-1.5  sm:px-2.5 max-sm:[&_svg]:hidden"
+                    className="min-w-0 flex-1 shrink gap-1.5 px-1.5 sm:px-2.5 max-sm:[&_svg]:hidden"
                     variant="outline"
                     disabled={
                       subscriptionLoading ||
@@ -1006,19 +1009,12 @@ export function XraySubscriptionDialog({
               <InputGroup>
                 <InputGroupInput
                   aria-label="URL подписки"
+                  aria-invalid={subscriptionUrlMissingHttps ? true : undefined}
                   placeholder="https://…"
                   value={subscriptionUrl}
                   disabled={subscriptionLoading || pinging}
                   onKeyDown={(event) => {
-                    if (
-                      event.key === 'Enter' &&
-                      !subscriptionLoading &&
-                      !pinging &&
-                      !subscriptionPreview?.source &&
-                      URL.canParse(subscriptionUrl.trim()) &&
-                      new URL(subscriptionUrl.trim()).protocol === 'https:'
-                    )
-                      void loadSubscription()
+                    if (event.key === 'Enter' && canLoadSubscription) void loadSubscription()
                   }}
                   onChange={(event) => {
                     const url = event.target.value
@@ -1051,17 +1047,14 @@ export function XraySubscriptionDialog({
                   </InputGroupAddon>
                 )}
               </InputGroup>
+              {subscriptionUrlMissingHttps && <p className="text-destructive text-sm">URL должен начинаться с https://</p>}
+              {subscriptionError && (
+                <p role="alert" className="text-destructive text-sm whitespace-pre-line">
+                  {subscriptionError}
+                </p>
+              )}
               {!subscriptionPreview?.source && (
-                <Button
-                  disabled={
-                    subscriptionLoading ||
-                    pinging ||
-                    Boolean(parsedExcludeRegex.error) ||
-                    !URL.canParse(subscriptionUrl.trim()) ||
-                    new URL(subscriptionUrl.trim()).protocol !== 'https:'
-                  }
-                  onClick={() => loadSubscription()}
-                >
+                <Button disabled={!canLoadSubscription} onClick={() => loadSubscription()}>
                   {subscriptionLoading && <Spinner data-icon="inline-start" />}
                   {subscriptionLoading ? 'Загрузка…' : 'Загрузить подписку'}
                 </Button>

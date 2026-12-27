@@ -64,7 +64,7 @@ fn combine_lookup_results(
 ) -> std::io::Result<Vec<SocketAddr>> {
     match (ipv4, ipv6) {
         (Err(v4_err), Err(v6_err)) => {
-            if v6_err.kind() == ErrorKind::Unsupported {
+            if v6_err.kind() == ErrorKind::Unsupported || v4_err.to_string() == v6_err.to_string() {
                 Err(v4_err)
             } else {
                 Err(Error::new(v4_err.kind(), format!("IPv4: {v4_err}; IPv6: {v6_err}")))
@@ -179,6 +179,17 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(v4_only_err.to_string(), "v4 timed out");
+    }
+
+    #[test]
+    fn combine_lookup_results_uses_a_single_reason_when_both_families_fail_identically() {
+        let reason = "failed to lookup address information: Name does not resolve";
+        let err = combine_lookup_results(
+            Err(Error::new(ErrorKind::NotFound, reason)),
+            Err(Error::new(ErrorKind::NotFound, reason)),
+        )
+        .unwrap_err();
+        assert_eq!(err.to_string(), reason);
     }
 
     #[test]
