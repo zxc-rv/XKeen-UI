@@ -116,6 +116,7 @@ type ApiResult = { success: boolean; error?: string }
 const HOT_RELOAD_UNAVAILABLE = 'Hot reload unavailable'
 
 const isXkeenFile = (file: string) => file.startsWith('/opt/etc/xkeen')
+const isMihomoYamlFile = (file: string) => /^\/opt\/etc\/mihomo\/[^/]+\.yaml$/i.test(file)
 const fileBaseName = (file: string) => file.split(/[\\/]/).pop() ?? file
 
 const findNeighborFile = (configs: Config[], removedFile: string, isAvailable: (file: string) => boolean) => {
@@ -980,6 +981,15 @@ export function ConfigPanel({
   const isJsonOrYaml = fileLanguage === 'json' || fileLanguage === 'yaml'
   const canSave = !isReloading && !!(activeConfig?.isDirty && validationState?.isValid)
   const canApply = canSave && isRunning && !isPending
+  const canReloadFromDisk = !!(
+    isCoreMihomo &&
+    activeConfig &&
+    !activeConfig.isDirty &&
+    isMihomoYamlFile(activeConfig.file) &&
+    isRunning &&
+    !isPending &&
+    !isReloading
+  )
   const canFormat = !!(isJsonOrYaml && validationState?.isValid)
   const validationErrorTitle = currentApplyError ? `Ошибка валидации ${capitalize(currentCore)}` : 'Ошибка валидации'
   const validationErrorDetail =
@@ -1715,16 +1725,23 @@ export function ConfigPanel({
         render={
           <Button
             size={isMobile ? 'lg' : 'default'}
-            disabled={!canApply}
+            disabled={!(canApply || canReloadFromDisk)}
             className={cn('bg-green-600 text-white hover:bg-green-700', isMobile && 'rounded-lg')}
-            onClick={() => saveAndApply()}
+            onClick={() => {
+              if (canApply) void saveAndApply()
+              else if (canReloadFromDisk) void reloadMihomoFromDisk()
+            }}
           >
-            <IconRefresh data-icon="inline-start" /> Применить
+            <IconRefresh data-icon="inline-start" className={cn(isReloading && 'animate-spin')} /> Применить
           </Button>
         }
       />
       <TooltipContent>
-        {isCoreMihomo ? 'Сохранить и применить. Правый клик — перечитать с диска' : 'Сохранить и перезапустить'}
+        {canReloadFromDisk
+          ? 'Перечитать конфигурацию с диска'
+          : isCoreMihomo
+            ? 'Сохранить и применить. Правый клик — перечитать с диска'
+            : 'Сохранить и перезапустить'}
       </TooltipContent>
     </Tooltip>
   )
@@ -2120,7 +2137,7 @@ export function ConfigPanel({
                       <ContextMenu>
                         <ContextMenuTrigger
                           className="inline-flex"
-                          tabIndex={canApply ? undefined : 0}
+                          tabIndex={canApply || canReloadFromDisk ? undefined : 0}
                           aria-label="Действия применения Mihomo"
                           aria-busy={isReloading}
                         >
