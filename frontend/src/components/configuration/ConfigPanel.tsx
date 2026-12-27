@@ -73,14 +73,7 @@ import { BackupsModal } from '../modals/Backups'
 import { ConfigHistoryView } from '../modals/ConfigHistory'
 import { ProvidersModal } from '../modals/Providers'
 import { XkeenCommandsModal } from '../modals/XkeenCommands'
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuGroup,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from '../ui/context-menu'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '../ui/context-menu'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '../ui/input-group'
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from '../ui/popover'
 import type { CodeMirrorRef } from './CodeMirror'
@@ -1738,9 +1731,9 @@ export function ConfigPanel({
       />
       <TooltipContent>
         {canReloadFromDisk
-          ? 'Перечитать конфигурацию с диска'
+          ? 'Перечитать конфигурацию'
           : isCoreMihomo
-            ? 'Сохранить и применить. Правый клик — перечитать с диска'
+            ? 'Сохранить и применить'
             : 'Сохранить и перезапустить'}
       </TooltipContent>
     </Tooltip>
@@ -2133,27 +2126,7 @@ export function ConfigPanel({
                   </div>
                 ) : (
                   <>
-                    {isCoreMihomo ? (
-                      <ContextMenu>
-                        <ContextMenuTrigger
-                          className="inline-flex"
-                          tabIndex={canApply || canReloadFromDisk ? undefined : 0}
-                          aria-label="Действия применения Mihomo"
-                          aria-busy={isReloading}
-                        >
-                          {applyControl}
-                        </ContextMenuTrigger>
-                        <ContextMenuContent>
-                          <ContextMenuGroup>
-                            <ContextMenuItem disabled={isPending || isReloading} onSelect={() => void reloadMihomoFromDisk()}>
-                              <IconRefresh /> Перечитать
-                            </ContextMenuItem>
-                          </ContextMenuGroup>
-                        </ContextMenuContent>
-                      </ContextMenu>
-                    ) : (
-                      applyControl
-                    )}
+                    {applyControl}
                     <Tooltip>
                       <TooltipTrigger
                         render={
