@@ -1389,6 +1389,24 @@ export function ConfigPanel({
         unix: activeClashApiUnix,
         body: {},
       })
+      if (closeConnsOnApply) {
+        try {
+          await clashFetch(activeClashApiPort ?? '', 'connections', {
+            method: 'DELETE',
+            secret: clashApiSecret,
+            unix: activeClashApiUnix,
+          })
+        } catch (error) {
+          showToast(
+            {
+              title: 'Конфигурация перечитана, но не удалось закрыть соединения',
+              body: error instanceof Error ? error.message : String(error),
+            },
+            'warning'
+          )
+          return
+        }
+      }
       showToast('Mihomo перечитал конфигурацию с диска', 'success')
     } catch (error) {
       showToast(
