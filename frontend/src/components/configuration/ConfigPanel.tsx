@@ -1407,11 +1407,11 @@ export function ConfigPanel({
           return
         }
       }
-      showToast('Mihomo перечитал конфигурацию с диска', 'success')
+      showToast('Конфигурация перечитана', 'success')
     } catch (error) {
       showToast(
         {
-          title: 'Не удалось перечитать конфигурацию Mihomo',
+          title: 'Не удалось перечитать конфигурацию',
           body: error instanceof Error ? error.message : String(error),
         },
         'error'
