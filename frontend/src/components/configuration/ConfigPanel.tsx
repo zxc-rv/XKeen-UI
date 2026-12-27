@@ -109,6 +109,7 @@ type ApiResult = { success: boolean; error?: string }
 const HOT_RELOAD_UNAVAILABLE = 'Hot reload unavailable'
 
 const isXkeenFile = (file: string) => file.startsWith('/opt/etc/xkeen')
+const isMihomoYamlFile = (file: string) => /^\/opt\/etc\/mihomo\/[^/]+\.yaml$/i.test(file)
 const fileBaseName = (file: string) => file.split(/[\\/]/).pop() ?? file
 
 const findNeighborFile = (configs: Config[], removedFile: string, isAvailable: (file: string) => boolean) => {
@@ -647,6 +648,7 @@ export function ConfigPanel({
   const closeConnsOnApply = useSettings((s) => s.closeConnectionsOnApply)
   const hiddenConfigFiles = useSettings((s) => s.hiddenConfigFiles)
   const [configHistoryFile, setConfigHistoryFile] = useState<string | null>(null)
+  const [isReloading, setIsReloading] = useState(false)
   const applyTargets = useRoutersStore((s) => s.applyTargets)
   const getMassTargets = () => {
     if (!multiRouter) return [LOCAL_ROUTER_ID]
@@ -970,8 +972,17 @@ export function ConfigPanel({
   const shownValidation = currentApplyError ? { ...currentApplyError, isValid: false } : validationState
   const fileLanguage = activeConfig ? getFileLanguage(activeConfig.file) : null
   const isJsonOrYaml = fileLanguage === 'json' || fileLanguage === 'yaml'
-  const canSave = !!(activeConfig?.isDirty && validationState?.isValid)
+  const canSave = !isReloading && !!(activeConfig?.isDirty && validationState?.isValid)
   const canApply = canSave && isRunning && !isPending
+  const canReloadFromDisk = !!(
+    isCoreMihomo &&
+    activeConfig &&
+    !activeConfig.isDirty &&
+    isMihomoYamlFile(activeConfig.file) &&
+    isRunning &&
+    !isPending &&
+    !isReloading
+  )
   const canFormat = !!(isJsonOrYaml && validationState?.isValid)
   const validationErrorTitle = currentApplyError ? `Ошибка валидации ${capitalize(currentCore)}` : 'Ошибка валидации'
   const validationErrorDetail =
@@ -1179,6 +1190,7 @@ export function ConfigPanel({
   }
 
   async function saveCurrentConfig(force = false) {
+    if (isReloading) return
     const targetIndex = activeIndexRef.current
     const cfg = configsRef.current[targetIndex]
     if (!cfg || !editorRef.current) return
@@ -1329,6 +1341,7 @@ export function ConfigPanel({
   }
 
   async function saveAndApply(force = false) {
+    if (isReloading) return
     const targetIndex = activeIndexRef.current
     const cfg = configsRef.current[targetIndex]
     if (!cfg || !editorRef.current) return
@@ -1355,6 +1368,57 @@ export function ConfigPanel({
     }
 
     await executeApply(targets, cfg, content, targetIndex)
+  }
+
+  async function reloadMihomoFromDisk() {
+    if (!isCoreMihomo || isPending || isReloading) return
+    if (!isRunning) {
+      showToast('Mihomo остановлен', 'error')
+      return
+    }
+    if (!activeClashApiPort && !activeClashApiUnix) {
+      showToast('Clash API недоступен: не настроен порт или Unix-сокет', 'error')
+      return
+    }
+
+    setIsReloading(true)
+    try {
+      await clashFetch(activeClashApiPort ?? '', 'configs?force=true', {
+        method: 'PUT',
+        secret: clashApiSecret,
+        unix: activeClashApiUnix,
+        body: {},
+      })
+      if (closeConnsOnApply) {
+        try {
+          await clashFetch(activeClashApiPort ?? '', 'connections', {
+            method: 'DELETE',
+            secret: clashApiSecret,
+            unix: activeClashApiUnix,
+          })
+        } catch (error) {
+          showToast(
+            {
+              title: 'Конфигурация перечитана, но не удалось закрыть соединения',
+              body: error instanceof Error ? error.message : String(error),
+            },
+            'warning'
+          )
+          return
+        }
+      }
+      showToast('Конфигурация перечитана', 'success')
+    } catch (error) {
+      showToast(
+        {
+          title: 'Не удалось перечитать конфигурацию',
+          body: error instanceof Error ? error.message : String(error),
+        },
+        'error'
+      )
+    } finally {
+      setIsReloading(false)
+    }
   }
 
   async function executeQuickBackup(targets: string[]) {
@@ -1664,6 +1728,33 @@ export function ConfigPanel({
         </Tabs>
       </div>
     </div>
+  )
+
+  const applyControl = (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size={isMobile ? 'lg' : 'default'}
+            disabled={!(canApply || canReloadFromDisk)}
+            className={cn('bg-green-600 text-white hover:bg-green-700', isMobile && 'rounded-lg')}
+            onClick={() => {
+              if (canApply) void saveAndApply()
+              else if (canReloadFromDisk) void reloadMihomoFromDisk()
+            }}
+          >
+            <IconRefresh data-icon="inline-start" className={cn(isReloading && 'animate-spin')} /> Применить
+          </Button>
+        }
+      />
+      <TooltipContent>
+        {canReloadFromDisk
+          ? 'Перечитать конфигурацию'
+          : isCoreMihomo
+            ? 'Сохранить и применить'
+            : 'Сохранить и перезапустить'}
+      </TooltipContent>
+    </Tooltip>
   )
 
   return (
@@ -2053,21 +2144,7 @@ export function ConfigPanel({
                   </div>
                 ) : (
                   <>
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <Button
-                            size={isMobile ? 'lg' : 'default'}
-                            disabled={!canApply}
-                            className={cn('bg-green-600 text-white hover:bg-green-700', isMobile && 'rounded-lg')}
-                            onClick={() => saveAndApply()}
-                          >
-                            <IconRefresh data-icon="inline-start" /> Применить
-                          </Button>
-                        }
-                      />
-                      <TooltipContent>Сохранить и перезапустить</TooltipContent>
-                    </Tooltip>
+                    {applyControl}
                     <Tooltip>
                       <TooltipTrigger
                         render={
