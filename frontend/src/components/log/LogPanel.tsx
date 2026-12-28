@@ -38,12 +38,7 @@ interface MihomoLogMessage {
 }
 
 function escapeHtml(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;')
 }
 
 function formatMihomoTime(rawTime: string | undefined, tzOffsetHours: number): string {
@@ -121,6 +116,7 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
     state: { currentCore, serviceStatus, clashApiPort, clashApiSecret, clashApiUnix },
   } = useAppContext()
   const isMihomoCore = currentCore === 'mihomo'
+  const hasClashApi = isMihomoCore && serviceStatus === 'running' && (!!clashApiPort || !!clashApiUnix)
   const timezone = useSettings((s) => s.timezone)
   const multiRouter = useSettings((s) => s.multiRouter)
   const routers = useRoutersStore((s) => s.routers)
@@ -252,16 +248,16 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
   )
 
   useEffect(() => {
-    if (!isMihomoCore && mihomoLevel) {
+    if (!hasClashApi && mihomoLevel) {
       mihomoEntriesRef.current = []
       setCurrentFile('error.log')
       renderAll([])
       ws.switchFile('error.log')
     }
-  }, [isMihomoCore, mihomoLevel, renderAll, ws])
+  }, [hasClashApi, mihomoLevel, renderAll, ws])
 
   useEffect(() => {
-    if (!mihomoLevel || !isMihomoCore || serviceStatus !== 'running' || (!clashApiPort && !clashApiUnix)) return
+    if (!mihomoLevel || !hasClashApi) return
 
     let disposed = false
     let socket: WebSocket | null = null
@@ -303,7 +299,7 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
       clearTimeout(reconnectTimer)
       socket?.close()
     }
-  }, [mihomoLevel, isMihomoCore, serviceStatus, clashApiPort, clashApiSecret, clashApiUnix, appendLines])
+  }, [mihomoLevel, hasClashApi, clashApiPort, clashApiSecret, clashApiUnix, appendLines])
 
   useEffect(() => {
     if (!mihomoLevel) ws.reload(filter)
@@ -560,7 +556,7 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
                     </InputGroup>
                   </div>
                   <Select value={currentFile} onValueChange={switchFile}>
-                    <SelectTrigger popper className={cn('min-w-0 flex-1 md:flex-none', isMihomoCore ? 'md:w-42' : 'md:w-33')}>
+                    <SelectTrigger popper className={cn('min-w-0 flex-1 md:flex-none', hasClashApi ? 'md:w-42' : 'md:w-33')}>
                       <SelectValue />
                     </SelectTrigger>
 
@@ -571,7 +567,7 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
                             {f}
                           </SelectItem>
                         ))}
-                        {isMihomoCore &&
+                        {hasClashApi &&
                           MIHOMO_LOG_FILES.map((label) => (
                             <SelectItem key={label} value={label} className="text-sm">
                               {label}
