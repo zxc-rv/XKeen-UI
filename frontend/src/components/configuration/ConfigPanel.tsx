@@ -1911,7 +1911,7 @@ export function ConfigPanel({
                               key={config.file}
                               config={config}
                               currentCore={currentCore}
-                              isActive={config.file === activeConfigFile}
+                              isActive={config.file === activeConfig?.file}
                               isPanelVisible={currentPanel === 'config'}
                               subscription={subscriptionByFile[fileBaseName(config.file)]}
                               showToast={showToast}
@@ -1931,7 +1931,7 @@ export function ConfigPanel({
                               key={config.file}
                               config={config}
                               currentCore={currentCore}
-                              isActive={config.file === activeConfigFile}
+                              isActive={config.file === activeConfig?.file}
                               isPanelVisible={currentPanel === 'config'}
                               subscription={subscriptionByFile[fileBaseName(config.file)]}
                               showToast={showToast}
