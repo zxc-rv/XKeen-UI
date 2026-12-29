@@ -183,7 +183,7 @@ pub async fn soft_restart(core: &str) -> Result<(), String> {
         get_pid(core)
     };
     for pid in pids {
-        _ = kill(Pid::from_raw(pid), Signal::SIGKILL);
+        _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
     }
 
     let mut cmd = Command::new(core);
