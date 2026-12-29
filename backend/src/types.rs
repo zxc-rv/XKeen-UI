@@ -356,7 +356,7 @@ pub struct UpdaterSettings {
 impl Default for UpdaterSettings {
     fn default() -> Self {
         Self {
-            github_proxy: vec!["https://gh-proxy.com".into(), "https://ghfast.top".into()],
+            github_proxy: vec!["https://gh-proxy.com".into()],
             xray_repo: "https://github.com/XTLS/Xray-core".into(),
             mihomo_repo: "https://github.com/MetaCubeX/mihomo".into(),
             backup_core: false,
