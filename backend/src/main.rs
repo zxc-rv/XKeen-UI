@@ -588,6 +588,8 @@ async fn main() {
             "/api/dns",
             get(dns::get_dns).post(dns::post_dns).delete(dns::delete_dns),
         )
+        .route("/api/dns/test", post(dns::post_dns_test))
+        .route("/api/dns/dov", post(dns::post_dns_dov).delete(dns::delete_dns_dov))
         .route("/api/auth/logout", post(auth::post_logout))
         .route("/api/auth/reset", post(auth::post_auth_reset))
         .route("/clash/{*path}", any(api_relay::proxy_http))

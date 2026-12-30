@@ -47,6 +47,7 @@ const initialSettings: AppSettings = {
   hideUnavailableProxiesCounter: 3,
   proxySortOrder: 'default',
   autoDns: 'disabled',
+  xrayAutoDns: 'disabled',
   timezone: 0,
   authEnabled: false,
   multiRouter: false,
@@ -580,6 +581,9 @@ export function syncClashApiPort(delayMs = 0): void {
 export interface DnsStatus {
   dnsOverride: boolean | null
   dnsMihomo: boolean
+  dnsXray?: boolean
+  dovActive?: boolean
+  dnsXrayFile?: string | null
   hasProviderNameservers: boolean
   portListener?: string
 }

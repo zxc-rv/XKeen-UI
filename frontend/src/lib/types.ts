@@ -44,6 +44,7 @@ export interface AppSettings {
   hideUnavailableProxiesCounter: number
   proxySortOrder: ProxySortOrder
   autoDns: AutoDnsMode
+  xrayAutoDns: AutoDnsMode
   timezone: number
   authEnabled: boolean
   multiRouter: boolean
