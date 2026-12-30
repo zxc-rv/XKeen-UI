@@ -147,16 +147,13 @@ fn load_meta_map_from(config_path: &Path, base_dir: &Path) -> HashMap<String, Pr
             if let Some(payload) = yaml_get(provider, "payload") {
                 collect_proxies(payload, &mut out);
             }
-            if let Some(path) = resolve_provider_file_path(provider, base_dir) {
-                if let Ok(pcontent) = fs::read_to_string(&path) {
-                    if let Ok(pdocs) = YamlLoader::load_from_str(&pcontent) {
-                        if let Some(pdoc) = pdocs.first() {
-                            if let Some(proxies) = yaml_get(pdoc, "proxies") {
-                                collect_proxies(proxies, &mut out);
-                            }
-                        }
-                    }
-                }
+            if let Some(path) = resolve_provider_file_path(provider, base_dir)
+                && let Ok(pcontent) = fs::read_to_string(&path)
+                && let Ok(pdocs) = YamlLoader::load_from_str(&pcontent)
+                && let Some(pdoc) = pdocs.first()
+                && let Some(proxies) = yaml_get(pdoc, "proxies")
+            {
+                collect_proxies(proxies, &mut out);
             }
         }
     }
