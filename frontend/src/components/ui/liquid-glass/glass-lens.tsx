@@ -195,6 +195,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
 
     let target: Box | null = null
     let active = false
+    let arrived = false
     let vertical = false
     let pressed = false
     /** The one pointer a press follows: a second finger on the options changes nothing. */
@@ -214,6 +215,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
     /** The selected highlight, faded out while the glass is apart from it. */
     let fade: Animation | null = null
     let color: Rgb = [0, 0, 0]
+    let colorAlpha = 1
     let surface: Rgb = [1, 1, 1]
     let selectedColor = 'white'
     /** The track the options sit on, as the clear lens shows it. */
@@ -294,6 +296,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
     }
     const stop = () => {
       active = false
+      arrived = false
       press.x = press.v = 0
       apart = leaving = false
       bud.x = 1
@@ -313,6 +316,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
     const start = () => {
       if (active || !target) return
       place(target)
+      arrived = false
       active = true
     }
 
@@ -344,7 +348,11 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
         const d = stepSpring(mh, goal.h, spring, dt)
         const f = goal.r !== null && stepSpring(mr, goal.r, spring, dt)
         // The lens stays clear until it is within 6 % of an option's size along its axis from its target.
-        const traveling = !dragging && Math.hypot(mx.x - goal.x, my.x - goal.y) > (vertical ? target.h : target.w) * 0.06
+        // Latch `arrived` once reached so a high-velocity spring overshoot across multiple tabs
+        // cannot flip `traveling` back to true and cause a double blink.
+        if (dragging || pressed || apart) arrived = false
+        else if (!arrived && Math.hypot(mx.x - goal.x, my.x - goal.y) <= (vertical ? target.h : target.w) * 0.06) arrived = true
+        const traveling = !dragging && !arrived
         // Local change (XKeen UI): the brief landing light is disabled — the tinted pill flashed
         // bright for a moment before settling into the tab colour.
         // Glass apart from the selection stays clear, on its way out too.
@@ -423,6 +431,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
           shadowOffset: 22 * OPTICS * lerp(0.5, 1, pc),
           strength: pc,
           color,
+          colorAlpha,
           surface,
           edgeClear: 0,
           refraction: {
@@ -493,10 +502,11 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       const c = engine.resolveColor(getComputedStyle(hl).backgroundColor)
       const s = engine.resolveColor(surfaceColorOf(root.parentElement))
       surface = [s[0], s[1], s[2]]
-      // Local change (XKeen UI): the lens is painted opaque, so a translucent highlight would
-      // flash brighter while travelling than the flat pill that settles. Composite the highlight
-      // over the surface it rests on, matching what the browser shows at rest.
-      color = [lerp(s[0], c[0], c[3]), lerp(s[1], c[1], c[3]), lerp(s[2], c[2], c[3])]
+      // Local change (XKeen UI): pass the highlight's true RGB + alpha so the frosted lens
+      // settles with the exact translucent colour of `[data-glass-highlight]` over the live
+      // backdrop without snapping colours on handoff.
+      color = [c[0], c[1], c[2]]
+      colorAlpha = c[3]
       const t = engine.resolveColor(getComputedStyle(root).backgroundColor)
       track = [lerp(s[0], t[0], t[3]), lerp(s[1], t[1], t[3]), lerp(s[2], t[2], t[3])]
       const st = getComputedStyle(el)
@@ -540,6 +550,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       const el = root.querySelector('[data-glass-highlight]')?.parentElement
       if (el) selectedColor = getComputedStyle(el).color
       start()
+      arrived = false
       target = next
       engine.wake()
     }

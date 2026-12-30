@@ -1006,7 +1006,9 @@ export function ImportModal({ onGenerate, onAddToConfig, onReplace }: Props) {
                   </InputGroupAddon>
                 </InputGroup>
                 {isXraySubscriptionUrl && (
-                  <p className="text-destructive text-xs">Для добавления Xray подписки используйте утилиту &quot;Подписки Xray&quot;</p>
+                  <p className="text-destructive max-w-[calc(min(90vw,480px)-3rem)] text-sm">
+                    Для добавления подписки используйте утилиту «Подписки Xray»
+                  </p>
                 )}
               </div>
 

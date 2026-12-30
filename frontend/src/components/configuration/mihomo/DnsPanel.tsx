@@ -26,7 +26,7 @@ import { IconAlertCircle, IconDeviceFloppy, IconInfoCircle, IconSearch, IconTras
 import * as jsyaml from 'js-yaml'
 import { isMap, isNode, isSeq, parseDocument, YAMLMap, type Document } from 'yaml'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { fetchAsn, getCachedAsn } from '@/lib/utils'
+import { copyText, fetchAsn, getCachedAsn } from '@/lib/utils'
 import { apiCall, clashFetch } from '../../../lib/api'
 import { useAppContext, useDnsStatusStore, fetchDnsStatus } from '../../../lib/store'
 import type { Config } from '../../../lib/types'
@@ -34,7 +34,7 @@ import type { Config } from '../../../lib/types'
 const SETUP_FILTER_STORAGE_KEY = 'dnsSetupFilter'
 const FAKE_IP_WARNING_STORAGE_KEY = 'dnsFakeIpFilterWarningDismissed'
 
-const DNS_QUERY_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'HTTPS', 'CAA', 'PTR', 'SOA'] as const
+const DNS_QUERY_TYPES = ['A/AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'HTTPS', 'CAA', 'PTR', 'SOA'] as const
 const DNS_QUERY_TYPE_ITEMS = Object.fromEntries(DNS_QUERY_TYPES.map((type) => [type, type]))
 
 const DNS_RECORD_TYPE_NAMES: Record<number, string> = {
@@ -96,13 +96,13 @@ const AsnLookup = memo(function AsnLookup({ ip }: { ip: string }) {
   if (asnText !== undefined) {
     if (!asnText) {
       return (
-        <Badge variant="secondary" className="h-4.5 shrink-0 py-0 leading-none">
+        <Badge variant="secondary" className="py-0">
           Нет данных
         </Badge>
       )
     }
     return (
-      <Badge variant="sky" className="h-4.5 max-w-full min-w-0 shrink py-0 leading-none tabular-nums">
+      <Badge variant="sky" className="max-w-full min-w-0 shrink py-0 tabular-nums">
         <span className="truncate">{asnText}</span>
       </Badge>
     )
@@ -179,6 +179,71 @@ const YAML_LINE_WIDTH = 200
 
 function trimFlowSeqPadding(text: string): string {
   return text.replace(/\[[ \t]+/g, '[').replace(/[ \t]+\]/g, ']')
+}
+
+function parseIPv4Octets(ip: string): number[] | null {
+  const parts = ip.split('.')
+  if (parts.length !== 4) return null
+
+  const octets: number[] = []
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null
+    const value = Number(part)
+    if (value > 255) return null
+    octets.push(value)
+  }
+  return octets
+}
+
+function ipToPtrName(ip: string): string | null {
+  const octets = parseIPv4Octets(ip)
+  if (octets) return `${[...octets].reverse().join('.')}.in-addr.arpa`
+  if (!ip.includes(':') || ip.includes('%')) return null
+
+  let normalized = ip
+  const lastColon = normalized.lastIndexOf(':')
+  if (lastColon !== -1 && normalized.slice(lastColon + 1).includes('.')) {
+    const tail = parseIPv4Octets(normalized.slice(lastColon + 1))
+    if (!tail) return null
+    const high = ((tail[0] << 8) | tail[1]).toString(16)
+    const low = ((tail[2] << 8) | tail[3]).toString(16)
+    normalized = `${normalized.slice(0, lastColon + 1)}${high}:${low}`
+  }
+
+  const halves = normalized.split('::')
+  if (halves.length > 2) return null
+  const parseGroups = (part: string) => (part ? part.split(':') : [])
+  const left = parseGroups(halves[0])
+  const right = halves.length === 2 ? parseGroups(halves[1]) : []
+  const all = [...left, ...right]
+  if (all.some((group) => !/^[0-9a-fA-F]{1,4}$/.test(group))) return null
+
+  let groups: string[]
+  if (halves.length === 2) {
+    if (all.length >= 8) return null
+    groups = [...left, ...Array(8 - left.length - right.length).fill('0'), ...right]
+  } else {
+    if (all.length !== 8) return null
+    groups = left
+  }
+
+  const nibbles = groups
+    .map((group) => group.padStart(4, '0'))
+    .join('')
+    .split('')
+    .reverse()
+  return `${nibbles.join('.')}.ip6.arpa`
+}
+
+function mergeDnsQueryResponses(responses: DnsQueryResponse[]): DnsQueryResponse {
+  const answer = responses.flatMap((response) => response.Answer ?? [])
+  const errorStatus = responses.find((response) => response.Status !== 0)?.Status
+  return {
+    Status: answer.length > 0 ? 0 : (errorStatus ?? 0),
+    Answer: answer,
+    Authority: responses.flatMap((response) => response.Authority ?? []),
+    Additional: responses.flatMap((response) => response.Additional ?? []),
+  }
 }
 
 function parseList(text: string): string[] {
@@ -325,7 +390,7 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
   const [flushingCache, setFlushingCache] = useState<'fakeip' | 'dns' | null>(null)
   const [confirmFlush, setConfirmFlush] = useState<'fakeip' | 'dns' | null>(null)
   const [dnsQueryName, setDnsQueryName] = useState('')
-  const [dnsQueryType, setDnsQueryType] = useState<string>('A')
+  const [dnsQueryType, setDnsQueryType] = useState<string>('A/AAAA')
   const [isQueryingDns, setIsQueryingDns] = useState(false)
   const [dnsQueryResult, setDnsQueryResult] = useState<DnsQueryResponse | null>(null)
   const [dnsQueryError, setDnsQueryError] = useState<string | null>(null)
@@ -590,18 +655,25 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
   )
 
   const handleDnsQuery = useCallback(async () => {
-    const name = dnsQueryName.trim()
-    if (!name) return
+    const rawName = dnsQueryName.trim()
+    if (!rawName) return
+
+    const name = dnsQueryType === 'PTR' ? (ipToPtrName(rawName) ?? rawName) : rawName
+    const queryTypes = dnsQueryType === 'A/AAAA' ? ['A', 'AAAA'] : [dnsQueryType]
 
     setIsQueryingDns(true)
     setDnsQueryError(null)
     try {
-      const data = await clashFetch<DnsQueryResponse>(
-        clashApiPort ?? '',
-        `dns/query?name=${encodeURIComponent(name)}&type=${encodeURIComponent(dnsQueryType)}`,
-        { secret: clashApiSecret, unix: clashApiUnix ?? null, retry: false }
+      const responses = await Promise.all(
+        queryTypes.map((type) =>
+          clashFetch<DnsQueryResponse>(
+            clashApiPort ?? '',
+            `dns/query?name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`,
+            { secret: clashApiSecret, unix: clashApiUnix ?? null, retry: false }
+          )
+        )
       )
-      setDnsQueryResult(data)
+      setDnsQueryResult(responses.length > 1 ? mergeDnsQueryResponses(responses) : responses[0])
     } catch (e) {
       setDnsQueryResult(null)
       setDnsQueryError(e instanceof Error ? e.message : String(e))
@@ -709,7 +781,7 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
                     </InputGroupAddon>
                   </InputGroup>
                   <Select value={dnsQueryType} items={DNS_QUERY_TYPE_ITEMS} onValueChange={(v) => setDnsQueryType(v)}>
-                    <SelectTrigger popper className="w-32 shrink-0">
+                    <SelectTrigger popper className="w-28 shrink-0">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent position="popper">
@@ -755,27 +827,47 @@ export const DnsPanel = memo(function DnsPanel({ active }: { active: boolean }) 
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {dnsQueryResult.Answer.map((record, index) => (
-                            <TableRow key={`${record.name ?? ''}-${record.type ?? ''}-${index}`} className="hover:bg-transparent">
-                              <TableCell className="px-2.5 py-1.5">
-                                <Badge variant="outline" className="h-4.5 rounded-full px-1.5 text-xs font-normal tracking-wider">
-                                  {formatDnsRecordType(record.type)}
-                                </Badge>
-                              </TableCell>
-                              <TableCell className="w-full px-2.5 py-1.5 whitespace-normal">
-                                <div className="flex min-w-0 items-center gap-1.5">
-                                  <span className={record.type === 1 ? 'shrink-0' : 'min-w-0 break-all'}>{record.data ?? '—'}</span>
-                                  {(record.type === 1 || record.type === 28) && record.data && (
-                                    <AsnLookup key={record.data} ip={record.data} />
+                          {dnsQueryResult.Answer.map((record, index) => {
+                            const recordKey = `${record.name ?? ''}-${record.type ?? ''}-${index}`
+                            const isAddress = (record.type === 1 || record.type === 28) && !!record.data
+                            return (
+                              <TableRow key={recordKey} className="hover:bg-transparent">
+                                <TableCell className="px-2.5 py-1.5">
+                                  <Badge variant="outline" className="h-4.5 rounded-full px-1.5 text-xs font-normal tracking-wider">
+                                    {formatDnsRecordType(record.type)}
+                                  </Badge>
+                                </TableCell>
+                                <TableCell className="w-full px-2.5 py-1.5 whitespace-normal">
+                                  <div className="flex min-w-0 items-center gap-1.5">
+                                    {isAddress ? (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void copyText(record.data!).then((ok) =>
+                                            ok ? showToast('Скопировано') : showToast('Ошибка копирования', 'error')
+                                          )
+                                        }
+                                        className={`w-fit max-w-full cursor-pointer text-left hover:text-blue-400 ${record.type === 1 ? 'shrink-0' : 'min-w-0 break-all'}`}
+                                      >
+                                        {record.data}
+                                      </button>
+                                    ) : (
+                                      <span className="min-w-0 break-all">{record.data ?? '—'}</span>
+                                    )}
+                                    {(record.type === 1 || record.type === 28) && record.data && (
+                                      <AsnLookup key={record.data} ip={record.data} />
+                                    )}
+                                  </div>
+                                  {record.name && (
+                                    <span className="text-muted-foreground mt-0.5 block truncate text-xs">{record.name}</span>
                                   )}
-                                </div>
-                                {record.name && <span className="text-muted-foreground mt-0.5 block truncate text-xs">{record.name}</span>}
-                              </TableCell>
-                              <TableCell className="text-muted-foreground px-2.5 py-1.5 text-right tabular-nums">
-                                {record.TTL ?? '—'}
-                              </TableCell>
-                            </TableRow>
-                          ))}
+                                </TableCell>
+                                <TableCell className="text-muted-foreground px-2.5 py-1.5 text-right tabular-nums">
+                                  {record.TTL ?? '—'}
+                                </TableCell>
+                              </TableRow>
+                            )
+                          })}
                         </TableBody>
                       </Table>
                     ) : (

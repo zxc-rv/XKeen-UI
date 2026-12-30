@@ -292,61 +292,63 @@ pub fn list_geo_files(cache_arc: Arc<RwLock<crate::types::GeoCache>>) -> Result<
     let mut files = Vec::new();
     let mut new_cache_entries = Vec::new();
 
-    for entry in std::fs::read_dir(XRAY_ASSET_DIR).map_err(|e| e.to_string())?.flatten() {
-        let path = entry.path();
-        if !entry.file_type().is_ok_and(|ft| ft.is_file()) {
-            continue;
-        }
-        if path.extension().is_none_or(|ext| ext != "dat") {
-            continue;
-        }
-
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
-        let mtime = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .unwrap_or(SystemTime::UNIX_EPOCH);
-        let cached = cache_arc.read().unwrap().get(&name).cloned();
-        let (is_site, is_ip) = match cached {
-            Some((cached_time, s, i)) if cached_time == mtime => (s, i),
-            _ => {
-                let result = File::open(&path)
-                    .ok()
-                    .and_then(|f| unsafe { MmapOptions::new().map(&f) }.ok())
-                    .map(|mmap| detect_geo_file_type(&mmap))
-                    .unwrap_or((false, false));
-                new_cache_entries.push((name.clone(), mtime, result.0, result.1));
-                result
+    if let Ok(dir) = std::fs::read_dir(XRAY_ASSET_DIR) {
+        for entry in dir.flatten() {
+            let path = entry.path();
+            if !entry.file_type().is_ok_and(|ft| ft.is_file()) {
+                continue;
             }
-        };
-        if !(is_site || is_ip) {
-            continue;
-        }
-        let mtime_secs = mtime
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        mtimes.insert(name.clone(), mtime_secs);
-        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-        let tag_count = File::open(&path)
-            .ok()
-            .and_then(|f| unsafe { MmapOptions::new().map(&f) }.ok())
-            .map(|mmap| count_entries(&mmap))
-            .unwrap_or(0);
-        files.push(GeoFileEntry {
-            name: name.clone(),
-            source: "xray",
-            kind: if is_site { "site" } else { "ip" },
-            mtime: mtime_secs,
-            size,
-            tag_count,
-            geox_url: None,
-        });
-        if is_site {
-            site_files.push(name.clone());
-        }
-        if is_ip {
-            ip_files.push(name);
+            if path.extension().is_none_or(|ext| ext != "dat") {
+                continue;
+            }
+
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+            let mtime = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(SystemTime::UNIX_EPOCH);
+            let cached = cache_arc.read().unwrap().get(&name).cloned();
+            let (is_site, is_ip) = match cached {
+                Some((cached_time, s, i)) if cached_time == mtime => (s, i),
+                _ => {
+                    let result = File::open(&path)
+                        .ok()
+                        .and_then(|f| unsafe { MmapOptions::new().map(&f) }.ok())
+                        .map(|mmap| detect_geo_file_type(&mmap))
+                        .unwrap_or((false, false));
+                    new_cache_entries.push((name.clone(), mtime, result.0, result.1));
+                    result
+                }
+            };
+            if !(is_site || is_ip) {
+                continue;
+            }
+            let mtime_secs = mtime
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            mtimes.insert(name.clone(), mtime_secs);
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            let tag_count = File::open(&path)
+                .ok()
+                .and_then(|f| unsafe { MmapOptions::new().map(&f) }.ok())
+                .map(|mmap| count_entries(&mmap))
+                .unwrap_or(0);
+            files.push(GeoFileEntry {
+                name: name.clone(),
+                source: "xray",
+                kind: if is_site { "site" } else { "ip" },
+                mtime: mtime_secs,
+                size,
+                tag_count,
+                geox_url: None,
+            });
+            if is_site {
+                site_files.push(name.clone());
+            }
+            if is_ip {
+                ip_files.push(name);
+            }
         }
     }
 

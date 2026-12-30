@@ -64,7 +64,10 @@ function Garland() {
             cy="4.5"
             rx="2.25"
             ry="3"
-            className={cn('animate-pulse fill-current drop-shadow-[0_0_3px_currentColor] motion-reduce:animate-none', garlandColors[index % 4])}
+            className={cn(
+              'animate-pulse fill-current drop-shadow-[0_0_3px_currentColor] motion-reduce:animate-none',
+              garlandColors[index % 4]
+            )}
             style={{ animationDelay: `${(index % 4) * -0.5}s` }}
           />
         </g>
@@ -330,20 +333,21 @@ export function StatusBar({
   return (
     <>
       <TooltipProvider delayDuration={500}>
-        <fieldset
+        <section
+          aria-label="Статус"
           data-slot="status-bar"
           data-style={settings.statusBarStyle}
           className={cn(
             'border-border bg-card relative z-40 min-w-0 shrink-0 rounded-xl border px-4 max-md:mx-2.5 md:py-3',
-            isClassicMobileHeader ? 'py-2 max-md:mt-1' : 'pt-1.5 pb-4 max-md:mt-1.5',
+            isClassicMobileHeader ? 'py-2 max-md:mt-1' : 'pb-4 max-md:mt-4 max-md:pt-3.75',
             className
           )}
         >
-          <legend className={isClassicMobileHeader ? 'sr-only' : 'px-1 text-sm font-medium md:hidden'}>Статус</legend>
+          {!isClassicMobileHeader && <span className="bg-card absolute -top-2.5 left-4 px-1 text-sm font-medium md:hidden">Статус</span>}
           <div
             className={cn(
               'flex items-center justify-between gap-2 md:flex-row md:flex-nowrap',
-              isClassicMobileHeader ? 'flex-col max-md:pt-0.5' : 'flex-wrap max-md:pt-1'
+              isClassicMobileHeader ? 'flex-col max-md:pt-0.5' : 'max-md:grid max-md:grid-cols-[minmax(0,auto)_1fr] max-md:pt-1'
             )}
           >
             {/* Статус */}
@@ -504,7 +508,7 @@ export function StatusBar({
             {/* Правая сторона */}
             <div
               className={cn(
-                'order-3 ml-auto flex w-full items-center gap-1.5 md:w-auto md:justify-end',
+                'order-3 ml-auto flex w-full items-center gap-1.5 max-md:col-span-2 md:w-auto md:justify-end',
                 isClassicMobileHeader ? 'justify-center' : 'justify-start'
               )}
             >
@@ -589,7 +593,7 @@ export function StatusBar({
                 ))}
             </div>
           </div>
-        </fieldset>
+        </section>
       </TooltipProvider>
 
       <AlertDialog open={dnsWarningOpen} onOpenChange={setDnsWarningOpen}>

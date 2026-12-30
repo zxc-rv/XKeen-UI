@@ -112,31 +112,47 @@ pub async fn proxy_http(State(state): State<AppState>, matched_path: MatchedPath
     }
 }
 
+fn forward_ws_query(raw: Option<&str>) -> Option<String> {
+    let raw = raw?;
+    let pairs: Vec<&str> = raw
+        .split('&')
+        .filter(|pair| {
+            let key = pair.split('=').next().unwrap_or("");
+            !pair.is_empty() && !matches!(key, "port" | "secret" | "unix")
+        })
+        .collect();
+    if pairs.is_empty() { None } else { Some(pairs.join("&")) }
+}
+
 pub async fn proxy_ws(
     matched_path: MatchedPath, Query(q): Query<ClashWsQuery>, ws: WebSocketUpgrade, req: Request<Body>,
 ) -> impl IntoResponse {
     let path = raw_relay_path(matched_path.as_str(), req.uri().path());
+    let query = forward_ws_query(req.uri().query());
     let target = match resolve_clash_target(q.port, q.secret, q.unix).await {
         Ok(t) => t,
         Err(e) => return make_error(StatusCode::BAD_REQUEST, e),
     };
 
     ws.on_upgrade(move |socket| async move {
-        if let Err(e) = proxy_ws_inner(socket, path, target).await {
+        if let Err(e) = proxy_ws_inner(socket, path, query, target).await {
             eprintln!("Clash WS proxy error: {}", e);
         }
     })
 }
 
-async fn proxy_ws_inner(client_ws: WebSocket, path: String, target: ClashTarget) -> Result<(), String> {
+async fn proxy_ws_inner(
+    client_ws: WebSocket, path: String, query: Option<String>, target: ClashTarget,
+) -> Result<(), String> {
     type UpstreamSink = Pin<Box<dyn Sink<TMessage, Error = TError> + Send>>;
     type UpstreamStream = Pin<Box<dyn Stream<Item = Result<TMessage, TError>> + Send>>;
 
     let (mut upstream_tx, mut upstream_rx): (UpstreamSink, UpstreamStream) = match target {
         ClashTarget::Tcp { host, port, secret } => {
-            let mut url = build_url("ws", &host, &port, &path, None);
+            let mut url = build_url("ws", &host, &port, &path, query.as_deref());
             if let Some(secret) = secret {
-                url.push_str(&format!("?token={}", urlencoding::encode(&secret)));
+                let sep = if url.contains('?') { '&' } else { '?' };
+                url.push_str(&format!("{}token={}", sep, urlencoding::encode(&secret)));
             }
             let (ws, _) = timeout(Duration::from_secs(5), connect_async(url))
                 .await
@@ -146,7 +162,7 @@ async fn proxy_ws_inner(client_ws: WebSocket, path: String, target: ClashTarget)
             (Box::pin(tx), Box::pin(rx))
         }
         ClashTarget::Unix { path: socket_path } => {
-            let url = build_url("ws", "127.0.0.1", "80", &path, None);
+            let url = build_url("ws", "127.0.0.1", "80", &path, query.as_deref());
             let (ws, _) = timeout(Duration::from_secs(5), async {
                 let stream = UnixStream::connect(socket_path).await?;
                 client_async(url, stream)
