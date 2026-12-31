@@ -18,7 +18,7 @@ import {
 // The CSS tint and the tab labels stay above the resulting texture.
 const scrollRange = 40
 const rowHeight = 4
-const scrollPanels = '[data-panel-scroll], [data-connections-scroll], [data-log-scroll]'
+const scrollPanels = '[data-panel-scroll], [data-connections-scroll]'
 
 // The active and fixed proxy cards use Tailwind's vertical gradients.
 // Read the actual stops so colour and opacity follow the card's theme.
@@ -166,10 +166,7 @@ function paintStrip(
       }
     } else if (
       node.childElementCount > 48 &&
-      (style.display === 'grid' ||
-        style.display === 'table-row-group' ||
-        node.hasAttribute('data-log-scroll') ||
-        (style.display === 'flex' && style.flexDirection === 'column'))
+      (style.display === 'grid' || style.display === 'table-row-group' || (style.display === 'flex' && style.flexDirection === 'column'))
     ) {
       // Large connection lists and selector grids are in row order. Seek
       // directly to the rows in the strip instead of measuring every card.
@@ -583,6 +580,8 @@ export function mountRefraction(surface: HTMLElement, direct: boolean, updateRim
     if (!height || bounds.width < bounds.height) return
     const nextLight = !document.documentElement.classList.contains('dark')
     if (light !== nextLight) {
+      // Only the dark renderer samples the backdrop for the moving lens.
+      surface.style.removeProperty('--nav-underlay')
       setLight(nextLight)
       updateRim()
       dirty = true
@@ -764,7 +763,7 @@ export function mountRefraction(surface: HTMLElement, direct: boolean, updateRim
     childList: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ['class', 'style', 'hidden', 'data-log-scroll', 'src', 'srcset'],
+    attributeFilter: ['class', 'style', 'hidden', 'src', 'srcset'],
   })
   mutations.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
   if (mask) mutations.observe(mask, { attributes: true, attributeFilter: ['x', 'y', 'width', 'height'] })

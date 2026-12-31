@@ -655,7 +655,6 @@ export function LogPanel({ embedded = false }: { embedded?: boolean }) {
                 )}
                 <div
                   ref={logRef}
-                  data-log-scroll={embedded && !isFullscreen && panelTab === 'journal' ? '' : undefined}
                   tabIndex={0}
                   className={cn(
                     'text-foreground scrollbar-width:thin h-full overflow-y-auto px-3 py-1.5 font-mono text-[13px] leading-[1.6] wrap-anywhere contain-content',

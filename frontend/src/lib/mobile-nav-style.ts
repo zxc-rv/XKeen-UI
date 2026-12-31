@@ -1,6 +1,12 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
+export type GlassEffect = 'off' | 'matte' | 'liquid'
+
+export function isGlassEffect(value: unknown): value is GlassEffect {
+  return value === 'off' || value === 'matte' || value === 'liquid'
+}
+
 export const MAX_GLASS_TRANSPARENCY = 100
 const DEFAULT_GLASS_TRANSPARENCY = 100
 export const SOLID_GLASS_QUERY = '(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)'
@@ -12,8 +18,8 @@ function clampTransparency(value: unknown) {
 }
 
 export const useMobileNavStyle = create<{
-  liquidGlass: boolean
-  setLiquidGlass: (enabled: boolean) => void
+  glassEffect: GlassEffect
+  setGlassEffect: (effect: GlassEffect) => void
   glassTransparency: number
   setGlassTransparency: (value: number) => void
   collapseMobileNav: boolean
@@ -23,8 +29,8 @@ export const useMobileNavStyle = create<{
 }>()(
   persist(
     (set) => ({
-      liquidGlass: true,
-      setLiquidGlass: (liquidGlass) => set({ liquidGlass }),
+      glassEffect: 'matte',
+      setGlassEffect: (glassEffect) => set({ glassEffect }),
       glassTransparency: DEFAULT_GLASS_TRANSPARENCY,
       setGlassTransparency: (value) => set({ glassTransparency: clampTransparency(value) }),
       collapseMobileNav: true,
@@ -35,8 +41,13 @@ export const useMobileNavStyle = create<{
     {
       name: 'xkeen-mobile-nav-style',
       merge: (saved, current) => {
-        const state = { ...current, ...(saved as Partial<typeof current>) }
-        return { ...state, glassTransparency: clampTransparency(state.glassTransparency) }
+        const { liquidGlass, ...state } = (saved ?? {}) as Partial<typeof current> & { liquidGlass?: boolean }
+        // Before the transparency slider, enabling glass meant the matte panel.
+        let glassEffect = current.glassEffect
+        if (isGlassEffect(state.glassEffect)) glassEffect = state.glassEffect
+        else if (liquidGlass === false) glassEffect = 'off'
+        else if (liquidGlass === true && typeof state.glassTransparency === 'number') glassEffect = 'liquid'
+        return { ...current, ...state, glassEffect, glassTransparency: clampTransparency(state.glassTransparency) }
       },
     }
   )

@@ -1,4 +1,4 @@
-import { MAX_GLASS_TRANSPARENCY, SOLID_GLASS_QUERY, useMobileNavStyle } from '@/lib/mobile-nav-style'
+import { isGlassEffect, MAX_GLASS_TRANSPARENCY, SOLID_GLASS_QUERY, useMobileNavStyle, type GlassEffect } from '@/lib/mobile-nav-style'
 import { useHolidayDecorations } from '@/lib/holiday-decorations'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -161,6 +161,12 @@ const statusBarStyleOptions: { value: StatusBarStyle; label: string }[] = [
   { value: 'standard', label: 'Стандартный' },
   { value: 'blue', label: 'Синий' },
   { value: 'status', label: 'Статус сервиса' },
+]
+
+const glassEffectOptions: { value: GlassEffect; label: string }[] = [
+  { value: 'off', label: 'Выкл' },
+  { value: 'matte', label: 'Матовое' },
+  { value: 'liquid', label: 'Жидкое' },
 ]
 
 const proxyLabelStyleOptions: { value: ProxyLabelStyle; label: string }[] = [
@@ -888,8 +894,8 @@ function GlassTransparencyField() {
 }
 
 export function SettingsModal() {
-  const liquidGlass = useMobileNavStyle((s) => s.liquidGlass)
-  const setLiquidGlass = useMobileNavStyle((s) => s.setLiquidGlass)
+  const glassEffect = useMobileNavStyle((s) => s.glassEffect)
+  const setGlassEffect = useMobileNavStyle((s) => s.setGlassEffect)
   const collapseMobileNav = useMobileNavStyle((s) => s.collapseMobileNav)
   const setCollapseMobileNav = useMobileNavStyle((s) => s.setCollapseMobileNav)
   const selectorsStatusBar = useMobileNavStyle((s) => s.selectorsStatusBar)
@@ -1199,9 +1205,28 @@ export function SettingsModal() {
                       <FieldLabel htmlFor="mobile-liquid-glass">Эффекты стекла</FieldLabel>
                       <FieldDescription className="text-[13px]">Использовать эффекты стекла на мобильной панели вкладок</FieldDescription>
                     </FieldContent>
-                    <Switch id="mobile-liquid-glass" checked={liquidGlass} onCheckedChange={setLiquidGlass} />
+                    <Select
+                      value={glassEffect}
+                      items={Object.fromEntries(glassEffectOptions.map((o) => [o.value, o.label]))}
+                      onValueChange={(value) => {
+                        if (isGlassEffect(value)) setGlassEffect(value)
+                      }}
+                    >
+                      <SelectTrigger id="mobile-liquid-glass" className="w-42">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {glassEffectOptions.map((item) => (
+                            <SelectItem key={item.value} value={item.value}>
+                              {item.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
                   </Field>
-                  {liquidGlass && <GlassTransparencyField />}
+                  {glassEffect === 'liquid' && <GlassTransparencyField />}
                   <Separator className="my-0" />
                   <Field orientation="horizontal" className="px-0 py-3">
                     <FieldContent>

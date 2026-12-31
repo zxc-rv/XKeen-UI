@@ -1,24 +1,27 @@
-/* Let the rows pass under the lens. Reserve the clearance at the end of
-   the scrollable content so the last row can still be read and tapped. */
+/* Let connection rows pass under the lens. The journal keeps its usual
+   clearance above the bar at every transparency level. */
 @media (max-width: 767px) {
   :has(> .mobile-panel-nav[data-liquid-glass] > .mobile-nav-glass:not([data-opaque])) {
-    & [data-mobile-log-panel]:has([data-log-scroll]),
-    & div:has(> [data-log-scroll]),
     & div:has(> [data-connections-scroll]) {
       bottom: 0;
     }
 
-    & [data-log-scroll],
     & [data-connections-scroll] {
       padding-bottom: var(--mobile-panel-content-clearance);
       scroll-padding-bottom: var(--mobile-panel-content-clearance);
       background-color: inherit;
     }
-
-    & div:has(> [data-log-scroll]) + button {
-      bottom: calc(var(--mobile-panel-content-clearance) + 1rem);
-    }
   }
+}
+
+/* The glass, solid fallback and moving lens share one colour (space-separated sRGB channels). */
+.mobile-nav-glass {
+  --nav-color: 247 248 250;
+}
+
+.dark .mobile-nav-glass {
+  --nav-color: 23 35 57;
+  --nav-opacity: 50%;
 }
 
 .mobile-nav-glass {
@@ -31,13 +34,12 @@
   --nav-running: #005937;
   --nav-pending: #783b00;
   --nav-stopped: #961823;
-  --nav-solid: #f7f8fa;
+  --glass-lens-surface: rgb(var(--nav-color));
   /* Until the backdrop has been measured, use the high-contrast profile. */
   --nav-opacity: calc(100% - clamp(0%, var(--nav-transparency, 100%), 100%) * var(--nav-gain, 0.24));
-  --nav-film: rgb(213 214 218 / var(--nav-opacity));
-  --nav-selection: rgb(24 39 61 / 10%);
-  --nav-shadow: 0 2px 5px rgb(22 32 48 / 8%), 0 6px 22px rgb(22 32 48 / 14%);
-  --nav-edge: rgb(28 36 48 / 25%);
+  --nav-selection: rgb(0 0 0 / 8.5%);
+  --nav-shadow: 0 2px 5px rgb(0 0 0 / 7%), 0 6px 22px rgb(0 0 0 / 12%);
+  --nav-edge: rgb(0 0 0 / 22%);
   --nav-glint: rgb(255 255 255 / 92%);
   --nav-flare: rgb(255 255 255 / 62%);
   --nav-filter: blur(var(--nav-blur, 3px)) saturate(var(--nav-saturation, 1.15)) contrast(82%);
@@ -47,7 +49,7 @@
   overflow: hidden;
   padding: var(--nav-inset-y) var(--nav-inset-x);
   border-radius: 9999px;
-  background: var(--nav-solid);
+  background: rgb(var(--nav-color));
   box-shadow:
     var(--nav-shadow),
     inset 0 0 0 1px var(--nav-edge);
@@ -60,15 +62,11 @@
   --nav-running: #72edbc;
   --nav-pending: #ffcd80;
   --nav-stopped: #ffbfc3;
-  --nav-solid: #192840;
-  --nav-film-rgb: 46 56 75;
-  --nav-blue: #3b82f6 5%;
-  --nav-film: rgb(var(--nav-film-rgb) / var(--nav-opacity));
   --nav-selection: rgb(255 255 255 / 10%);
   --nav-shadow: 0 0 0 0.5px rgb(0 0 0 / 42%), 0 2px 6px rgb(0 0 0 / 15%), 0 6px 18px rgb(0 0 0 / 14%);
   --nav-edge: rgb(0 0 0 / 28%);
   --nav-glint: rgb(255 255 255 / 42%);
-  --nav-flare: rgb(203 227 255 / 18%);
+  --nav-flare: rgb(255 255 255 / 16%);
   text-shadow: 0 1px 2px rgb(0 0 0 / 55%);
 }
 
@@ -77,7 +75,6 @@
 .mobile-nav-glass[data-daylight] {
   --nav-filter: blur(var(--nav-blur, 0.35px));
   --nav-tone: contrast(44.93%) brightness(138%) saturate(201.61%);
-  --nav-film: rgb(247 248 250 / var(--nav-opacity));
   --nav-shadow: 0 0 0 0.5px rgb(0 0 0 / 14%), 0.5px 0 rgb(0 0 0 / 24%), -0.5px 0 rgb(0 0 0 / 24%), 0 4px 9px rgb(0 0 0 / 3%);
 }
 
@@ -141,17 +138,12 @@
 
   .mobile-nav-glass::before {
     content: '';
-    background: var(--nav-film);
+    background: rgb(var(--nav-color) / var(--nav-opacity));
     transition: background-color 100ms linear;
     box-shadow:
       inset 0 0 0 0.5px var(--nav-edge),
       inset 0 1px 4px rgb(255 255 255 / 10%),
       inset 0 -1px 4px rgb(255 255 255 / 7%);
-  }
-
-  .dark .mobile-nav-glass::before {
-    /* Keep a hint of the menu accent even on a clear, uniform backdrop. */
-    background-color: color-mix(in srgb, var(--nav-film), var(--nav-blue));
   }
 
   .mobile-nav-glass[data-daylight]::before {
@@ -160,20 +152,15 @@
   }
 
   .mobile-nav-glass[data-opaque]::before {
-    background: var(--nav-solid);
+    background: rgb(var(--nav-color));
     transition: none;
   }
-}
 
-@supports (color: color-mix(in srgb, black, white)) {
-  /* Flatten the same two layers over the sampled backdrop for the WebGL lens. */
-  .dark .mobile-nav-glass {
-    --nav-base: color-mix(in srgb, rgb(var(--nav-film-rgb)) var(--nav-opacity), var(--nav-underlay, var(--nav-solid)));
-    --glass-lens-surface: color-mix(in srgb, var(--nav-base), var(--nav-blue));
-  }
-
-  .dark .mobile-nav-glass[data-opaque] {
-    --glass-lens-surface: var(--nav-solid);
+  /* The lens needs an opaque sample. Use the page background when there is no scroll sample. */
+  @supports (color: color-mix(in srgb, black, white)) {
+    .mobile-nav-glass:not([data-opaque]) {
+      --glass-lens-surface: color-mix(in srgb, rgb(var(--nav-color)) var(--nav-opacity), var(--nav-underlay, var(--card)));
+    }
   }
 }
 
@@ -241,7 +228,7 @@
 }
 
 .mobile-nav-glass > button,
-.mobile-nav-glass [data-service] svg,
+.mobile-nav-glass [data-service],
 .mobile-nav-glass [role='tab'][aria-selected='true'] {
   color: var(--nav-accent);
 }
@@ -279,7 +266,7 @@
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   .mobile-nav-glass {
-    background: var(--nav-solid);
+    background: rgb(var(--nav-color));
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     box-shadow: none;
