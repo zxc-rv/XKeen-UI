@@ -821,6 +821,8 @@ export function ConfigPanel({
   }, [serviceStatus, selectorsStatusBar, isCoreMihomo, isMobile, changePanel])
   const isNavCollapsible = isMobile && collapseMobileNav && COLLAPSIBLE_NAV_PANELS.includes(currentPanel)
   const isNavCollapsed = navCollapsed && isNavCollapsible
+  const [navPressed, setNavPressed] = useState(false)
+  const isNavPressed = navPressed && isNavCollapsed
   useEffect(() => {
     if (!isNavCollapsible) {
       setNavCollapsed(false)
@@ -1626,25 +1628,40 @@ export function ConfigPanel({
         className={cn(
           NAV_SURFACES[glassEffect],
           isNavCollapsed ? 'pointer-events-auto size-12 translate-x-1.75 -translate-y-0.5' : cn(navWidth, 'h-15'),
-          'transition-[width,height,translate] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none'
+          'transition-[width,height,translate,scale] duration-300 ease-[cubic-bezier(0.32,0.72,0,1),cubic-bezier(0.32,0.72,0,1),cubic-bezier(0.32,0.72,0,1),cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none',
+          isNavPressed && '[&>svg_rect]:opacity-20'
         )}
+        style={{ scale: isNavPressed ? '1.33' : undefined }}
       >
         {isMobile && liquidGlass && <NavRefraction />}
         <button
           type="button"
           aria-label="Развернуть навигацию"
           inert={!isNavCollapsed}
+          onPointerDown={() => setNavPressed(true)}
+          onPointerUp={() => setNavPressed(false)}
+          onPointerCancel={() => setNavPressed(false)}
+          onPointerLeave={() => setNavPressed(false)}
+          onContextMenu={(event) => event.preventDefault()}
           onClick={() => {
             navCollapseLockedRef.current = true
             setNavCollapsed(false)
           }}
           className={cn(
-            'absolute inset-0 z-30 flex touch-manipulation items-center justify-center rounded-full text-[#0085F5] transition-opacity ease-out focus:outline-none dark:text-[#3399FF]',
-            isNavCollapsed ? 'opacity-100 delay-100 duration-200' : 'pointer-events-none opacity-0 duration-75'
+            'absolute inset-0 z-30 flex touch-none items-center justify-center rounded-full text-[#0085F5] transition-opacity ease-out focus:outline-none dark:text-[#3399FF]',
+            isNavCollapsed ? 'opacity-100 delay-100 duration-200' : 'pointer-events-none opacity-0 duration-75',
+            isNavPressed && 'dark:text-[#75FAFF]!'
           )}
         >
           <ActiveNavIcon className="size-5.5" stroke={2.2} />
         </button>
+        <span
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute inset-0 z-30 rounded-[inherit] bg-black/8 shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.35),inset_0_-1px_0.5px_rgb(255_255_255/0.2),inset_0_0_0_0.5px_rgb(255_255_255/0.1)] transition-opacity ease-out dark:bg-white/25',
+            navPressed ? 'opacity-100 duration-0' : 'opacity-0 duration-300'
+          )}
+        />
         <Tabs
           value={currentPanel}
           onValueChange={(value) => changePanel(value as PanelTab)}
