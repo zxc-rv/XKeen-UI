@@ -887,7 +887,7 @@ function GlassTransparencyField() {
         onChange={(event) => setTransparency(event.currentTarget.valueAsNumber)}
       />
       <FieldDescription id="mobile-glass-transparency-hint" className="pb-2 text-[13px]">
-        {solid ? 'Системные настройки делают панель непрозрачной.' : 'При 100% стекло самое прозрачное. Тонировка подстраивается под фон.'}
+        {solid ? 'Уровень прозрачности стекла' : 'При 100% стекло самое прозрачное'}
       </FieldDescription>
     </Field>
   )
