@@ -200,6 +200,11 @@ function alignTabBlur(surface: HTMLElement, active: HTMLElement) {
   const mask = surface.querySelector('feImage[result="tab"]')
   const blur = surface.querySelector('feGaussianBlur[result="soft"]')
   if (!mask || !blur) return
+  // A dragged lens carries its own frosted surface: clear the blur it left behind.
+  if (surface.querySelector('[data-glass-host][data-glass-dragging]')) {
+    if (mask.getAttribute('width') !== '0') mask.setAttribute('width', '0')
+    return
+  }
   const bar = unscaledBounds(surface)
   const tab = unscaledBounds(surface, active)
   if (!tab.width || !tab.height) {
@@ -218,12 +223,8 @@ function alignTabBlur(surface: HTMLElement, active: HTMLElement) {
       mask.setAttribute('width', '0')
       return
     }
-    // Keep interpolation inside the trigger even when the browser rounds
-    // a fractional SVG filter region outwards to the next CSS pixel.
-    const pad = scale + 1
-    const w = canvas.width - 2 * pad
-    const h = canvas.height - 2 * pad
-    ctx.roundRect(pad, pad, w, h, Math.min(w, h) / 2)
+    // Fill the whole bounds so the blur reaches the highlight's border.
+    ctx.roundRect(0, 0, canvas.width, canvas.height, Math.min(canvas.width, canvas.height) / 2)
     ctx.fill()
     mask.setAttribute('href', canvas.toDataURL())
   }
@@ -271,10 +272,14 @@ export function NavLens({ host, value }: { host: RefObject<HTMLElement | null>; 
     const list = host.current
     if (!list) return
     let press: AbortController | undefined
+    let hold = 0
     const clear = () => {
       press?.abort()
       press = undefined
+      clearTimeout(hold)
+      hold = 0
       list.removeAttribute('data-pressed')
+      delete list.dataset.glassDragging
     }
     const down = (e: PointerEvent) => {
       if (press || !e.isPrimary || e.button !== 0 || e.ctrlKey) return
@@ -286,8 +291,16 @@ export function NavLens({ host, value }: { host: RefObject<HTMLElement | null>; 
       light(e.clientX)
       list.style.setProperty('--press-y', e.clientY - top + 'px')
       list.dataset.pressed = ''
+      const drag = () => {
+        if (animated && press) list.dataset.glassDragging = ''
+      }
+      const tab = e.target instanceof Element ? e.target.closest('[role="tab"]') : null
+      // A held press on another tab opens glass apart from the selection.
+      if (animated && tab && !tab.querySelector('[data-glass-highlight]')) hold = window.setTimeout(drag, 100)
       const move = (event: PointerEvent) => {
-        if (event.pointerId === e.pointerId) light(event.clientX)
+        if (event.pointerId !== e.pointerId) return
+        light(event.clientX)
+        if (Math.abs(event.clientX - e.clientX) >= 4) drag()
       }
       const finish = (event: PointerEvent) => {
         if (event.pointerId !== e.pointerId) return
@@ -324,19 +337,26 @@ export function GlassSelection({ collapsed }: { collapsed: boolean }) {
   const fill = useRef<HTMLSpanElement>(null)
 
   useLayoutEffect(() => {
-    const active = fill.current?.parentElement
+    const highlight = fill.current
+    const active = highlight?.parentElement
     const list = active?.parentElement
     const surface = list?.closest<HTMLElement>('.mobile-nav-glass')
-    if (!active || !list || !surface) return
+    if (!highlight || !active || !list || !surface) return
     if (collapsed) {
       surface.querySelector('feImage[result="tab"]')?.setAttribute('width', '0')
       return
     }
-    const align = () => alignTabBlur(surface, active)
+    const align = () => alignTabBlur(surface, highlight)
     align()
     const observer = new ResizeObserver(align)
     list.querySelectorAll('[role="tab"]').forEach((tab) => observer.observe(tab))
-    return () => observer.disconnect()
+    observer.observe(highlight)
+    const motion = new MutationObserver(align)
+    motion.observe(list, { attributes: true, attributeFilter: ['data-glass-dragging'] })
+    return () => {
+      observer.disconnect()
+      motion.disconnect()
+    }
   }, [collapsed])
 
   return <span aria-hidden="true" data-glass-highlight="" ref={fill} />

@@ -256,7 +256,7 @@ vec4 softenTab(vec2 p) {
   float radius = min(halfSize.x, halfSize.y);
   vec2 q = abs(p / density - selection.xy - halfSize) - halfSize + radius;
   float inset = (radius - length(max(q, 0.0))) * density;
-  if (inset <= density + 0.5) discard;
+  if (inset <= 0.0) discard;
   vec2 st = vec2(uv.x, 1.0 - uv.y);
   // Binomial kernel with a prefiltered footprint between samples.
   float pitch = ${tabBlur} * 0.92 * density;
@@ -269,7 +269,7 @@ vec4 softenTab(vec2 p) {
       soft += weights[i] * weights[j] * textureLod(pane, st + offset, level).rgb;
     }
   }
-  float coverage = smoothstep(0.5, 1.5, inset - density);
+  float coverage = smoothstep(0.0, density, inset);
   return vec4(mix(textureLod(pane, st, 0.0).rgb, soft, coverage), 1.0);
 }
 
