@@ -1625,8 +1625,8 @@ export function ConfigPanel({
       <div
         className={cn(
           NAV_SURFACES[glassEffect],
-          isNavCollapsed ? 'pointer-events-auto size-13' : cn(navWidth, 'h-15'),
-          'transition-[width,height] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none'
+          isNavCollapsed ? 'pointer-events-auto size-12 translate-x-1.75 -translate-y-0.5' : cn(navWidth, 'h-15'),
+          'transition-[width,height,translate] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none'
         )}
       >
         {isMobile && liquidGlass && <NavRefraction />}
