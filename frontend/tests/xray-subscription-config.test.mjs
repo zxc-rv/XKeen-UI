@@ -24,12 +24,14 @@ test('retains transitive service dependencies when selected proxy tags collide',
     nodes.map((outbound) => ({ outbound, identity: outbound.tag })),
     [{ tag: 'direct' }]
   )
-  const selected = selectSubscriptionOutbounds(planned.nodes, new Set(['other', 'direct-2', 'dns']))
+  const renamedTag = 'direct 2'
+  const selected = selectSubscriptionOutbounds(planned.nodes, new Set(['other', renamedTag, 'dns']))
   assert.deepEqual(
     selected.map((node) => node.tag),
-    ['proxy', 'direct-2', 'dns']
+    ['proxy', renamedTag, 'dns']
   )
-  assert.equal(selected[0].streamSettings.sockopt.dialerProxy, 'direct-2')
+  assert.equal(selected[0].streamSettings.sockopt.dialerProxy, renamedTag)
+  assert.equal(selected[1].proxySettings.tag, 'dns')
 })
 
 test('preview decorates proxy tags and rewrites references without mutating provider nodes', () => {
