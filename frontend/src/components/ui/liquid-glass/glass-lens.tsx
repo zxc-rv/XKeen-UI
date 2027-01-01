@@ -217,6 +217,18 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
     let color: Rgb = [0, 0, 0]
     let colorAlpha = 1
     let surface: Rgb = [1, 1, 1]
+    let surfaceCSS = ''
+    let matchSurface = false
+    const readSurface = (measure: boolean) => {
+      const tint = getComputedStyle(root).getPropertyValue('--glass-lens-surface').trim()
+      if (!measure && !tint && !matchSurface) return
+      matchSurface = !!tint
+      const css = tint || surfaceColorOf(root.parentElement)
+      if (css === surfaceCSS) return
+      surfaceCSS = css
+      const [r, g, b] = engine.resolveColor(css)
+      surface = [r, g, b]
+    }
     let selectedColor = 'white'
     /** The track the options sit on, as the clear lens shows it. */
     let track: Rgb = [1, 1, 1]
@@ -385,6 +397,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       },
       lens: () => {
         if (!active || !target) return null
+        readSurface(false)
         // Glass that appears apart from the selection grows out of the press, whole and already
         // clear: the open lens, scaled about its centre.
         const s = clamp(bud.x, 0, 1.15)
@@ -433,6 +446,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
           color,
           colorAlpha,
           surface,
+          matchSurface,
           edgeClear: 0,
           refraction: {
             staticLayers: true,
@@ -500,15 +514,14 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       const b = hl.getBoundingClientRect()
       if (b.width < 2 || b.height < 2) return null
       const c = engine.resolveColor(getComputedStyle(hl).backgroundColor)
-      const s = engine.resolveColor(surfaceColorOf(root.parentElement))
-      surface = [s[0], s[1], s[2]]
+      readSurface(true)
       // Local change (XKeen UI): pass the highlight's true RGB + alpha so the frosted lens
       // settles with the exact translucent colour of `[data-glass-highlight]` over the live
       // backdrop without snapping colours on handoff.
       color = [c[0], c[1], c[2]]
       colorAlpha = c[3]
       const t = engine.resolveColor(getComputedStyle(root).backgroundColor)
-      track = [lerp(s[0], t[0], t[3]), lerp(s[1], t[1], t[3]), lerp(s[2], t[2], t[3])]
+      track = [lerp(surface[0], t[0], t[3]), lerp(surface[1], t[1], t[3]), lerp(surface[2], t[2], t[3])]
       const st = getComputedStyle(el)
       if (!active) selectedColor = st.color
       // The corners the highlight shows: its own, or its option's when the option clips it.

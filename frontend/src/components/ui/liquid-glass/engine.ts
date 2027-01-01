@@ -92,6 +92,8 @@ export type GlassLens = {
   /** Opacity of the frosted resting highlight (0–1, default 1). */
   colorAlpha?: number
   surface: Rgb
+  /** Match an already shaded track in the clear centre of a travelling lens. */
+  matchSurface?: boolean
   /** How much the rim thins towards the surface colour (tinted glass). */
   edgeClear: number
   border?: Rgb
@@ -921,7 +923,7 @@ uniform float uRim, uCaustic, uInner, uTopRefl, uTopBase, uRimWidth, uFresnel;
 uniform float uShadow, uShadowSoft, uShadowOffset, uShadowFlush;
 uniform float uLightMix, uEdgeClear;
 uniform vec3 uSurface, uColor, uBorder;
-uniform float uColorAlpha;
+uniform float uColorAlpha, uMatchSurface;
 uniform float uBorderWidth, uBorderAlpha;
 // An outline (GlassLens.outline): its colour and opacity, and its width.
 uniform vec4 uOutline;
@@ -1449,10 +1451,17 @@ void main() {
   float top = ((1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * uTopRefl * 0.6 + uTopBase) * lit;
   vec3 topDim = dim(1.0 - vec3(1.0, 1.0, 0.72) * top);
   glass *= topDim;
+  // A pre-tinted track already includes its own shading. Keep the reflection
+  // on the ink and rim without darkening the clear centre a second time.
+  if (uMatchSurface > 0.5) glass += uSurface * (1.0 - topDim) * (1.0 - edge);
   vec3 seenThrough = glass;
 
   // Frosted resting state: a still lens is the flat highlight colour.
-  glass = mix(glass, mix(uColor, uBlobLook.rgb, own), frostCover * step(0.5, uTextured));
+  float fill = frostCover * step(0.5, uTextured);
+  float bodyAlpha = mix(1.0, uColorAlpha, fill);
+  // Weight the translucent highlight by its alpha as the lens lands.
+  if (uMatchSurface > 0.5) fill *= uColorAlpha / max(bodyAlpha, 1e-5);
+  glass = mix(glass, mix(uColor, uBlobLook.rgb, own), fill);
   // Melted into a neighbour (COHESION), the glass turns into that one's tint or colour across the
   // bridge. Clear glass beside tinted turns all the way by the line, for the tinted side cannot
   // draw what lies behind: that one keeps its own look, and the clear side meets it there.
@@ -1599,7 +1608,6 @@ void main() {
   }
   // ...and the line of a blob with its own glass, in its own shade.
   glass = mix(glass, vec3(uBlobLine.w), smoothstep(-uBlobLine.x - aa, -uBlobLine.x + aa, dist) * uBlobLine.y * own);
-  float bodyAlpha = mix(1.0, uColorAlpha, frostCover * step(0.5, uTextured));
   vec4 col = mix(outsideCol, vec4(clamp(glass, 0.0, 1.0) * bodyAlpha, bodyAlpha), mask * cover);
   // Front layer (selected labels) sits on the frosted pill and fades as the lens clears.
   vec4 fg = texture(uFront, gl_FragCoord.xy / uSize) * mask * cover * uFrost * step(0.5, uTextured);
@@ -2655,6 +2663,7 @@ async function createEngine(): Promise<GlassEngine | null> {
     set('uSurface', ...m.surface)
     set('uColor', ...m.color)
     set('uColorAlpha', clamp(m.colorAlpha ?? 1))
+    set('uMatchSurface', m.matchSurface ? 1 : 0)
     set('uEdgeClear', m.edgeClear)
     set('uBorder', ...(m.border ?? m.color))
     // Under an outline the border line is as much wider as the outline covers of it.
