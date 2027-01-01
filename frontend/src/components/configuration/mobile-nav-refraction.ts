@@ -78,6 +78,97 @@ function paintIcon(ctx: CanvasRenderingContext2D, image: HTMLImageElement, style
   ctx.restore()
 }
 
+const nonTextInputs = new Set(['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image', 'range', 'color', 'hidden'])
+
+function isTextField(node: Element): node is HTMLInputElement | HTMLTextAreaElement {
+  if (node instanceof HTMLTextAreaElement) return true
+  return node instanceof HTMLInputElement && !nonTextInputs.has(node.type)
+}
+
+// Form controls have no text nodes to walk, so draw their value the way the
+// browser lays it out inside the field (single line or wrapped textarea).
+function paintFieldText(
+  ctx: CanvasRenderingContext2D,
+  field: HTMLInputElement | HTMLTextAreaElement,
+  style: CSSStyleDeclaration,
+  rect: DOMRect
+) {
+  let text = field.value
+  let color = style.color
+  if (!text) {
+    if (!field.placeholder) return
+    text = field.placeholder
+    try {
+      color = getComputedStyle(field, '::placeholder').color || color
+    } catch {
+      // Older engines may not expose pseudo-element styles.
+    }
+  } else if (field instanceof HTMLInputElement && field.type === 'password') {
+    text = '•'.repeat(text.length)
+  }
+
+  const px = (value: string) => parseFloat(value) || 0
+  const left = px(style.borderLeftWidth) + px(style.paddingLeft)
+  const right = px(style.borderRightWidth) + px(style.paddingRight)
+  const top = px(style.borderTopWidth) + px(style.paddingTop)
+  const bottom = px(style.borderBottomWidth) + px(style.paddingBottom)
+  const width = rect.width - left - right
+  const height = rect.height - top - bottom
+  if (width <= 0 || height <= 0) return
+
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(rect.left + left, rect.top + top, width, height)
+  ctx.clip()
+  ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+  ctx.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing
+  ctx.fillStyle = color
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  const x = rect.left + left - field.scrollLeft
+  if (field instanceof HTMLInputElement) {
+    ctx.fillText(text, x, rect.top + top + height / 2)
+    ctx.restore()
+    return
+  }
+
+  const lineHeight = px(style.lineHeight) || (px(style.fontSize) || 14) * 1.2
+  const lines: string[] = []
+  for (const paragraph of text.split(/\r?\n/)) {
+    if (!paragraph) {
+      lines.push('')
+      continue
+    }
+    let line = ''
+    for (const token of paragraph.match(/\S+\s*|\s+/g) ?? []) {
+      if (ctx.measureText(line + token).width <= width) {
+        line += token
+        continue
+      }
+      if (line.trim()) {
+        lines.push(line.trimEnd())
+        line = ''
+      }
+      if (ctx.measureText(token).width <= width) {
+        line = token
+        continue
+      }
+      for (const char of token) {
+        if (line && ctx.measureText(line + char).width > width) {
+          lines.push(line)
+          line = char
+        } else line += char
+      }
+    }
+    lines.push(line.trimEnd())
+  }
+  const first = rect.top + top - field.scrollTop + lineHeight / 2
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i]) ctx.fillText(lines[i], x, first + i * lineHeight)
+  }
+  ctx.restore()
+}
+
 function paintStrip(
   ctx: CanvasRenderingContext2D,
   panel: HTMLElement,
@@ -105,7 +196,8 @@ function paintStrip(
     // The connections table can overflow a wrapper that has already
     // scrolled off the left edge while its last columns are still visible.
     if (rect.right < bar.left && rect.left + node.scrollWidth < bar.left) return
-    if (node.matches('input,textarea,select,[contenteditable],.cm-editor,[hidden]')) return
+    const field = isTextField(node) ? node : null
+    if (!field && node.matches('input,textarea,select,[contenteditable],.cm-editor,[hidden]')) return
     const style = getComputedStyle(node)
     if (style.visibility !== 'visible' || style.opacity === '0') return
 
@@ -134,7 +226,9 @@ function paintStrip(
       if (clip) ctx.clip()
     }
 
-    if (node instanceof HTMLImageElement && node.complete && node.naturalWidth && node.naturalHeight) {
+    if (field) {
+      paintFieldText(ctx, field, style, rect)
+    } else if (node instanceof HTMLImageElement && node.complete && node.naturalWidth && node.naturalHeight) {
       // The proxy store caches icons as object URLs. A remote icon can
       // also remain a regular <img> when its host disallows CORS. Keep
       // those pixels out of the readable probe and the WebGL texture.
@@ -771,10 +865,12 @@ export function mountRefraction(surface: HTMLElement, direct: boolean, updateRim
     'scroll',
     (event) => {
       if (event.target === panel) schedule()
-      else if (event.target instanceof Element && event.target.matches(scrollPanels)) invalidate()
+      else if (event.target instanceof Element && (event.target.matches(scrollPanels) || event.target.matches('input,textarea')))
+        invalidate()
     },
     { ...options, capture: true }
   )
+  root.addEventListener('input', invalidate, options)
   root.addEventListener(
     'load',
     (event) => {
