@@ -30,10 +30,10 @@
   --nav-inset-x: calc(1.75 * var(--spacing) + 1px);
   --nav-inset-y: calc(var(--spacing) + 1px);
   --nav-ink: #171b23;
-  --nav-accent: #007AFF;
-  --nav-running: #00C285;
-  --nav-pending: #ECD316;
-  --nav-stopped: #DA040C;
+  --nav-accent: #0356fc;
+  --nav-running: #00c285;
+  --nav-pending: #ecd316;
+  --nav-stopped: #da040c;
   --glass-lens-surface: rgb(var(--nav-color));
   /* Until the backdrop has been measured, use the high-contrast profile. */
   --nav-opacity: calc(100% - clamp(0%, var(--nav-transparency, 100%), 100%) * var(--nav-gain, 0.24));
@@ -58,7 +58,7 @@
 
 .dark .mobile-nav-glass {
   --nav-ink: #fff;
-  --nav-accent: #13A6FE;
+  --nav-accent: #4ebef2;
   --nav-running: #72edbc;
   --nav-pending: #ffcd80;
   --nav-stopped: #ffbfc3;
@@ -95,6 +95,7 @@
   }
 
   .mobile-nav-glass > canvas,
+  .mobile-nav-glass > svg,
   .mobile-nav-icons,
   .mobile-nav-glass::before {
     position: absolute;
@@ -103,6 +104,10 @@
     height: 100%;
     border-radius: inherit;
     pointer-events: none;
+  }
+
+  .mobile-nav-glass > svg {
+    overflow: hidden;
   }
 
   .mobile-nav-glass > canvas {
