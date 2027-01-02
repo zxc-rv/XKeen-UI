@@ -219,6 +219,14 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
     let surface: Rgb = [1, 1, 1]
     let surfaceCSS = ''
     let matchSurface = false
+    let cachedBox = root.getBoundingClientRect()
+    let cachedW = root.offsetWidth
+    let cachedH = root.offsetHeight
+    const measureBox = () => {
+      cachedBox = root.getBoundingClientRect()
+      cachedW = root.offsetWidth
+      cachedH = root.offsetHeight
+    }
     const readSurface = (measure: boolean) => {
       const tint = getComputedStyle(root).getPropertyValue('--glass-lens-surface').trim()
       if (!measure && !tint && !matchSurface) return
@@ -265,6 +273,9 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
     }
     const options = () => {
       const a = root.getBoundingClientRect()
+      cachedBox = a
+      cachedW = root.offsetWidth
+      cachedH = root.offsetHeight
       return [...root.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]')].map((el) => {
         const b = el.getBoundingClientRect()
         return { el, x: b.left - a.left + b.width / 2, y: b.top - a.top + b.height / 2, w: b.width, h: b.height }
@@ -397,7 +408,6 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       },
       lens: () => {
         if (!active || !target) return null
-        readSurface(false)
         // Glass that appears apart from the selection grows out of the press, whole and already
         // clear: the open lens, scaled about its centre.
         const s = clamp(bud.x, 0, 1.15)
@@ -410,9 +420,9 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
         const tall = Math.max(target.h, mh.x)
         const padTop = Math.round(tall * 0.3 + 6)
         const padBottom = Math.round(tall * 1.1 + 8)
-        const box = root.getBoundingClientRect()
-        const width = root.offsetWidth + 2 * padX
-        const height = root.offsetHeight + padTop + padBottom
+        const box = cachedBox
+        const width = cachedW + 2 * padX
+        const height = cachedH + padTop + padBottom
         // The optics follow the lens's own height, so they scale as it changes size.
         const unit = (mh.x / OPTION_UNITS) * s
         const swell = 1 + TRAVEL_H * p
@@ -423,7 +433,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
         // The highlight's corners, growing with the glass; a pill stays a pill.
         const radius = pill ? 999 : Math.min(mr.x * swell * s, hx, hy)
         return {
-          maxDpr: 3,
+          maxDpr: 2,
           left: -padX,
           top: -padTop,
           width,
@@ -508,6 +518,9 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       const el = hl?.parentElement
       if (!hl || !el) return null
       const a = root.getBoundingClientRect()
+      cachedBox = a
+      cachedW = root.offsetWidth
+      cachedH = root.offsetHeight
       // Local change (XKeen UI): measure the highlight itself, not its option. The mobile tab
       // pill is a few px wider than its tab, and measuring the option made the travelling lens
       // settle narrow and then visibly pop to the wider flat highlight once it landed.
@@ -708,6 +721,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       dragOptions = undefined
       view.dirty = true
       syncOrientation()
+      measureBox()
       if (!active) sync(false)
     })
     ro.observe(root)
