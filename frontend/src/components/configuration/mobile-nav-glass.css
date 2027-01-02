@@ -81,7 +81,7 @@
   --nav-pending: #fcd34d;
   --nav-stopped: #fca5a5;
   --nav-selection: rgb(255 255 255 / 12%);
-  --nav-shadow: 0 0 0 0.5px rgb(0 0 0 / 70%), 0 4px 16px rgb(0 0 0 / 50%), 0 12px 30px rgb(0 0 0 / 40%);
+  --nav-shadow: 0 0 0 0.5px rgb(0 0 0 / 30%);
   --nav-edge: rgb(255 255 255 / 9%);
   --nav-glint: rgb(255 255 255 / 16%);
   --nav-flare: rgb(255 255 255 / 10%);
