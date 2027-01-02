@@ -40,7 +40,7 @@ import { DISPLAY_EVENT, GROUP_BY_SUBSCRIPTIONS_EVENT, readGroupBySubscriptions, 
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { useShallow } from 'zustand/react/shallow'
-import { clashFetch } from '../../../lib/api'
+import { apiCall, clashFetch } from '../../../lib/api'
 import { fetchClashProxies, getConnections, showToast, useProxiesStore, useSettings } from '../../../lib/store'
 import { DEFAULT_PING_TEST_TIMEOUT, DEFAULT_PING_TEST_URL, type ProxyProvider } from '../../../lib/types'
 
@@ -62,6 +62,7 @@ interface ProxyInfo {
   xudp?: boolean
   smux?: boolean
   tfo?: boolean
+  mptcp?: boolean
   alive: boolean
   hidden?: boolean
   now?: string
@@ -122,11 +123,21 @@ const SMART_RANK_LABELS: Record<string, string> = {
   RarelyUsed: 'редко',
 }
 
+interface ProxyMeta {
+  network?: string
+  smux: boolean
+  xmux: boolean
+  finalmask?: boolean
+  tfo: boolean
+  mptcp: boolean
+}
+
 interface SelectorsStore {
   testingAll: Record<string, boolean>
   testingSingle: Record<string, boolean>
   smartNodes: Record<string, Record<string, SmartNodeWeight>>
   collapsedGroups: Record<string, Record<string, boolean>>
+  proxyMeta: Record<string, ProxyMeta>
 }
 
 const useSelectorsStore = create<SelectorsStore>()(
@@ -136,10 +147,34 @@ const useSelectorsStore = create<SelectorsStore>()(
       testingSingle: {},
       smartNodes: {},
       collapsedGroups: {},
+      proxyMeta: {},
     }),
     { name: 'mihomo-selector-collapsed-groups', partialize: ({ collapsedGroups }) => ({ collapsedGroups }) }
   )
 )
+
+function getProxyDetailTokens(proxy: ProxyInfo, meta?: ProxyMeta): string[] {
+  const type = proxy.type.toLowerCase()
+  const tokens: string[] = [type]
+  if (NO_DELAY_TYPES.has(type) || SELECTOR_TYPES.has(proxy.type)) return tokens
+
+  const hasSmux = !!(proxy.smux || meta?.smux)
+  const hasXmux = !!meta?.xmux
+  const hasFinalmask = !!meta?.finalmask
+  const hasTfo = !!(proxy.tfo || meta?.tfo)
+  const hasMptcp = !!(proxy.mptcp || meta?.mptcp)
+  const rawNet = meta?.network ?? (type === 'hysteria2' || type === 'hysteria' || type === 'tuic' ? 'udp' : undefined)
+
+  if (rawNet && !(rawNet === 'tcp' && (hasSmux || hasXmux || hasFinalmask))) {
+    tokens.push(rawNet)
+  }
+  if (hasFinalmask) tokens.push('finalmask')
+  if (hasSmux) tokens.push('smux')
+  if (hasXmux) tokens.push('xmux')
+  if (hasTfo) tokens.push('tfo')
+  if (hasMptcp) tokens.push('mptcp')
+  return tokens
+}
 
 function isSmartType(type?: string): boolean {
   return type?.toLowerCase() === 'smart'
@@ -619,6 +654,7 @@ const ProxyCard = memo(function ProxyCard({
   const isFixed = useProxiesStore((s) => (s.proxies[selectorName] as ProxyInfo | undefined)?.fixed === proxyName)
   const isTestingSingle = useSelectorsStore((s) => !!s.testingSingle[proxyName])
   const smartInfo = useSelectorsStore((s) => s.smartNodes[selectorName]?.[proxyName])
+  const meta = useSelectorsStore((s) => s.proxyMeta[proxyName])
 
   const chainStr = useProxiesStore((s): string => {
     const p = s.proxies[proxyName] as ProxyInfo | undefined
@@ -638,6 +674,7 @@ const ProxyCard = memo(function ProxyCard({
   const isDead = isTimedOutProxy(proxy)
   const smartLabel = smartInfo ? (SMART_RANK_LABELS[smartInfo.rank] ?? smartInfo.rank) : null
   const showTcpOnly = proxy.udp === false
+  const detailTokens = getProxyDetailTokens(proxy, meta)
   return (
     <div
       className={cn(
@@ -698,22 +735,14 @@ const ProxyCard = memo(function ProxyCard({
       <div className="flex items-center justify-between gap-1">
         {labelStyle === 'outlined' ? (
           <div className="flex min-w-0 flex-wrap items-center gap-0.75">
-            <Badge variant="outline" className="h-4.5 rounded-full px-1.5 text-[11px] font-normal tracking-wider">
-              {proxy.type.toLowerCase()}
-            </Badge>
+            {detailTokens.map((token) => (
+              <Badge key={token} variant="outline" className="h-4.5 rounded-full px-1.5 text-[11px] font-normal tracking-wider">
+                {token}
+              </Badge>
+            ))}
             {showTcpOnly && (
               <Badge variant="destructive" className="h-4.5 rounded-full px-1.5 text-[11px] font-normal tracking-wider">
                 tcp only
-              </Badge>
-            )}
-            {proxy.smux && (
-              <Badge variant="outline" className="h-4.5 rounded-full px-1.5 text-[11px] font-normal tracking-wider">
-                smux
-              </Badge>
-            )}
-            {proxy.tfo && (
-              <Badge variant="outline" className="h-4.5 rounded-full px-1.5 text-[11px] font-normal tracking-wider">
-                tfo
               </Badge>
             )}
             {smartLabel && (
@@ -734,23 +763,16 @@ const ProxyCard = memo(function ProxyCard({
           </div>
         ) : (
           <div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-1.5 text-xs tracking-wide">
-            <span>{proxy.type.toLowerCase()}</span>
+            {detailTokens.map((token, i) => (
+              <span key={token} className="inline-flex items-center gap-1.5">
+                {i > 0 && <span className="bg-muted-foreground/40 size-0.5 rounded-full" />}
+                <span>{token}</span>
+              </span>
+            ))}
             {showTcpOnly && (
               <>
                 <span className="bg-muted-foreground/40 size-0.5 rounded-full" />
                 <span className="text-red-400">tcp only</span>
-              </>
-            )}
-            {proxy.smux && (
-              <>
-                <span className="bg-muted-foreground/40 size-0.5 rounded-full" />
-                <span>smux</span>
-              </>
-            )}
-            {proxy.tfo && (
-              <>
-                <span className="bg-muted-foreground/40 size-0.5 rounded-full" />
-                <span>tfo</span>
               </>
             )}
             {smartLabel && (
@@ -900,11 +922,13 @@ const CollapsedProxyOption = memo(function CollapsedProxyOption({
   onTestSingle: (proxyName: string) => Promise<void>
 }) {
   const proxy = useProxiesStore((s) => s.proxies[proxyName] as ProxyInfo | undefined)
+  const meta = useSelectorsStore((s) => s.proxyMeta[proxyName])
   const isTestingSingle = useSelectorsStore((s) => !!s.testingSingle[proxyName])
   const delay = proxy ? getLastDelay(proxy) : null
   const hasHistory = hasDelayHistory(proxy)
   const showDelay = shouldShowDelay(proxy, isTestingSingle)
   const canTest = !!proxy && !NO_DELAY_TYPES.has(proxy.type.toLowerCase())
+  const detailText = proxy && canTest ? getProxyDetailTokens(proxy, meta).join(' · ') : ''
 
   return (
     <div className={cn('flex w-full min-w-0 items-center gap-2', disabled && 'opacity-70')}>
@@ -918,6 +942,7 @@ const CollapsedProxyOption = memo(function CollapsedProxyOption({
           />
         )}
         <span className="truncate">{proxyName}</span>
+        {detailText && <span className="text-muted-foreground shrink-0 text-[11px] tracking-wide">{detailText}</span>}
       </div>
       {canTest && (
         <Tooltip>
@@ -2008,6 +2033,20 @@ export function SelectorsPanel({ clashApiPort, mode, clashApiSecret, clashApiUni
 
   const loading = useProxiesStore((s) => s.loading)
   const error = useProxiesStore((s) => s.error)
+  useEffect(() => {
+    if (loading) return
+    let cancelled = false
+    void apiCall<{ success: boolean; meta?: Record<string, ProxyMeta> }>('GET', 'proxy-meta')
+      .then((res) => {
+        if (!cancelled && res.success && res.meta) {
+          useSelectorsStore.setState({ proxyMeta: res.meta })
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [loading, clashApiPort, clashApiUnix])
   const pingTestUrl = useSettings((s) => s.pingTestUrl)
   const pingTestTimeout = useSettings((s) => s.pingTestTimeout)
   const [collapsedSelectors, setCollapsedSelectors] = useState<Record<string, boolean>>(() => readCollapsedSelectors())

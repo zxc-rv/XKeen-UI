@@ -11,6 +11,7 @@ mod geo;
 mod healthchecker;
 mod logger;
 mod provider_inspector;
+mod proxy_meta;
 mod resolver;
 mod route_test;
 mod settings;
@@ -565,6 +566,7 @@ async fn main() {
             "/api/proxy-providers",
             get(provider_inspector::get_proxy_provider_content).put(provider_inspector::put_proxy_provider_content),
         )
+        .route("/api/proxy-meta", get(proxy_meta::get_proxy_meta))
         .route(
             "/api/route-test",
             get(route_test::get_route_test_meta).post(route_test::post_route_test),
