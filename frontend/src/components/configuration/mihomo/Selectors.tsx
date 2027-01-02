@@ -637,7 +637,66 @@ const ProxyCard = memo(function ProxyCard({
   const selectionDisabled = lockSelection || isSelectionDisabled(autoPolicy, proxy)
   const isDead = isTimedOutProxy(proxy)
   const smartLabel = smartInfo ? (SMART_RANK_LABELS[smartInfo.rank] ?? smartInfo.rank) : null
+  const smartBadgeVariant: 'emerald' | 'amber' | 'secondary' | null = smartInfo
+    ? smartInfo.rank === 'MostUsed'
+      ? 'emerald'
+      : smartInfo.rank === 'OccasionalUsed'
+        ? 'amber'
+        : 'secondary'
+    : null
+  const smartTextClassName = smartInfo
+    ? cn(smartInfo.rank === 'MostUsed' && 'text-green-400', smartInfo.rank === 'OccasionalUsed' && 'text-yellow-300')
+    : undefined
   const showTcpOnly = proxy.udp === false
+  const extraTags: Array<{
+    key: string
+    label: string
+    badgeVariant: 'outline' | 'destructive' | 'emerald' | 'amber' | 'secondary'
+    textClassName?: string
+    tooltip?: string
+  }> = []
+  if (showTcpOnly) {
+    extraTags.push({
+      key: 'tcp-only',
+      label: 'tcp only',
+      badgeVariant: 'destructive',
+      textClassName: 'text-red-400',
+    })
+  }
+  if (proxy.smux) {
+    extraTags.push({
+      key: 'smux',
+      label: 'smux',
+      badgeVariant: 'outline',
+    })
+  }
+  if (proxy.tfo) {
+    extraTags.push({
+      key: 'tfo',
+      label: 'tfo',
+      badgeVariant: 'outline',
+    })
+  }
+  if (smartLabel && smartInfo && smartBadgeVariant) {
+    if (extraTags.length > 0) {
+      extraTags[0] = {
+        ...extraTags[0],
+        badgeVariant: smartBadgeVariant,
+        textClassName: smartTextClassName,
+        tooltip: `Smart: ${smartLabel} (${smartInfo.weight.toFixed(1)}%)`,
+      }
+    } else {
+      extraTags.push({
+        key: 'smart',
+        label: smartLabel,
+        badgeVariant: smartBadgeVariant,
+        textClassName: smartTextClassName,
+        tooltip: `Smart-вес: ${smartInfo.weight.toFixed(1)}%`,
+      })
+    }
+  }
+  const primaryExtraTag = extraTags[0]
+  const overflowTags = extraTags.slice(1)
   return (
     <div
       className={cn(
@@ -697,79 +756,94 @@ const ProxyCard = memo(function ProxyCard({
 
       <div className="flex items-center justify-between gap-1">
         {labelStyle === 'outlined' ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-0.75">
-            <Badge variant="outline" className="h-4.5 rounded-full px-1.5 text-[11px] font-normal tracking-wider">
+          <div className="flex min-w-0 flex-nowrap items-center gap-0.75 overflow-hidden">
+            <Badge variant="outline" className="h-4.5 shrink-0 rounded-full px-1.5 text-[11px] font-normal tracking-wider">
               {proxy.type.toLowerCase()}
             </Badge>
-            {showTcpOnly && (
-              <Badge variant="destructive" className="h-4.5 rounded-full px-1.5 text-[11px] font-normal tracking-wider">
-                tcp only
-              </Badge>
-            )}
-            {proxy.smux && (
-              <Badge variant="outline" className="h-4.5 rounded-full px-1.5 text-[11px] font-normal tracking-wider">
-                smux
-              </Badge>
-            )}
-            {proxy.tfo && (
-              <Badge variant="outline" className="h-4.5 rounded-full px-1.5 text-[11px] font-normal tracking-wider">
-                tfo
-              </Badge>
-            )}
-            {smartLabel && (
+            {primaryExtraTag &&
+              (primaryExtraTag.tooltip ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Badge
+                        variant={primaryExtraTag.badgeVariant}
+                        className="h-4.5 shrink-0 rounded-full px-1.5 text-[11px] font-normal tracking-wider"
+                      >
+                        {primaryExtraTag.label}
+                      </Badge>
+                    }
+                  />
+                  <TooltipContent>{primaryExtraTag.tooltip}</TooltipContent>
+                </Tooltip>
+              ) : (
+                <Badge
+                  variant={primaryExtraTag.badgeVariant}
+                  className="h-4.5 shrink-0 rounded-full px-1.5 text-[11px] font-normal tracking-wider"
+                >
+                  {primaryExtraTag.label}
+                </Badge>
+              ))}
+            {overflowTags.length > 0 && (
               <Tooltip>
                 <TooltipTrigger
                   render={
                     <Badge
-                      variant={smartInfo!.rank === 'MostUsed' ? 'emerald' : smartInfo!.rank === 'OccasionalUsed' ? 'amber' : 'secondary'}
-                      className="h-4.5 rounded-full px-1.5 text-[11px] font-normal tracking-wider"
+                      variant="outline"
+                      className="h-4.5 shrink-0 rounded-full px-1.5 text-[11px] font-normal tracking-wider"
                     >
-                      {smartLabel}
+                      ...
                     </Badge>
                   }
                 />
-                <TooltipContent>Smart-вес: {smartInfo!.weight.toFixed(1)}%</TooltipContent>
+                <TooltipContent side="top" className="p-1.5">
+                  <div className="flex items-center gap-1">
+                    {overflowTags.map((tag) => (
+                      <Badge
+                        key={tag.key}
+                        variant={tag.badgeVariant}
+                        className="h-4.5 rounded-full px-1.5 text-[11px] font-normal tracking-wider"
+                      >
+                        {tag.label}
+                      </Badge>
+                    ))}
+                  </div>
+                </TooltipContent>
               </Tooltip>
             )}
           </div>
         ) : (
-          <div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-1.5 text-xs tracking-wide">
-            <span>{proxy.type.toLowerCase()}</span>
-            {showTcpOnly && (
+          <div className="text-muted-foreground flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden text-xs tracking-wide">
+            <span className="shrink-0">{proxy.type.toLowerCase()}</span>
+            {primaryExtraTag && (
               <>
-                <span className="bg-muted-foreground/40 size-0.5 rounded-full" />
-                <span className="text-red-400">tcp only</span>
+                <span className="bg-muted-foreground/40 size-0.5 shrink-0 rounded-full" />
+                {primaryExtraTag.tooltip ? (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={<span className={cn('shrink-0', primaryExtraTag.textClassName)}>{primaryExtraTag.label}</span>}
+                    />
+                    <TooltipContent>{primaryExtraTag.tooltip}</TooltipContent>
+                  </Tooltip>
+                ) : (
+                  <span className={cn('shrink-0', primaryExtraTag.textClassName)}>{primaryExtraTag.label}</span>
+                )}
               </>
             )}
-            {proxy.smux && (
+            {overflowTags.length > 0 && (
               <>
-                <span className="bg-muted-foreground/40 size-0.5 rounded-full" />
-                <span>smux</span>
-              </>
-            )}
-            {proxy.tfo && (
-              <>
-                <span className="bg-muted-foreground/40 size-0.5 rounded-full" />
-                <span>tfo</span>
-              </>
-            )}
-            {smartLabel && (
-              <>
-                <span className="bg-muted-foreground/40 size-0.5 rounded-full" />
+                <span className="bg-muted-foreground/40 size-0.5 shrink-0 rounded-full" />
                 <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <span
-                        className={cn(
-                          smartInfo!.rank === 'MostUsed' && 'text-green-400',
-                          smartInfo!.rank === 'OccasionalUsed' && 'text-yellow-300'
-                        )}
-                      >
-                        {smartLabel}
-                      </span>
-                    }
-                  />
-                  <TooltipContent>Smart-вес: {smartInfo!.weight.toFixed(1)}%</TooltipContent>
+                  <TooltipTrigger render={<span className="shrink-0">...</span>} />
+                  <TooltipContent side="top">
+                    <div className="flex items-center gap-1.5">
+                      {overflowTags.map((tag, idx) => (
+                        <span key={tag.key} className="inline-flex items-center gap-1.5">
+                          {idx > 0 && <span className="bg-background/40 size-0.5 rounded-full" />}
+                          <span className={tag.textClassName}>{tag.label}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </TooltipContent>
                 </Tooltip>
               </>
             )}
