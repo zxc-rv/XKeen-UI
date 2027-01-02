@@ -47,6 +47,7 @@ export interface AppSettings {
   timezone: number
   authEnabled: boolean
   multiRouter: boolean
+  amnezia: boolean
   hiddenConfigFiles: string[]
   configHistoryMaxSnapshots: number
   emojiFont: EmojiFont

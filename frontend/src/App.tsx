@@ -137,6 +137,7 @@ const ModalManager = memo(function ModalManager({
 function AppContent({ onLogout }: { onLogout: () => void }) {
   const { dispatch, showToast } = useAppActions()
   const multiRouter = useSettings((s) => s.multiRouter)
+  const amneziaEnabled = useSettings((s) => s.amnezia)
   const guiOutbounds = useSettings((s) => s.guiOutbounds)
   const activeCore = useCurrentCore()
   const serviceStatus = useServiceStatus()
@@ -332,6 +333,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
             autoDns: data.clash_api?.auto_dns ?? 'disabled',
             authEnabled: !!data.auth?.enabled,
             multiRouter: data.plugins?.multi_router ?? false,
+            amnezia: data.plugins?.amnezia ?? false,
             hiddenConfigFiles: data.ui?.hidden_files ?? [],
           },
         })
@@ -378,6 +380,23 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     const timer = setInterval(() => void refreshAllOnline(), ONLINE_PING_INTERVAL_MS)
     return () => clearInterval(timer)
   }, [onlineTargetsKey, multiRouter])
+
+  const [amneziaAutoChecked, setAmneziaAutoChecked] = useState(false)
+  useEffect(() => {
+    if (amneziaAutoChecked || amneziaEnabled) return
+    const check = async () => {
+      try {
+        const r = await apiCall<{ success: boolean; data?: { has_key?: boolean } }>('GET', 'amnezia/status')
+        if (r.success && r.data?.has_key) {
+          const saved = await apiCall<{ success: boolean }>('PATCH', 'settings', { plugins: { amnezia: true } })
+          if (saved.success) dispatch({ type: 'SET_SETTINGS', settings: { amnezia: true } })
+        }
+      } finally {
+        setAmneziaAutoChecked(true)
+      }
+    }
+    void check()
+  }, [amneziaAutoChecked, amneziaEnabled, dispatch])
 
   const switchCore = useCallback(
     async (core: string) => {

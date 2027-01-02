@@ -456,6 +456,7 @@ impl Default for ConfigHistorySettings {
 #[serde(default)]
 pub struct PluginsSettings {
     pub multi_router: bool,
+    pub amnezia: bool,
     pub routers: Vec<RemoteRouter>,
 }
 
