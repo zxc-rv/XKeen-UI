@@ -316,12 +316,24 @@ pub struct CoreInfo {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
-#[derive(Default)]
 pub struct GuiSettings {
     pub routing: bool,
     pub outbounds: bool,
     pub log: bool,
     pub auto_apply: bool,
+    pub auto_dns: String,
+}
+
+impl Default for GuiSettings {
+    fn default() -> Self {
+        Self {
+            routing: false,
+            outbounds: false,
+            log: false,
+            auto_apply: false,
+            auto_dns: "disabled".into(),
+        }
+    }
 }
 
 pub const DEFAULT_CHECK_INTERVAL_HOURS: u32 = 2;

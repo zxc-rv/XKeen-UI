@@ -235,7 +235,7 @@ export function StatusBar({
       return
     }
     syncClashApiPort()
-    if (settings.autoDns !== 'disabled' && state.currentCore === 'mihomo') {
+    if (state.currentCore === 'mihomo' && settings.autoDns !== 'disabled') {
       try {
         await applyAutoDns(settings.autoDns === 'with_filter')
         const { clashApiPort, clashApiSecret, clashApiUnix } = getAppState()
@@ -245,6 +245,19 @@ export function StatusBar({
           unix: clashApiUnix,
           body: {},
         })
+        bumpDnsRefresh()
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e)
+        showToast(`Не удалось включить управление DNS: ${msg}`, 'error')
+      }
+    } else if (state.currentCore === 'xray' && settings.xrayAutoDns !== 'disabled') {
+      try {
+        const result = await apiCall<{ success: boolean; error?: string }>('POST', 'dns', {
+          core: 'xray',
+          setup_filter: settings.xrayAutoDns === 'with_filter',
+        })
+        if (!result.success) throw new Error(result.error || 'Не удалось включить управление DNS')
+        await apiCall('POST', 'control', { action: 'softRestart', core: 'xray' })
         bumpDnsRefresh()
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)

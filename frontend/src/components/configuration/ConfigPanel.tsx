@@ -82,6 +82,7 @@ import { GlassSelection, NavLens, NavRefraction } from './mobile-nav-glass'
 const GuiRouting = lazyLoad(() => import('./xray/GuiRouting'), 'GuiRouting')
 const GuiLog = lazyLoad(() => import('./xray/GuiLog'), 'GuiLog')
 const GuiOutbounds = lazyLoad(() => import('./xray/GuiOutbounds'), 'GuiOutbounds')
+const XrayDnsPanel = lazyLoad(() => import('./xray/XrayDnsPanel'), 'XrayDnsPanel')
 const loadConnections = () => import('./mihomo/Connections')
 const ConnectionsPanel = lazyLoad(loadConnections, 'ConnectionsPanel')
 const SelectorsPanel = lazyLoad(() => import('./mihomo/Selectors'), 'SelectorsPanel')
@@ -790,7 +791,16 @@ export function ConfigPanel({
   const [validationPopoverOpen, setValidationPopoverOpen] = useState(false)
   const mountXkeenCommandsModal = useLazyMount(xkeenCommandsOpen)
   const mountProvidersModal = useLazyMount(isProvidersModalOpen)
-  const currentPanel = activePanel === 'log' ? (isMobile ? 'log' : 'config') : isMihomo ? activePanel : 'config'
+  const currentPanel =
+    activePanel === 'log'
+      ? isMobile
+        ? 'log'
+        : 'config'
+      : isMihomo
+        ? activePanel
+        : activePanel === 'dns'
+          ? 'dns'
+          : 'config'
   const pressNavTab = useCallback(
     (panel: PanelTab) => {
       if (panel === currentPanel) scrollPanelToTop(panel)
@@ -865,7 +875,7 @@ export function ConfigPanel({
 
   useEffect(() => {
     if (isConfigsLoading || serviceStatus === 'loading' || serviceStatus === 'pending' || (isMihomo && proxiesLoading)) return
-    const queue: PanelTab[] = isMihomo ? ['config', 'connections', 'dns'] : []
+    const queue: PanelTab[] = isMihomo ? ['config', 'connections', 'dns'] : ['dns']
     if (isMobile) queue.push('log')
     const next = queue.find((panel) => !mountedPanels.has(panel))
     if (!next || (next !== 'config' && !isEditorMounted)) return
@@ -1588,6 +1598,7 @@ export function ConfigPanel({
       ]
     : [
         { value: 'config', label: 'Конфиг', icon: IconFileCode },
+        { value: 'dns', label: 'DNS', icon: IconWorld },
         { value: 'log', label: logOnlyNav ? 'Журнал' : 'Статус', icon: IconTerminal2 },
       ]
   const usefulLinks = [
@@ -1825,28 +1836,37 @@ export function ConfigPanel({
             )}
           >
             <div className="hidden min-w-0 shrink-0 items-center gap-2 md:flex">
-              {isMihomo ? (
-                <div className="min-w-0">
-                  <Tabs value={currentPanel} onValueChange={(value) => changePanel(value as PanelTab)} className="w-max flex-row!">
-                    <TabsList variant="line" className="w-max shrink-0 gap-3 p-0 whitespace-nowrap">
-                      <TabsTrigger value="selectors" className="p-0 text-sm font-semibold md:text-lg" disabled={!isRunning}>
-                        Селекторы
-                      </TabsTrigger>
-                      <TabsTrigger value="connections" className="p-0 text-sm font-semibold md:text-lg" disabled={!isRunning}>
-                        Соединения
-                      </TabsTrigger>
-                      <TabsTrigger value="dns" className="p-0 text-sm font-semibold md:text-lg">
-                        DNS
-                      </TabsTrigger>
-                      <TabsTrigger value="config" className="p-0 text-sm font-semibold md:text-lg">
-                        Конфигурация
-                      </TabsTrigger>
-                    </TabsList>
-                  </Tabs>
-                </div>
-              ) : (
-                <h2 className="shrink-0 text-lg font-semibold select-none">Конфигурация</h2>
-              )}
+              <div className="min-w-0">
+                <Tabs value={currentPanel} onValueChange={(value) => changePanel(value as PanelTab)} className="w-max flex-row!">
+                  <TabsList variant="line" className="w-max shrink-0 gap-3 p-0 whitespace-nowrap">
+                    {isMihomo ? (
+                      <>
+                        <TabsTrigger value="selectors" className="p-0 text-sm font-semibold md:text-lg" disabled={!isRunning}>
+                          Селекторы
+                        </TabsTrigger>
+                        <TabsTrigger value="connections" className="p-0 text-sm font-semibold md:text-lg" disabled={!isRunning}>
+                          Соединения
+                        </TabsTrigger>
+                        <TabsTrigger value="dns" className="p-0 text-sm font-semibold md:text-lg">
+                          DNS
+                        </TabsTrigger>
+                        <TabsTrigger value="config" className="p-0 text-sm font-semibold md:text-lg">
+                          Конфигурация
+                        </TabsTrigger>
+                      </>
+                    ) : (
+                      <>
+                        <TabsTrigger value="config" className="p-0 text-sm font-semibold md:text-lg">
+                          Конфигурация
+                        </TabsTrigger>
+                        <TabsTrigger value="dns" className="p-0 text-sm font-semibold md:text-lg">
+                          DNS
+                        </TabsTrigger>
+                      </>
+                    )}
+                  </TabsList>
+                </Tabs>
+              </div>
             </div>
 
             {isMihomo && currentPanel === 'selectors' && (
@@ -2046,19 +2066,22 @@ export function ConfigPanel({
                     </Suspense>
                   </div>
                 )}
-                {mountedPanels.has('dns') && (
-                  <div
-                    ref={(el) => {
-                      panelScrollRefs.current.dns = el
-                    }}
-                    className={cn(currentPanel !== 'dns' && 'hidden')}
-                  >
-                    <LazyBoundary>
-                      <DnsPanel active={currentPanel === 'dns'} />
-                    </LazyBoundary>
-                  </div>
-                )}
               </>
+            )}
+
+            {mountedPanels.has('dns') && (
+              <div
+                ref={(el) => {
+                  panelScrollRefs.current.dns = el
+                }}
+                className={cn(currentPanel !== 'dns' && 'hidden')}
+              >
+                <Suspense fallback={null}>
+                  <LazyBoundary>
+                    {isMihomo ? <DnsPanel active={currentPanel === 'dns'} /> : <XrayDnsPanel active={currentPanel === 'dns'} />}
+                  </LazyBoundary>
+                </Suspense>
+              </div>
             )}
 
             {!isConfigsLoading && mountConfig && (

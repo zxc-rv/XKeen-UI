@@ -330,6 +330,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
             hideUnavailableProxiesCounter: data.clash_api?.hide_unavailable_proxies_counter ?? 3,
             proxySortOrder: data.clash_api?.proxy_sort_order ?? 'default',
             autoDns: data.clash_api?.auto_dns ?? 'disabled',
+            xrayAutoDns: data.gui?.auto_dns ?? 'disabled',
             authEnabled: !!data.auth?.enabled,
             multiRouter: data.plugins?.multi_router ?? false,
             hiddenConfigFiles: data.ui?.hidden_files ?? [],

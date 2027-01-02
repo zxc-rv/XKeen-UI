@@ -1308,6 +1308,36 @@ export function SettingsModal() {
                       </SelectContent>
                     </Select>
                   </Field>
+                  <Separator className="my-0" />
+                  <p className="text-muted-foreground pt-3 pb-1 text-xs font-medium tracking-wider uppercase">DNS</p>
+                  <Field orientation="horizontal" className="px-0 py-3">
+                    <FieldContent>
+                      <FieldLabel htmlFor="auto-dns-xray">Автовключение</FieldLabel>
+                      <FieldDescription className="text-[13px]">
+                        Автоматически включать управление DNS при ручном старте сервиса
+                      </FieldDescription>
+                    </FieldContent>
+                    <Select
+                      value={settings.xrayAutoDns}
+                      items={{ disabled: 'Выкл', enabled: 'Вкл', with_filter: 'Вкл+Авто' }}
+                      onValueChange={(v) => {
+                        void saveSetting('gui', { auto_dns: v }).then((ok) => {
+                          if (ok) dispatch({ type: 'SET_SETTINGS', settings: { xrayAutoDns: v as AutoDnsMode } })
+                        })
+                      }}
+                    >
+                      <SelectTrigger id="auto-dns-xray" className="w-35">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectItem value="disabled">Выкл</SelectItem>
+                          <SelectItem value="enabled">Вкл</SelectItem>
+                          <SelectItem value="with_filter">Вкл+Авто</SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </Field>
                 </FieldGroup>
               </TabsContent>
 
