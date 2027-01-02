@@ -94,8 +94,13 @@ export function GlassSlider({
         wasDragging = stateRef.current.dragging
         const target = stateRef.current.dragging && !reduced.matches ? 1 : 0
         const moving = stepSpring(press, target, SPRINGS.press, dt)
-        if (stateRef.current.dragging || press.x > 0.01) {
+        const active = stateRef.current.dragging || press.x >= 0.015
+        if (active) {
+          root.dataset.glassActive = ''
           view.dirty = true
+        } else if ('glassActive' in root.dataset) {
+          delete root.dataset.glassActive
+          ctx.clearRect(0, 0, canvas.width, canvas.height)
         }
         return moving || stateRef.current.dragging
       },
@@ -188,25 +193,23 @@ export function GlassSlider({
 
     return () => {
       wakeRef.current = null
+      delete root.dataset.glassActive
       engine.remove(view)
       ctx.clearRect(0, 0, canvas.width, canvas.height)
     }
   }, [engine])
 
-  const showFlatThumb = !dragging || !engine || disabled
+  const ratio = max > min ? (value - min) / (max - min) : 0
 
   return (
-    <div ref={rootRef} className={cn('relative flex h-9 w-full items-center select-none', disabled && 'opacity-50')}>
+    <div ref={rootRef} className={cn('group relative flex h-9 w-full items-center select-none', disabled && 'opacity-50')}>
       <div className="bg-muted-foreground/25 relative h-[5px] w-full overflow-hidden rounded-full">
         <div className="h-full rounded-full bg-[#0a84ff]" style={{ width: `${percent}%` }} />
       </div>
       <div
         aria-hidden="true"
-        className={cn(
-          'pointer-events-none absolute top-1/2 h-4.5 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/35%),0_0_0_0.5px_rgb(0_0_0/12%)] transition-opacity duration-100',
-          showFlatThumb ? 'opacity-100' : 'opacity-0'
-        )}
-        style={{ left: `clamp(14px, ${percent}%, calc(100% - 14px))` }}
+        className="pointer-events-none absolute top-1/2 h-4.5 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/35%),0_0_0_0.5px_rgb(0_0_0/12%)] group-data-[glass-active]:opacity-0"
+        style={{ left: `calc(${THUMB_W / 2}px + (100% - ${THUMB_W}px) * ${ratio})` }}
       />
       <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute z-10" />
       <input
