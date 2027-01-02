@@ -14,6 +14,7 @@ pub struct ProxyMeta {
     pub network: Option<String>,
     pub smux: bool,
     pub xmux: bool,
+    pub finalmask: bool,
     pub tfo: bool,
     pub mptcp: bool,
 }
@@ -66,6 +67,20 @@ fn has_enabled_xmux(proxy: &Yaml) -> bool {
     false
 }
 
+fn has_enabled_finalmask(proxy: &Yaml) -> bool {
+    let Some(fm) = yaml_get(proxy, "finalmask") else {
+        return false;
+    };
+    if let Some(enabled) = yaml_get(fm, "enabled").and_then(|v| v.as_bool()) {
+        return enabled;
+    }
+    if fm.as_bool() == Some(true) {
+        return true;
+    }
+    matches!(fm, Yaml::Hash(m) if !m.is_empty())
+        || matches!(fm, Yaml::Array(a) if !a.is_empty())
+}
+
 fn infer_network(proxy_type: &str, explicit: Option<&str>) -> Option<String> {
     if let Some(net) = explicit.map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()) {
         return Some(net);
@@ -91,6 +106,7 @@ fn collect_proxies(node: &Yaml, out: &mut HashMap<String, ProxyMeta>) {
             .map(|s| yaml_bool(s, "enabled"))
             .unwrap_or(false);
         let xmux = has_enabled_xmux(proxy);
+        let finalmask = has_enabled_finalmask(proxy);
         let tfo = yaml_bool(proxy, "tfo");
         let mptcp = yaml_bool(proxy, "mptcp");
         out.insert(
@@ -99,6 +115,7 @@ fn collect_proxies(node: &Yaml, out: &mut HashMap<String, ProxyMeta>) {
                 network,
                 smux,
                 xmux,
+                finalmask,
                 tfo,
                 mptcp,
             },
@@ -126,6 +143,52 @@ fn resolve_provider_file_path(provider: &Yaml, base_dir: &Path) -> Option<PathBu
     Some(base_dir.join("proxies").join(format!("{:x}", md5::compute(url))))
 }
 
+fn parse_quoted_str(s: &str) -> Option<&str> {
+    let s = s.trim();
+    if s.len() >= 2 && ((s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\''))) {
+        Some(&s[1..s.len() - 1])
+    } else {
+        None
+    }
+}
+
+fn parse_override_name_rename(expr: &str) -> Option<(String, String)> {
+    let (lhs, rhs) = expr.split_once(")=").or_else(|| expr.split_once(") ="))?;
+    let new_name = parse_quoted_str(rhs)?;
+    let (_, after_eq) = lhs.split_once(".name")?;
+    let (_, after_cmp) = after_eq.split_once("==")?;
+    let (old_part, _) = after_cmp.split_once(')')?;
+    let old_name = parse_quoted_str(old_part)?;
+    Some((old_name.to_string(), new_name.to_string()))
+}
+
+fn apply_provider_overrides(provider: &Yaml, map: &mut HashMap<String, ProxyMeta>) {
+    let Some(override_cfg) = yaml_get(provider, "override") else {
+        return;
+    };
+
+    let prefix = yaml_str(override_cfg, "additional-prefix").unwrap_or("");
+    let suffix = yaml_str(override_cfg, "additional-suffix").unwrap_or("");
+    if !prefix.is_empty() || !suffix.is_empty() {
+        let renamed: HashMap<String, ProxyMeta> = map
+            .drain()
+            .map(|(k, v)| (format!("{prefix}{k}{suffix}"), v))
+            .collect();
+        *map = renamed;
+    }
+
+    if let Some(exprs) = yaml_get(override_cfg, "override-expr").and_then(|v| v.as_vec()) {
+        for expr in exprs {
+            if let Some(expr_str) = expr.as_str()
+                && let Some((old_name, new_name)) = parse_override_name_rename(expr_str)
+                && let Some(meta) = map.remove(&old_name)
+            {
+                map.insert(new_name, meta);
+            }
+        }
+    }
+}
+
 fn load_meta_map_from(config_path: &Path, base_dir: &Path) -> HashMap<String, ProxyMeta> {
     let mut out = HashMap::new();
     let Ok(content) = fs::read_to_string(config_path) else {
@@ -144,8 +207,9 @@ fn load_meta_map_from(config_path: &Path, base_dir: &Path) -> HashMap<String, Pr
 
     if let Some(Yaml::Hash(providers)) = yaml_get(doc, "proxy-providers") {
         for (_name, provider) in providers {
+            let mut provider_map = HashMap::new();
             if let Some(payload) = yaml_get(provider, "payload") {
-                collect_proxies(payload, &mut out);
+                collect_proxies(payload, &mut provider_map);
             }
             if let Some(path) = resolve_provider_file_path(provider, base_dir)
                 && let Ok(pcontent) = fs::read_to_string(&path)
@@ -153,8 +217,10 @@ fn load_meta_map_from(config_path: &Path, base_dir: &Path) -> HashMap<String, Pr
                 && let Some(pdoc) = pdocs.first()
                 && let Some(proxies) = yaml_get(pdoc, "proxies")
             {
-                collect_proxies(proxies, &mut out);
+                collect_proxies(proxies, &mut provider_map);
             }
+            apply_provider_overrides(provider, &mut provider_map);
+            out.extend(provider_map);
         }
     }
 

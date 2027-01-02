@@ -127,6 +127,7 @@ interface ProxyMeta {
   network?: string
   smux: boolean
   xmux: boolean
+  finalmask?: boolean
   tfo: boolean
   mptcp: boolean
 }
@@ -159,13 +160,15 @@ function getProxyDetailTokens(proxy: ProxyInfo, meta?: ProxyMeta): string[] {
 
   const hasSmux = !!(proxy.smux || meta?.smux)
   const hasXmux = !!meta?.xmux
+  const hasFinalmask = !!meta?.finalmask
   const hasTfo = !!(proxy.tfo || meta?.tfo)
   const hasMptcp = !!(proxy.mptcp || meta?.mptcp)
   const rawNet = meta?.network ?? (type === 'hysteria2' || type === 'hysteria' || type === 'tuic' ? 'udp' : undefined)
 
-  if (rawNet && !(rawNet === 'tcp' && (hasSmux || hasXmux))) {
+  if (rawNet && !(rawNet === 'tcp' && (hasSmux || hasXmux || hasFinalmask))) {
     tokens.push(rawNet)
   }
+  if (hasFinalmask) tokens.push('finalmask')
   if (hasSmux) tokens.push('smux')
   if (hasXmux) tokens.push('xmux')
   if (hasTfo) tokens.push('tfo')
