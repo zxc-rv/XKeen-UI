@@ -2287,9 +2287,11 @@ export function ConfigPanel({
                           <DropdownMenuItem onClick={onOpenRouteTest}>
                             <IconRoute /> Проверка маршрута
                           </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => setXkeenCommandsOpen(true)}>
-                            <IconTerminal2 /> Команды XKeen
-                          </DropdownMenuItem>
+                          {isMobile && (
+                            <DropdownMenuItem onClick={() => setXkeenCommandsOpen(true)}>
+                              <IconTerminal2 /> Команды XKeen
+                            </DropdownMenuItem>
+                          )}
                         </DropdownMenuGroup>
                         <DropdownMenuSeparator />
                         {isMobile ? (
