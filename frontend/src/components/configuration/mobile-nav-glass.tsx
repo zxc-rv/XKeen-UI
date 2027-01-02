@@ -15,7 +15,7 @@ const toneMatrix = [...tint, 0, 0, 0, 1, 0].join(' ')
 // Encode the inward normal of the capsule in R/G. Only the rim bends the
 // backdrop. The canvas contains geometry, never a copy of the page or labels.
 function rimMap(cssWidth: number, cssHeight: number, profile: typeof lens) {
-  const scale = Math.min(3, Math.ceil(window.devicePixelRatio || 1))
+  const scale = Math.min(2, Math.ceil(window.devicePixelRatio || 1))
   const width = cssWidth * scale
   const height = cssHeight * scale
   const canvas = document.createElement('canvas')
@@ -215,7 +215,7 @@ function alignTabBlur(surface: HTMLElement, active: HTMLElement) {
   const height = String(tab.height)
   if (mask.getAttribute('width') !== width || mask.getAttribute('height') !== height) {
     const canvas = document.createElement('canvas')
-    const scale = Math.min(3, Math.ceil(window.devicePixelRatio || 1))
+    const scale = Math.min(2, Math.ceil(window.devicePixelRatio || 1))
     canvas.width = Math.ceil(tab.width * scale)
     canvas.height = Math.ceil(tab.height * scale)
     const ctx = canvas.getContext('2d')

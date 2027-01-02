@@ -672,7 +672,7 @@ export function mountRefraction(surface: HTMLElement, direct: boolean, updateRim
     const bounds = unscaledBounds(surface)
     const height = Math.round(bounds.height)
     if (!height || bounds.width < bounds.height) return
-    const nextLight = !document.documentElement.classList.contains('dark')
+    const nextLight = !document.documentElement.classList.contains('dark') && !surface.classList.contains('mobile-nav-glass-dark')
     if (light !== nextLight) {
       // Only the dark renderer samples the backdrop for the moving lens.
       surface.style.removeProperty('--nav-underlay')
@@ -722,7 +722,7 @@ export function mountRefraction(surface: HTMLElement, direct: boolean, updateRim
     }
     const strip = nav.getBoundingClientRect()
     const overscan = scrollRange + (light ? 40 + highlight.distance : 8)
-    const scale = renderer ? Math.min(3, Math.ceil(window.devicePixelRatio || 1)) : 1
+    const scale = renderer ? Math.min(2, Math.ceil(window.devicePixelRatio || 1)) : 1
     const width = Math.ceil(strip.width * scale)
     const fullHeight = Math.ceil(strip.height * scale)
     const stripHeight = fullHeight + 2 * overscan * scale

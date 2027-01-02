@@ -70,6 +70,36 @@
   text-shadow: 0 1px 2px rgb(0 0 0 / 55%);
 }
 
+/* Smoked dark liquid glass variant (matched to reference / iOS 27.3.1 dark glass). */
+.mobile-nav-glass.mobile-nav-glass-dark,
+.dark .mobile-nav-glass.mobile-nav-glass-dark {
+  --nav-color: 10 12 18;
+  --nav-opacity: calc(94% - clamp(0%, var(--nav-transparency, 100%), 100%) * 0.16);
+  --nav-ink: #f8fafc;
+  --nav-accent: #8ec5ff;
+  --nav-running: #6ee7b7;
+  --nav-pending: #fcd34d;
+  --nav-stopped: #fca5a5;
+  --nav-selection: rgb(255 255 255 / 12%);
+  --nav-shadow: 0 0 0 0.5px rgb(0 0 0 / 70%), 0 4px 16px rgb(0 0 0 / 50%), 0 12px 30px rgb(0 0 0 / 40%);
+  --nav-edge: rgb(255 255 255 / 9%);
+  --nav-glint: rgb(255 255 255 / 16%);
+  --nav-flare: rgb(255 255 255 / 10%);
+  --nav-filter: blur(calc(var(--nav-blur, 1px) + 6px)) saturate(1.15) brightness(0.78);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 65%);
+}
+
+.mobile-nav-glass.mobile-nav-glass-dark::before {
+  box-shadow:
+    inset 0 0 0 1px var(--nav-edge),
+    inset 0 1px 1px rgb(255 255 255 / 10%),
+    inset 0 -1px 2px rgb(0 0 0 / 45%);
+}
+
+.mobile-nav-glass.mobile-nav-glass-dark [data-glass-highlight] {
+  box-shadow: none;
+}
+
 /* Match the sRGB response in the shader. Together, contrast and brightness
    give 62% transmission plus 38% white before restoring colour. */
 .mobile-nav-glass[data-daylight] {

@@ -1,4 +1,4 @@
-import { useMobileNavStyle, type GlassEffect } from '@/lib/mobile-nav-style'
+import { isLiquidGlass, useMobileNavStyle, type GlassEffect } from '@/lib/mobile-nav-style'
 import { MANAGED_XRAY_SUBSCRIPTIONS_CHANGED, type ManagedSubscription } from '@/lib/xray-subscription-config'
 import { findMihomoErrorLocation } from './editor/validation'
 import { Button } from '@/components/ui/button'
@@ -136,6 +136,7 @@ const NAV_SURFACES: Record<GlassEffect, string> = {
   matte:
     'border-border/50 bg-card/25 relative max-w-full rounded-full border px-1.75 py-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_10px_12px_-8px_rgb(255_255_255/0.9),inset_0_-10px_12px_-8px_rgb(0_0_0/0.08),inset_0_0_0_1px_rgb(255_255_255/0.55),0_10px_30px_rgb(0_0_0/0.14),0_2px_6px_rgb(0_0_0/0.06)] backdrop-blur-md backdrop-saturate-150 dark:bg-black/25 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(255_255_255/0.08),0_10px_30px_rgb(0_0_0/0.18)]',
   liquid: 'mobile-nav-glass max-w-full',
+  'liquid-dark': 'mobile-nav-glass mobile-nav-glass-dark max-w-full',
 }
 
 interface Props {
@@ -645,7 +646,7 @@ export function ConfigPanel({
     clashApiUnix,
   } = state
   const glassEffect = useMobileNavStyle((s) => s.glassEffect)
-  const liquidGlass = glassEffect === 'liquid'
+  const liquidGlass = isLiquidGlass(glassEffect)
   const matteGlass = glassEffect === 'matte'
   const hasGlass = glassEffect !== 'off'
   const collapseMobileNav = useMobileNavStyle((s) => s.collapseMobileNav)

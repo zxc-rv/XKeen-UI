@@ -1,10 +1,14 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export type GlassEffect = 'off' | 'matte' | 'liquid'
+export type GlassEffect = 'off' | 'matte' | 'liquid' | 'liquid-dark'
 
 export function isGlassEffect(value: unknown): value is GlassEffect {
-  return value === 'off' || value === 'matte' || value === 'liquid'
+  return value === 'off' || value === 'matte' || value === 'liquid' || value === 'liquid-dark'
+}
+
+export function isLiquidGlass(effect: GlassEffect): boolean {
+  return effect === 'liquid' || effect === 'liquid-dark'
 }
 
 export const MAX_GLASS_TRANSPARENCY = 100

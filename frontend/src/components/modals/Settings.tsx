@@ -1,4 +1,12 @@
-import { isGlassEffect, MAX_GLASS_TRANSPARENCY, SOLID_GLASS_QUERY, useMobileNavStyle, type GlassEffect } from '@/lib/mobile-nav-style'
+import { GlassSlider } from '@/components/ui/liquid-glass/glass-slider'
+import {
+  isGlassEffect,
+  isLiquidGlass,
+  MAX_GLASS_TRANSPARENCY,
+  SOLID_GLASS_QUERY,
+  useMobileNavStyle,
+  type GlassEffect,
+} from '@/lib/mobile-nav-style'
 import { useHolidayDecorations } from '@/lib/holiday-decorations'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -167,6 +175,7 @@ const glassEffectOptions: { value: GlassEffect; label: string }[] = [
   { value: 'off', label: 'Выкл' },
   { value: 'matte', label: 'Матовое' },
   { value: 'liquid', label: 'Жидкое' },
+  { value: 'liquid-dark', label: 'Жидкое тёмное' },
 ]
 
 const proxyLabelStyleOptions: { value: ProxyLabelStyle; label: string }[] = [
@@ -873,18 +882,16 @@ function GlassTransparencyField() {
           {transparency}%
         </output>
       </div>
-      <input
+      <GlassSlider
         id="mobile-glass-transparency"
-        className="accent-primary focus-visible:outline-ring h-11 w-full cursor-pointer rounded-sm focus-visible:outline-2"
-        type="range"
         min={0}
         max={MAX_GLASS_TRANSPARENCY}
         step={1}
         disabled={solid}
         value={transparency}
-        aria-describedby="mobile-glass-transparency-hint"
-        aria-valuetext={`${transparency}%`}
-        onChange={(event) => setTransparency(event.currentTarget.valueAsNumber)}
+        ariaDescribedBy="mobile-glass-transparency-hint"
+        ariaValueText={`${transparency}%`}
+        onChange={setTransparency}
       />
       <FieldDescription id="mobile-glass-transparency-hint" className="pb-2 text-[13px]">
         {solid ? 'Уровень прозрачности стекла' : 'При 100% стекло самое прозрачное'}
@@ -1226,7 +1233,7 @@ export function SettingsModal() {
                       </SelectContent>
                     </Select>
                   </Field>
-                  {glassEffect === 'liquid' && <GlassTransparencyField />}
+                  {isLiquidGlass(glassEffect) && <GlassTransparencyField />}
                   <Separator className="my-0" />
                   <Field orientation="horizontal" className="px-0 py-3">
                     <FieldContent>
